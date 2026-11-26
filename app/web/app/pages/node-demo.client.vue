@@ -70,8 +70,9 @@ const route = useRoute()
 const router = useRouter()
 const store = useFlowStore()
 const toast = useToast()
+const { getWorkflowProvider } = useEditorSources()
 
-const { hasNodes, nodeCount, viewport, breadcrumbs } = storeToRefs(store)
+const { hasNodes, nodeCount, viewport, breadcrumbs, sourceContext } = storeToRefs(store)
 const { setNodes, setEdges, fitView } = store
 const nodes = computed(() => Object.values(store.nodesById))
 
@@ -79,6 +80,58 @@ if (!hasNodes.value) {
   setNodes([])
   setEdges([])
 }
+
+function readSingleQueryParam(raw: unknown): string {
+  if (typeof raw === 'string')
+    return raw.trim()
+  if (Array.isArray(raw) && typeof raw[0] === 'string')
+    return raw[0].trim()
+  return ''
+}
+
+function clearSourceContext() {
+  store.setSourceContext(null)
+  const nextQuery = { ...route.query }
+  delete nextQuery.source
+  delete nextQuery.context
+  delete nextQuery.contextLabel
+  delete nextQuery.workflow
+  router.replace({ query: nextQuery })
+}
+
+onMounted(async () => {
+  const sourceId = readSingleQueryParam(route.query.source)
+  const contextId = readSingleQueryParam(route.query.context)
+  const contextLabel = readSingleQueryParam(route.query.contextLabel)
+  const workflowRef = readSingleQueryParam(route.query.workflow)
+
+  if (sourceId && contextId) {
+    store.setSourceContext({
+      sourceId,
+      contextId,
+      label: contextLabel || undefined,
+    })
+  }
+
+  if (sourceId && workflowRef) {
+    const provider = getWorkflowProvider(sourceId, store.sourceContext)
+    if (provider?.load) {
+      try {
+        const loaded = await provider.load(workflowRef, store.sourceContext)
+        store.hydrate(loaded.workflow)
+        store.setActiveWorkflowPath(loaded.label)
+        store.setActiveWorkflowSourceId(provider.id)
+        await handleWorkflowLoaded()
+      }
+      catch {
+        toast.add({
+          title: t('workflowFiles.loadFailed'),
+          color: 'error',
+        })
+      }
+    }
+  }
+})
 
 function handleConnect(params: Connection) {
   const result = store.connectNodes(params)
@@ -304,6 +357,15 @@ async function handleWorkflowLoaded() {
 
 async function runWorkflow() {
   store.setWorkflowData(store.exportWorkflow())
+  store.setExecutionMeta(
+    store.sourceContext
+      ? {
+          sourceId: store.sourceContext.sourceId,
+          contextId: store.sourceContext.contextId,
+          ...(store.sourceContext.meta ?? {}),
+        }
+      : null,
+  )
 
   router.push({
     path: '/results',
@@ -333,7 +395,22 @@ async function runWorkflow() {
               <div class="flex min-w-0 flex-1">
                 <ModelBar />
               </div>
-              <div class="flex shrink-0 items-center px-4">
+              <div class="flex shrink-0 items-center gap-2 px-4">
+                <div
+                  v-if="sourceContext"
+                  class="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                >
+                  <UIcon name="i-lucide-link" class="size-3.5 shrink-0" />
+                  <span class="max-w-36 truncate">{{ sourceContext.label || sourceContext.contextId }}</span>
+                  <UButton
+                    color="primary"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-x"
+                    :title="t('editorSources.clearContext')"
+                    @click="clearSourceContext"
+                  />
+                </div>
                 <WorkflowFileActions @loaded="handleWorkflowLoaded" />
               </div>
             </div>

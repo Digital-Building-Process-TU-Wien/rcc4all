@@ -69,6 +69,7 @@ else {
       <WorkflowExecutionView
         v-if="workflowData"
         :workflow="workflowData"
+        :execution-meta="store.executionMeta"
         @complete="handleExecutionComplete"
       />
     </div>

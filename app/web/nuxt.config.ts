@@ -27,8 +27,11 @@ export default defineNuxtConfig({
     },
   },
   runtimeConfig: {
+    localFilesEnabled: false,
+    localUploadDir: '',
     public: {
       payloadUrl: '',
+      localFilesEnabled: false,
     },
   },
   eslint: {

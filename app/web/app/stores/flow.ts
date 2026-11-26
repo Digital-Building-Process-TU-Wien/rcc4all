@@ -1,5 +1,6 @@
 import type { Connection, Edge, Node } from '@vue-flow/core'
 import type { Ref } from 'vue'
+import type { EditorSourceContext } from '#shared/contracts/editor-sources'
 import type {
   ModelFile,
   SubworkflowPort,
@@ -59,8 +60,14 @@ export const useFlowStore = defineStore('flow', () => {
   const edges = ref<Edge[]>([]) as unknown as Ref<Edge[]>
   const viewport = ref<Viewport>({ x: 0, y: 0, zoom: 1 })
   const workflowData = ref<ExportedWorkflow | null>(null)
-  // Path (relative to `app/web/.dev-files`) of the workflow file last loaded/saved.
+  const executionMeta = ref<Record<string, unknown> | null>(null)
+  // Optional opaque context passed into the editor (e.g. from URL query params).
+  const sourceContext = ref<EditorSourceContext | null>(null)
+  // Path or opaque reference of the workflow file last loaded/saved.
   const activeWorkflowPath = ref<string | null>(null)
+  const activeWorkflowSourceId = ref<string | null>(null)
+  // UI-only display labels keyed by opaque file ref (never exported to runner JSON).
+  const fileDisplayLabels = ref<Record<string, string>>({})
   // The `main` slot is always present but starts unassigned; no file is implied.
   const files = ref<ModelFile[]>([{ slug: 'main', path: '', hash: '' }])
   const scopeStack = ref<ScopeFrame[]>([
@@ -484,10 +491,36 @@ export const useFlowStore = defineStore('flow', () => {
       { nodeId: null, label: '', nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
     ]
     activeWorkflowPath.value = null
+    activeWorkflowSourceId.value = null
   }
 
   function setActiveWorkflowPath(path: string | null) {
     activeWorkflowPath.value = path
+  }
+
+  function setActiveWorkflowSourceId(sourceId: string | null) {
+    activeWorkflowSourceId.value = sourceId
+  }
+
+  function setSourceContext(context: EditorSourceContext | null) {
+    sourceContext.value = context
+  }
+
+  function setExecutionMeta(meta: Record<string, unknown> | null) {
+    executionMeta.value = meta
+  }
+
+  function setFileDisplayLabel(refPath: string, label: string) {
+    if (!refPath)
+      return
+    fileDisplayLabels.value = {
+      ...fileDisplayLabels.value,
+      [refPath]: label,
+    }
+  }
+
+  function getFileDisplayLabel(refPath: string): string | undefined {
+    return fileDisplayLabels.value[refPath]
   }
 
   function setWorkflowData(data: ExportedWorkflow) {
@@ -607,7 +640,16 @@ export const useFlowStore = defineStore('flow', () => {
     renameActiveSubworkflow,
     extractToSubworkflow,
     activeWorkflowPath,
+    activeWorkflowSourceId,
+    sourceContext,
+    executionMeta,
+    fileDisplayLabels,
     setActiveWorkflowPath,
+    setActiveWorkflowSourceId,
+    setSourceContext,
+    setExecutionMeta,
+    setFileDisplayLabel,
+    getFileDisplayLabel,
     setWorkflowData,
     getWorkflowData,
     addFile,

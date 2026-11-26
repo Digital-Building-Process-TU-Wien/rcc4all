@@ -1,4 +1,4 @@
-import type { WorkflowFileEntry } from '#shared/types/workflow-files'
+import type { WorkflowSourceEntry } from '#shared/contracts/editor-sources'
 import { DEFAULT_WORKFLOW_DIR, WORKFLOW_FILE_EXTENSION } from '#shared/types/workflow-files'
 import { parentDirectory } from '#shared/utils/posix-paths'
 import { useFlowStore } from '~/stores/flow'
@@ -17,14 +17,22 @@ function hasControlCharacters(value: string): boolean {
   return false
 }
 
+export interface WorkflowSaveFormOptions {
+  supportsDirectories?: () => boolean
+  defaultDir?: () => string
+}
+
 /**
  * State and validation for the "save workflow" form: where the file goes and
  * whether that target is allowed. Kept out of the component so the dialog only
  * renders.
  */
-export function useWorkflowSaveForm() {
+export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
   const store = useFlowStore()
   const { t } = useI18n()
+
+  const supportsDirectories = computed(() => options.supportsDirectories?.() ?? true)
+  const fallbackDir = computed(() => options.defaultDir?.() ?? DEFAULT_WORKFLOW_DIR)
 
   const name = ref('')
   const folder = ref(DEFAULT_WORKFLOW_DIR)
@@ -35,6 +43,8 @@ export function useWorkflowSaveForm() {
   const normalizedName = computed(() => name.value.trim().replace(JSON_EXTENSION_RE, ''))
 
   const folderIsSafe = computed(() => {
+    if (!supportsDirectories.value)
+      return true
     const value = folder.value.trim()
     if (!value)
       return true
@@ -56,6 +66,8 @@ export function useWorkflowSaveForm() {
     const value = normalizedName.value
     if (!value)
       return ''
+    if (!supportsDirectories.value)
+      return `${value}${WORKFLOW_FILE_EXTENSION}`
     const directory = folder.value.trim().replace(EDGE_SLASH_RE, '')
     return `${directory ? `${directory}/` : ''}${value}${WORKFLOW_FILE_EXTENSION}`
   })
@@ -63,16 +75,20 @@ export function useWorkflowSaveForm() {
   function defaultName(): string {
     if (store.activeWorkflowPath) {
       const base = store.activeWorkflowPath.split('/').pop() ?? ''
-      return base.replace(JSON_EXTENSION_RE, '')
+      const cleaned = base.replace(JSON_EXTENSION_RE, '')
+      if (cleaned && NAME_RE.test(cleaned))
+        return cleaned
     }
     const stamp = new Date().toISOString().slice(0, 16).replace(TIMESTAMP_SEPARATOR_RE, '-')
     return `workflow-${stamp}`
   }
 
   function defaultFolder(): string {
-    return store.activeWorkflowPath
+    if (!supportsDirectories.value)
+      return ''
+    return store.activeWorkflowPath && !store.activeWorkflowPath.includes(':')
       ? parentDirectory(store.activeWorkflowPath) ?? ''
-      : DEFAULT_WORKFLOW_DIR
+      : fallbackDir.value
   }
 
   /** Reset to the folder and name of the workflow that is currently open. */
@@ -84,9 +100,11 @@ export function useWorkflowSaveForm() {
     error.value = ''
   }
 
-  function selectExistingFile(entry: WorkflowFileEntry) {
-    selectedExistingPath.value = entry.path
-    folder.value = parentDirectory(entry.path) ?? ''
+  function selectExistingFile(entry: WorkflowSourceEntry) {
+    selectedExistingPath.value = entry.ref
+    if (supportsDirectories.value) {
+      folder.value = parentDirectory(entry.ref) ?? ''
+    }
     name.value = entry.name.replace(JSON_EXTENSION_RE, '')
     error.value = ''
     overwrite.value = true

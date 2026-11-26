@@ -36,7 +36,10 @@ interface ExecutionCallbacks {
   onComplete: (result: CompleteResult) => void
 }
 
-export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
+export function useWorkflowExecution(
+  workflow: Ref<WorkflowData | null>,
+  executionMeta?: Ref<Record<string, unknown> | null>,
+) {
   const isRunning = ref(false)
   const outputLogs = ref<StreamOutput[]>([])
   const error = ref<ExecutionError | null>(null)
@@ -95,6 +98,9 @@ export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
     exitCode.value = null
 
     const abortController = new AbortController()
+    const payload = executionMeta?.value
+      ? { workflow: workflow.value, executionMeta: executionMeta.value }
+      : { workflow: workflow.value }
 
     try {
       const response = await fetch('/api/workflow/execute.sse', {
@@ -102,7 +108,7 @@ export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(workflow.value),
+        body: JSON.stringify(payload),
         signal: abortController.signal,
       })
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { DEFAULT_WORKFLOW_DIR, DEV_FILES_LABEL } from '#shared/types/workflow-files'
+import type { WorkflowStorageProvider } from '#shared/contracts/editor-sources'
+import type { WorkflowPayload } from '#shared/types/workflow-files'
+import { DEFAULT_WORKFLOW_DIR, WORKFLOW_FILE_EXTENSION } from '#shared/types/workflow-files'
 import { parentDirectory } from '#shared/utils/posix-paths'
 import WorkflowFileBrowser from '~/components/nodes/WorkflowFileBrowser.vue'
 import {
   isWorkflowFileConflict,
-  useWorkflowFiles,
   workflowFileErrorMessage,
 } from '~/composables/useWorkflowFiles'
 import { useWorkflowSaveForm } from '~/composables/useWorkflowSaveForm'
@@ -19,8 +20,22 @@ const store = useFlowStore()
 const { hasNodes } = storeToRefs(store)
 const { t } = useI18n()
 const toast = useToast()
-const { loadWorkflow, saveWorkflow } = useWorkflowFiles()
+const { getWorkflowProviders } = useEditorSources()
 const { warnings } = useWorkflowWarnings()
+
+const availableProviders = computed(() => getWorkflowProviders(store.sourceContext))
+const activeLoadProviderId = ref('')
+const activeSaveProviderId = ref('')
+
+const activeLoadProvider = computed<WorkflowStorageProvider | undefined>(() =>
+  availableProviders.value.find(provider => provider.id === activeLoadProviderId.value)
+  ?? availableProviders.value[0],
+)
+
+const activeSaveProvider = computed<WorkflowStorageProvider | undefined>(() =>
+  availableProviders.value.find(provider => provider.id === activeSaveProviderId.value)
+  ?? availableProviders.value[0],
+)
 
 const {
   name: saveName,
@@ -28,6 +43,7 @@ const {
   overwrite,
   selectedExistingPath,
   error: saveError,
+  normalizedName,
   nameError,
   folderIsSafe,
   targetPath,
@@ -35,7 +51,10 @@ const {
   selectExistingFile,
   applyFolder,
   markConflict,
-} = useWorkflowSaveForm()
+} = useWorkflowSaveForm({
+  supportsDirectories: () => activeSaveProvider.value?.supportsDirectories === true,
+  defaultDir: () => activeSaveProvider.value?.defaultDir ?? DEFAULT_WORKFLOW_DIR,
+})
 
 const loadOpen = ref(false)
 const loadDir = ref(DEFAULT_WORKFLOW_DIR)
@@ -43,6 +62,11 @@ const loadRefreshToken = ref(0)
 const selectedPath = ref('')
 const loadError = ref('')
 const loadingFile = ref(false)
+
+// Client-side JSON import state (always works without server disk access).
+const importInputRef = ref<HTMLInputElement | null>(null)
+const importedFileName = ref('')
+const importedWorkflow = ref<WorkflowPayload | null>(null)
 
 const saveOpen = ref(false)
 const saving = ref(false)
@@ -56,24 +80,74 @@ const hasMainModel = computed(() =>
 
 const warningCount = computed(() => warnings.value.length)
 
-function activeDirectory(): string {
-  return store.activeWorkflowPath
-    ? parentDirectory(store.activeWorkflowPath) ?? ''
-    : DEFAULT_WORKFLOW_DIR
+function isValidWorkflowJson(value: unknown): value is WorkflowPayload {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return false
+  const candidate = value as Record<string, unknown>
+  if (!Array.isArray(candidate.nodes) || !Array.isArray(candidate.edges))
+    return false
+  if (candidate.files !== undefined && !Array.isArray(candidate.files))
+    return false
+  return true
+}
+
+function resolveDefaultProviderId(): string {
+  const contextSourceId = store.sourceContext?.sourceId
+  if (contextSourceId && availableProviders.value.some(provider => provider.id === contextSourceId))
+    return contextSourceId
+  if (
+    store.activeWorkflowSourceId
+    && availableProviders.value.some(provider => provider.id === store.activeWorkflowSourceId)
+  ) {
+    return store.activeWorkflowSourceId
+  }
+  return availableProviders.value[0]?.id ?? ''
+}
+
+function activeDirectory(provider?: WorkflowStorageProvider): string {
+  if (!provider?.supportsDirectories)
+    return ''
+  if (store.activeWorkflowPath && !store.activeWorkflowPath.includes(':'))
+    return parentDirectory(store.activeWorkflowPath) ?? ''
+  return provider.defaultDir ?? DEFAULT_WORKFLOW_DIR
 }
 
 function openLoad() {
+  activeLoadProviderId.value = resolveDefaultProviderId()
   selectedPath.value = ''
+  importedFileName.value = ''
+  importedWorkflow.value = null
   loadError.value = ''
-  loadDir.value = activeDirectory()
+  loadDir.value = activeDirectory(activeLoadProvider.value)
   loadRefreshToken.value += 1
   loadOpen.value = true
 }
 
+function selectLoadProvider(providerId: string) {
+  if (activeLoadProviderId.value === providerId)
+    return
+  activeLoadProviderId.value = providerId
+  selectedPath.value = ''
+  importedFileName.value = ''
+  importedWorkflow.value = null
+  loadError.value = ''
+  loadDir.value = activeDirectory(activeLoadProvider.value)
+  loadRefreshToken.value += 1
+}
+
 function openSave() {
+  activeSaveProviderId.value = resolveDefaultProviderId()
   resetSaveForm()
   saveRefreshToken.value += 1
   saveOpen.value = true
+}
+
+function selectSaveProvider(providerId: string) {
+  if (activeSaveProviderId.value === providerId)
+    return
+  activeSaveProviderId.value = providerId
+  resetSaveForm()
+  saveRefreshToken.value += 1
 }
 
 function openBrowse() {
@@ -86,21 +160,79 @@ function chooseFolder() {
   browseOpen.value = false
 }
 
+function triggerJsonImport() {
+  importInputRef.value?.click()
+}
+
+async function handleJsonImportChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file)
+    return
+
+  loadError.value = ''
+  try {
+    const raw = await file.text()
+    const parsed: unknown = JSON.parse(raw)
+    if (!isValidWorkflowJson(parsed)) {
+      importedFileName.value = ''
+      importedWorkflow.value = null
+      loadError.value = t('workflowFiles.invalidJsonWorkflow')
+      return
+    }
+    importedFileName.value = file.name
+    importedWorkflow.value = parsed
+  }
+  catch {
+    importedFileName.value = ''
+    importedWorkflow.value = null
+    loadError.value = t('workflowFiles.invalidJsonWorkflow')
+  }
+}
+
+const canConfirmLoad = computed(() => {
+  if (activeLoadProvider.value?.mode === 'browser-file')
+    return Boolean(importedWorkflow.value)
+  return Boolean(selectedPath.value)
+})
+
 async function confirmLoad() {
-  if (!selectedPath.value)
+  const provider = activeLoadProvider.value
+  if (!provider)
+    return
+
+  if (provider.mode === 'browser-file') {
+    if (!importedWorkflow.value)
+      return
+    store.hydrate(importedWorkflow.value)
+    store.setActiveWorkflowPath(importedFileName.value || null)
+    store.setActiveWorkflowSourceId(provider.id)
+    loadOpen.value = false
+    emit('loaded')
+    toast.add({
+      title: t('workflowFiles.loaded'),
+      description: importedFileName.value,
+      color: 'success',
+    })
+    return
+  }
+
+  if (!selectedPath.value || !provider.load)
     return
 
   loadingFile.value = true
   loadError.value = ''
   try {
-    const result = await loadWorkflow(selectedPath.value)
+    const result = await provider.load(selectedPath.value, store.sourceContext)
     store.hydrate(result.workflow)
-    store.setActiveWorkflowPath(result.path)
+    store.setActiveWorkflowPath(result.label)
+    store.setActiveWorkflowSourceId(provider.id)
     loadOpen.value = false
     emit('loaded')
     toast.add({
       title: t('workflowFiles.loaded'),
-      description: result.path,
+      description: result.label,
       color: 'success',
     })
   }
@@ -112,29 +244,66 @@ async function confirmLoad() {
   }
 }
 
+function downloadWorkflowJson(filename: string) {
+  const workflow = store.exportWorkflow()
+  const json = `${JSON.stringify(workflow, null, 2)}\n`
+  const blob = new Blob([json], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 async function confirmSave() {
+  const provider = activeSaveProvider.value
+  if (!provider)
+    return
+
   if (nameError.value) {
     saveError.value = nameError.value
     return
   }
+
+  if (provider.mode === 'browser-file') {
+    const filename = `${normalizedName.value}${WORKFLOW_FILE_EXTENSION}`
+    downloadWorkflowJson(filename)
+    store.setActiveWorkflowPath(filename)
+    store.setActiveWorkflowSourceId(provider.id)
+    saveOpen.value = false
+    toast.add({
+      title: t('workflowFiles.downloaded'),
+      description: filename,
+      color: 'success',
+    })
+    return
+  }
+
   if (!folderIsSafe.value) {
     saveError.value = t('workflowFiles.invalidFolder')
     return
   }
+  if (!provider.save)
+    return
 
   saving.value = true
   saveError.value = ''
   try {
-    const result = await saveWorkflow({
-      path: targetPath.value,
+    const result = await provider.save({
+      ref: targetPath.value,
       workflow: store.exportWorkflow(),
       overwrite: overwrite.value,
+      context: store.sourceContext,
     })
-    store.setActiveWorkflowPath(result.path)
+    store.setActiveWorkflowPath(result.label)
+    store.setActiveWorkflowSourceId(provider.id)
     saveOpen.value = false
     toast.add({
       title: t('workflowFiles.saved'),
-      description: result.path,
+      description: result.label,
       color: 'success',
     })
   }
@@ -181,19 +350,68 @@ async function confirmSave() {
   >
     <template #body>
       <div class="space-y-3">
+        <div v-if="availableProviders.length > 1" class="flex flex-wrap gap-2">
+          <UButton
+            v-for="provider in availableProviders"
+            :key="provider.id"
+            size="xs"
+            :icon="provider.icon"
+            :label="t(provider.labelKey)"
+            :color="activeLoadProvider?.id === provider.id ? 'primary' : 'neutral'"
+            :variant="activeLoadProvider?.id === provider.id ? 'soft' : 'outline'"
+            @click="selectLoadProvider(provider.id)"
+          />
+        </div>
+
         <UAlert
           v-if="hasNodes"
           color="warning"
           variant="subtle"
           :title="t('workflowFiles.replaceWarning')"
         />
+
+        <div v-if="activeLoadProvider?.mode === 'browser-file'" class="space-y-3">
+          <input
+            ref="importInputRef"
+            type="file"
+            accept=".json,application/json"
+            class="hidden"
+            @change="handleJsonImportChange"
+          >
+          <div class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-default bg-surface/50 px-4 py-6 text-center">
+            <UIcon name="i-lucide-file-json" class="size-6 text-muted" />
+            <p class="text-sm text-muted">
+              {{ t('workflowFiles.importHint') }}
+            </p>
+            <UButton
+              color="primary"
+              variant="soft"
+              icon="i-lucide-upload"
+              :label="t('workflowFiles.chooseJsonFile')"
+              @click="triggerJsonImport"
+            />
+          </div>
+
+          <div
+            v-if="importedFileName && importedWorkflow"
+            class="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-highlighted"
+          >
+            <UIcon name="i-lucide-file-check" class="size-4 shrink-0 text-primary" />
+            <span class="truncate">{{ importedFileName }}</span>
+          </div>
+        </div>
+
         <WorkflowFileBrowser
+          v-else-if="activeLoadProvider"
           v-model:dir="loadDir"
+          :provider="activeLoadProvider"
+          :context="store.sourceContext"
           mode="files"
           :selected="selectedPath"
           :refresh-token="loadRefreshToken"
-          @select="selectedPath = $event.path"
+          @select="selectedPath = $event.ref"
         />
+
         <UAlert v-if="loadError" color="error" :title="loadError" />
       </div>
     </template>
@@ -208,7 +426,7 @@ async function confirmSave() {
         color="primary"
         :label="t('workflowFiles.load')"
         :loading="loadingFile"
-        :disabled="!selectedPath"
+        :disabled="!canConfirmLoad"
         @click="confirmLoad"
       />
     </template>
@@ -221,6 +439,19 @@ async function confirmSave() {
   >
     <template #body>
       <div class="space-y-4">
+        <div v-if="availableProviders.length > 1" class="flex flex-wrap gap-2">
+          <UButton
+            v-for="provider in availableProviders"
+            :key="provider.id"
+            size="xs"
+            :icon="provider.icon"
+            :label="t(provider.labelKey)"
+            :color="activeSaveProvider?.id === provider.id ? 'primary' : 'neutral'"
+            :variant="activeSaveProvider?.id === provider.id ? 'soft' : 'outline'"
+            @click="selectSaveProvider(provider.id)"
+          />
+        </div>
+
         <UFormField :label="t('workflowFiles.nameLabel')">
           <UInput
             v-model="saveName"
@@ -230,28 +461,35 @@ async function confirmSave() {
           />
         </UFormField>
 
-        <UFormField
-          :label="t('workflowFiles.folderLabel')"
-          :hint="t('workflowFiles.folderHint')"
-        >
-          <div class="flex gap-2">
-            <UInput
-              v-model="saveDir"
-              :placeholder="DEFAULT_WORKFLOW_DIR"
-              class="flex-1"
-            />
-            <UButton
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-folder-search"
-              :label="t('workflowFiles.chooseFolder')"
-              @click="openBrowse"
-            />
-          </div>
-        </UFormField>
+        <template v-if="activeSaveProvider?.mode === 'browse'">
+          <UFormField
+            v-if="activeSaveProvider.supportsDirectories"
+            :label="t('workflowFiles.folderLabel')"
+            :hint="t('workflowFiles.folderHint')"
+          >
+            <div class="flex gap-2">
+              <UInput
+                v-model="saveDir"
+                :placeholder="activeSaveProvider.defaultDir ?? DEFAULT_WORKFLOW_DIR"
+                class="flex-1"
+              />
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-folder-search"
+                :label="t('workflowFiles.chooseFolder')"
+                @click="openBrowse"
+              />
+            </div>
+          </UFormField>
 
-        <p class="truncate font-mono text-xs text-muted">
-          {{ DEV_FILES_LABEL }}/{{ targetPath }}
+          <p v-if="activeSaveProvider.rootLabel" class="truncate font-mono text-xs text-muted">
+            {{ activeSaveProvider.rootLabel }}/{{ targetPath }}
+          </p>
+        </template>
+
+        <p v-else class="text-xs text-muted">
+          {{ t('workflowFiles.downloadHint', { filename: `${normalizedName || 'workflow'}${WORKFLOW_FILE_EXTENSION}` }) }}
         </p>
 
         <UAlert
@@ -268,7 +506,7 @@ async function confirmSave() {
           :title="t('workflowFiles.typeWarnings', warningCount)"
         />
 
-        <div class="space-y-2">
+        <div v-if="activeSaveProvider?.mode === 'browse'" class="space-y-2">
           <div>
             <p class="text-sm font-medium text-default">
               {{ t('workflowFiles.existingFiles') }}
@@ -279,6 +517,8 @@ async function confirmSave() {
           </div>
           <WorkflowFileBrowser
             v-model:dir="saveDir"
+            :provider="activeSaveProvider"
+            :context="store.sourceContext"
             mode="files"
             :selected="selectedExistingPath"
             :refresh-token="saveRefreshToken"
@@ -288,7 +528,7 @@ async function confirmSave() {
 
         <UAlert v-if="saveError" color="error" :title="saveError" />
         <UAlert
-          v-else-if="overwrite"
+          v-else-if="overwrite && activeSaveProvider?.mode === 'browse'"
           color="warning"
           variant="subtle"
           :title="t('workflowFiles.overwriteHint')"
@@ -304,7 +544,9 @@ async function confirmSave() {
       />
       <UButton
         color="primary"
-        :label="overwrite ? t('workflowFiles.overwrite') : t('workflowFiles.save')"
+        :label="activeSaveProvider?.mode === 'browser-file'
+          ? t('workflowFiles.download')
+          : (overwrite ? t('workflowFiles.overwrite') : t('workflowFiles.save'))"
         :loading="saving"
         :disabled="!!nameError"
         @click="confirmSave"
@@ -318,7 +560,12 @@ async function confirmSave() {
     :description="t('workflowFiles.chooseFolderDescription')"
   >
     <template #body>
-      <WorkflowFileBrowser v-model:dir="browseDir" mode="directories" />
+      <WorkflowFileBrowser
+        v-model:dir="browseDir"
+        :provider="activeSaveProvider"
+        :context="store.sourceContext"
+        mode="directories"
+      />
     </template>
     <template #footer="{ close }">
       <UButton

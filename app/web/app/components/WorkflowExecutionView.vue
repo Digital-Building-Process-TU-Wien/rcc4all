@@ -2,9 +2,14 @@
 import type { CompleteResult, WorkflowData } from '~/composables/useWorkflowExecution'
 import { useWorkflowExecution } from '~/composables/useWorkflowExecution'
 
-const props = defineProps<{
+interface Props {
   workflow: WorkflowData
-}>()
+  executionMeta?: Record<string, unknown> | null
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  executionMeta: null,
+})
 
 const emit = defineEmits<{
   complete: [result: CompleteResult]
@@ -14,6 +19,7 @@ const router = useRouter()
 const { t } = useI18n()
 
 const workflowRef = ref<WorkflowData>(props.workflow)
+const executionMetaRef = computed(() => props.executionMeta ?? null)
 const currentTab = ref<'output' | 'results'>('output')
 
 const {
@@ -26,7 +32,7 @@ const {
   status,
   outputContainerRef,
   startExecution,
-} = useWorkflowExecution(workflowRef)
+} = useWorkflowExecution(workflowRef, executionMetaRef)
 
 const safeParseError = computed(() => parseError.value ?? null)
 const safeExitCode = computed(() => exitCode.value ?? null)

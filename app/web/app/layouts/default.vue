@@ -1,9 +1,8 @@
 <script setup lang="ts">
 const isScrolled = ref(false)
-const sdk = usePayloadSDK()
 const { t } = useI18n()
-const user = sdk.user
-const greetingName = computed(() => user.value?.email ?? t('account.user'))
+const { navItems, headerWidgets } = useAppExtensions()
+
 function updateHeaderState() {
   isScrolled.value = window.scrollY > 8
 }
@@ -39,49 +38,27 @@ onBeforeUnmount(() => {
             {{ t('nav.start') }}
           </NuxtLink>
           <NuxtLink
-            to="/projects"
+            to="/node-demo"
             class="transition hover:text-slate-950"
           >
-            {{ t('nav.projects') }}
+            {{ t('nav.nodeEditor') }}
           </NuxtLink>
           <NuxtLink
-            to="/groups"
+            v-for="item in navItems"
+            :key="item.id"
+            :to="item.to"
             class="transition hover:text-slate-950"
           >
-            {{ t('nav.groups') }}
-          </NuxtLink>
-          <NuxtLink
-            v-if="user"
-            to="/account"
-            class="transition hover:text-slate-950"
-          >
-            {{ t('nav.account') }}
-          </NuxtLink>
-          <NuxtLink
-            v-if="!user"
-            to="/login"
-            class="text-xs font-semibold uppercase tracking-widest text-slate-600 transition hover:text-slate-950"
-          >
-            {{ t('nav.login') }}
+            {{ t(item.labelKey) }}
           </NuxtLink>
           <div class="ml-auto flex items-center gap-2">
             <LocaleSwitcher />
+            <component
+              :is="widget.component"
+              v-for="widget in headerWidgets"
+              :key="widget.id"
+            />
           </div>
-          <UBadge
-            v-if="user"
-            color="primary"
-            variant="solid"
-          >
-            {{ t('nav.hello') }}, {{ greetingName }}
-          </UBadge>
-          <UButton
-            v-if="user"
-            color="neutral"
-            variant="outline"
-            @click="sdk.logout()"
-          >
-            {{ t('nav.logout') }}
-          </UButton>
         </nav>
       </div>
     </header>

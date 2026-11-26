@@ -4,12 +4,19 @@
   },
   "nav": {
     "start": "Start",
+    "nodeEditor": "Node-Editor",
     "projects": "Projekte",
     "groups": "Gruppen",
     "account": "Konto",
     "login": "Login",
     "hello": "Hallo",
     "logout": "Abmelden"
+  },
+  "editorSources": {
+    "localDisk": "Lokale Dateien",
+    "fromComputer": "Vom Computer",
+    "fromComputerJson": "Vom Computer (.json)",
+    "clearContext": "Aktiven Arbeitsbereich-Kontext entfernen"
   },
   "auth": {
     "memberArea": "Mitgliederbereich",
@@ -141,15 +148,25 @@
     "replace": "Datei ersetzen",
     "removeFile": "Datei entfernen",
     "replaceTitle": "IFC-Modell ersetzen",
-    "replaceDescription": "Wählen Sie eine andere IFC-Datei für diesen Modell-Slot."
+    "replaceDescription": "Wählen Sie eine andere IFC-Datei für diesen Modell-Slot.",
+    "loadFilesFailed": "Dateien konnten aus dieser Quelle nicht geladen werden.",
+    "uploadHint": "Wählen Sie eine .ifc-Datei direkt von Ihrem Computer für diesen Workflow-Lauf.",
+    "chooseLocalFile": ".ifc-Datei wählen",
+    "uploadFailed": "Die ausgewählte IFC-Datei konnte nicht hochgeladen werden."
   },
   "workflowFiles": {
     "load": "Laden",
     "save": "Speichern",
+    "download": "JSON herunterladen",
     "loadTitle": "Workflow laden",
-    "loadDescription": "Wählen Sie eine Workflow-JSON aus web/.dev-files.",
+    "loadDescription": "Laden Sie eine Workflow-JSON aus einer verfügbaren Quelle oder direkt von Ihrem Computer.",
     "saveTitle": "Workflow speichern",
-    "saveDescription": "Speichern Sie die aktuelle Arbeitsfläche als Workflow-JSON in web/.dev-files.",
+    "saveDescription": "Speichern Sie die aktuelle Arbeitsfläche in einer verfügbaren Quelle oder laden Sie sie als JSON-Datei herunter.",
+    "importHint": "Wählen Sie eine Workflow-.json-Datei direkt von Ihrem Computer aus.",
+    "chooseJsonFile": ".json-Datei wählen",
+    "invalidJsonWorkflow": "Die ausgewählte Datei ist keine gültige Workflow-JSON.",
+    "downloadHint": "Lädt {filename} direkt auf Ihren Computer herunter.",
+    "downloaded": "Workflow heruntergeladen",
     "nameLabel": "Dateiname",
     "namePlaceholder": "z. B. escape-route-check",
     "folderLabel": "Ordner",
@@ -506,7 +523,10 @@
         "noFilesHint": "Bitte fügen Sie .ids-Dateien im Ordner",
         "noMatches": "Keine Dateinamen entsprechen Ihrer Suche.",
         "loadFailed": "IDS-Dateien konnten nicht geladen werden.",
-        "retry": "Wiederholen"
+        "retry": "Wiederholen",
+        "uploadHint": "Wählen Sie eine .ids-Datei direkt von Ihrem Computer aus.",
+        "chooseLocalFile": ".ids-Datei wählen",
+        "uploadFailed": "Die ausgewählte IDS-Datei konnte nicht hochgeladen werden."
       },
       "report": {
         "detailedLabel": "Detaillierten Report generieren",
