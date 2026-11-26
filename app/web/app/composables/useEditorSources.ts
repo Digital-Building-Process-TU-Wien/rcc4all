@@ -68,22 +68,32 @@ function ensureBuiltInSources(): void {
     priority: 10,
     isAvailable: () => useLocalFilesEnabled().value,
     async listFiles(kind) {
-      if (kind === 'ifc') {
-        const result = await $fetch<{ files: string[] }>('/api/dev-files')
-        return (result?.files ?? [])
-          .filter(file => file.toLowerCase().endsWith('.ifc'))
-          .map(file => ({
-            ref: file,
-            label: file,
-            subtitle: DEV_FILES_LABEL,
-          }))
+      try {
+        if (kind === 'ifc') {
+          const result = await $fetch<{ files: string[] }>('/api/dev-files')
+          return (result?.files ?? [])
+            .filter(file => file.toLowerCase().endsWith('.ifc'))
+            .map(file => ({
+              ref: file,
+              label: file,
+              subtitle: DEV_FILES_LABEL,
+            }))
+        }
+        const result = await $fetch<{ files: string[] }>('/api/ids-files')
+        return (result?.files ?? []).map(file => ({
+          ref: file,
+          label: file,
+          subtitle: DEV_FILES_LABEL,
+        }))
       }
-      const result = await $fetch<{ files: string[] }>('/api/ids-files')
-      return (result?.files ?? []).map(file => ({
-        ref: file,
-        label: file,
-        subtitle: DEV_FILES_LABEL,
-      }))
+      catch (cause: unknown) {
+        const status = typeof cause === 'object' && cause !== null && 'statusCode' in cause
+          ? (cause as { statusCode?: unknown }).statusCode
+          : null
+        if (status === 404)
+          return []
+        throw cause
+      }
     },
     async hashFile(ref) {
       try {

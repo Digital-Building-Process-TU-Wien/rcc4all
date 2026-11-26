@@ -1,0 +1,76 @@
+import CmsHeaderAuth from '../components/CmsHeaderAuth.vue'
+
+function parseFlag(value: unknown): boolean {
+  if (typeof value === 'boolean')
+    return value
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    return normalized === 'true' || normalized === '1'
+  }
+  return false
+}
+
+export default defineNuxtPlugin(async () => {
+  const runtimeConfig = useRuntimeConfig()
+  const cmsEnabled = useCmsEnabled()
+
+  if (import.meta.server) {
+    cmsEnabled.value = parseFlag(runtimeConfig.cmsEnabled)
+      || parseFlag(runtimeConfig.public.cmsEnabled)
+  }
+  else if (!cmsEnabled.value) {
+    cmsEnabled.value = parseFlag(runtimeConfig.public.cmsEnabled)
+  }
+
+  // Complete no-op when CMS is disabled — registers zero nav links, zero header widgets, zero fetches.
+  if (!cmsEnabled.value)
+    return
+
+  const cms = useCms()
+  const { registerAppNavItem, registerHeaderWidget } = useAppExtensions()
+
+  registerAppNavItem({
+    id: 'cms-groups',
+    to: '/groups',
+    labelKey: 'nav.groups',
+    order: 20,
+    landingCard: {
+      actionLabelKey: 'cms.landing.openGroups',
+      descriptionKey: 'cms.landing.groupsDescription',
+      icon: 'i-lucide-users',
+      order: 20,
+    },
+  })
+
+  registerAppNavItem({
+    id: 'cms-account',
+    to: '/account',
+    labelKey: 'nav.account',
+    order: 30,
+    visible: () => Boolean(cms.user.value),
+  })
+
+  registerAppNavItem({
+    id: 'cms-login',
+    to: '/login',
+    labelKey: 'nav.login',
+    order: 40,
+    visible: () => !cms.user.value,
+    landingCard: {
+      actionLabelKey: 'cms.landing.openLogin',
+      descriptionKey: 'cms.landing.loginDescription',
+      icon: 'i-lucide-key-round',
+      order: 30,
+    },
+  })
+
+  registerHeaderWidget({
+    id: 'cms-header-auth',
+    order: 50,
+    component: CmsHeaderAuth,
+  })
+
+  if (!cms.sessionLoaded.value) {
+    await cms.refreshSession()
+  }
+})
