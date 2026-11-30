@@ -6,8 +6,12 @@ import numpy as np
 import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.nodes.opening_surface._host_surface import (
+    _host_surface_planes,  # pyright: ignore[reportPrivateUsage]
+)
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
     _boundary_loops,  # pyright: ignore[reportPrivateUsage]
+    _collapse_rim_slivers,  # pyright: ignore[reportPrivateUsage]
     _edge_key,  # pyright: ignore[reportPrivateUsage]
     _prune_flaps,  # pyright: ignore[reportPrivateUsage]
     _weld_rim,  # pyright: ignore[reportPrivateUsage]
@@ -33,6 +37,7 @@ def _close_bore(
     context: ExecutionContext,
     host_ref: str,
     tube: trimesh.Trimesh,
+    report: dict[str, trimesh.Trimesh] | None = None,
 ) -> trimesh.Trimesh | None:
     """Close the cut-surface tube, or return None to keep the open tube.
 
@@ -62,9 +67,26 @@ def _close_bore(
         welded = _prune_flaps(welded)
         if welded is None:
             return None
+        # Doubled tessellation corners on the host's rim (a few mm to ~2 cm
+        # apart, the duplicate just inside the bore) are merged onto the host's
+        # cap plane so each rim ring is its geometric outline before capping.
+        welded = _collapse_rim_slivers(
+            welded, _host_surface_planes(context, host_ref) or None
+        )
+        if welded is None:
+            return None
+        welded = _prune_flaps(welded)
+        if welded is None:
+            return None
         loops = _boundary_loops(welded)
         if len(loops) == 0:
-            return welded if _is_watertight(welded) else None
+            if _is_watertight(welded):
+                # The closed envelope is the welded tube alone (no cap fans);
+                # report it as the tube portion so the ring output tiles it.
+                if report is not None:
+                    report["tube"] = welded
+                return welded
+            return None
         if any(len(loop) < _MIN_CAP_LOOP for loop in loops):
             return None
         # A single non-planar boundary loop is an open ring: an opening that
@@ -79,7 +101,9 @@ def _close_bore(
             return _close_open_ring(context, host_ref, welded, loops)
         if len(loops) not in (1, 2):
             return None
-        return _cap_loops(welded, loops, context=context, host_ref=host_ref)
+        return _cap_loops(
+            welded, loops, context=context, host_ref=host_ref, report=report
+        )
     except Exception:
         return None
 
@@ -90,6 +114,7 @@ def _cap_loops(
     *,
     context: ExecutionContext | None = None,
     host_ref: str | None = None,
+    report: dict[str, trimesh.Trimesh] | None = None,
 ) -> trimesh.Trimesh | None:
     """Append a cap for each boundary ``loop``; return the closed mesh.
 
@@ -115,6 +140,7 @@ def _cap_loops(
         context=context,
         host_ref=host_ref,
         decompose=True,
+        report=report,
     )
     if closed is not None:
         return closed
@@ -126,6 +152,7 @@ def _cap_loops(
         context=context,
         host_ref=host_ref,
         decompose=False,
+        report=report,
     )
 
 
@@ -151,6 +178,7 @@ def _build_closed(
     context: ExecutionContext | None,
     host_ref: str | None,
     decompose: bool,
+    report: dict[str, trimesh.Trimesh] | None = None,
 ) -> trimesh.Trimesh | None:
     """Build the closed mesh with one cap strategy; None when not watertight.
 
@@ -158,6 +186,7 @@ def _build_closed(
     caps); without it every loop is capped with one centroid fan (the classic
     closure, watertight even across a non-planar rim).
     """
+    n_orig = len(faces)
     cap_vertices = list(vertices)
     cap_faces = [list(f) for f in faces]
     for loop in loops:
@@ -199,7 +228,25 @@ def _build_closed(
         closed_mesh.faces = closed_mesh.faces[:, ::-1]
     if not _safe_fix_normals(closed_mesh):
         return None
-    return closed_mesh if _is_watertight(closed_mesh) else None
+    if _is_watertight(closed_mesh):
+        if report is not None:
+            # The tube portion is the closed mesh's own faces — everything
+            # before the appended cap fans — so the ring output tiles the
+            # envelope together with the caps.
+            report["tube"] = trimesh.Trimesh(
+                vertices=np.asarray(cap_vertices, float),
+                faces=np.asarray(cap_faces[:n_orig], int),
+                process=False,
+            )
+            # The closing caps are the faces appended beyond the tube's own faces.
+            if len(cap_faces) > n_orig:
+                report["caps"] = trimesh.Trimesh(
+                    vertices=np.asarray(cap_vertices, float),
+                    faces=np.asarray(cap_faces[n_orig:], int),
+                    process=False,
+                )
+        return closed_mesh
+    return None
 
 
 def _add_cap_fan(

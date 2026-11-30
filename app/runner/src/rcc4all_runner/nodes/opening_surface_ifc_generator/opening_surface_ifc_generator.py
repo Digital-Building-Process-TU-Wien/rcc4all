@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import ifcopenshell
 import ifcopenshell.guid
@@ -62,12 +62,24 @@ class OpeningSurfaceIfcElementResult(NodeModel):
         description="Number of polygonal faces written for this opening closed "
         "surface.",
     )
+    result_type: Literal["envelope", "caps", "ring"] = Field(
+        default="envelope",
+        title="Result type",
+        description=(
+            "Which source opening geometry this proxy carries: 'envelope' (the "
+            "closed solid), 'caps' (the opening's cap faces), or 'ring' (the "
+            "cut-surface tube / reveal faces)."
+        ),
+    )
     method: str | None = Field(
         default=None,
         title="Method",
         description=(
-            "How the source closed surface was derived: 'closed_cut_surface', "
-            "'lofted_caps' or 'caps_only'."
+            "How the source geometry was derived: 'closed_cut_surface' or "
+            "'lofted_caps' (envelope volumes); 'caps_closed' (path-a closing "
+            "caps) or 'caps_only' (identified cap faces) for 'caps' results; "
+            "'ring_surfaces' (path-a cut-surface tube) or 'ring_lofted' (path-b "
+            "connector faces) for 'ring' results."
         ),
     )
     volume: float | None = Field(
@@ -75,7 +87,8 @@ class OpeningSurfaceIfcElementResult(NodeModel):
         title="Volume",
         description=(
             "Volume of the opening solid written as an IfcQuantityVolume, in cubic "
-            "metres, or None when it could not be retrieved."
+            "metres. None for 'caps'/'ring' results (open face sets) or when it "
+            "could not be retrieved."
         ),
     )
     host_ref: str | None = Field(
@@ -250,7 +263,11 @@ def _generate_surface(
     shape = _build_polygonal_face_set(new_model, body_context, solid_hole_pairs)
     proxy = _create_surface_proxy(new_model, shape, index)
     _add_area_quantity(new_model, proxy, opening.area)
-    _add_volume_quantity(new_model, proxy, float(mesh.volume))
+    # Open face sets ('caps'/'ring') enclose (near-)zero volume, so only the
+    # closed envelope gets a volume quantity.
+    is_envelope = opening.result_type == "envelope"
+    volume = float(mesh.volume) if is_envelope else None
+    _add_volume_quantity(new_model, proxy, volume)
 
     storey_ref = None
     new_storey = None
@@ -272,8 +289,9 @@ def _generate_surface(
         opening_ref=opening.express_id,
         element_guid=str(proxy.GlobalId),
         face_count=len(solid_hole_pairs),
+        result_type=opening.result_type,
         method=opening.method,
-        volume=float(mesh.volume),
+        volume=volume,
         host_ref=opening.host_express_id,
         storey_ref=storey_ref,
         area=opening.area,

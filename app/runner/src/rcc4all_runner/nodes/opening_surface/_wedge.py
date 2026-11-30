@@ -100,6 +100,7 @@ def _tapered_prism(
     cap_normal: np.ndarray,
     near_off: float,
     far_off: float,
+    report: dict[str, trimesh.Trimesh] | None = None,
 ) -> trimesh.Trimesh | None:
     """A watertight prism for a degenerate wedge between two host-parallel planes.
 
@@ -109,7 +110,10 @@ def _tapered_prism(
     instead of out the far side. A side face is the non-cap cutter face sharing the
     ring edge, and its plane carries the reveal taper; a ring vertex is moved
     along the intersection line of its two adjacent side planes to each wall-plane
-    offset. Returns ``None`` when no watertight prism can be built.
+    offset. When ``report`` is given, the side band is recorded under
+    ``report["ring"]`` and the near and far cap fans under ``report["caps"]`` —
+    together the two reports carry exactly the faces of the returned prism.
+    Returns ``None`` when no watertight prism can be built.
     """
     v = np.asarray(vertices, dtype=np.float64)
     f = np.asarray(faces, dtype=np.int64)
@@ -158,10 +162,23 @@ def _tapered_prism(
     for i in range(1, n - 1):
         new_faces.append([0, i, i + 1])  # near cap, kept flat
         new_faces.append([n, n + i + 1, n + i])  # far cap, kept flat
+    side_start = len(new_faces)
     for i in range(n):
         j = (i + 1) % n
         new_faces.append([i, j, n + j])
         new_faces.append([i, n + j, n + i])
+    if report is not None and len(new_faces) > side_start:
+        report["ring"] = trimesh.Trimesh(
+            vertices=verts, faces=np.asarray(new_faces[side_start:], int), process=False
+        )
+    if report is not None:
+        # The near and far cap fans are exactly the pair the prism was built
+        # from: recorded so the caps output tiles the envelope with the ring.
+        report["caps"] = trimesh.Trimesh(
+            vertices=verts,
+            faces=np.asarray(new_faces[:side_start], int),
+            process=False,
+        )
     mesh = trimesh.Trimesh(
         vertices=verts, faces=np.asarray(new_faces, int), process=False
     )
@@ -172,7 +189,11 @@ def _tapered_prism(
     return mesh if _is_watertight(mesh) else None
 
 
-def _extrude_ring(ring_pts: np.ndarray, vec: np.ndarray) -> trimesh.Trimesh | None:
+def _extrude_ring(
+    ring_pts: np.ndarray,
+    vec: np.ndarray,
+    report: dict[str, trimesh.Trimesh] | None = None,
+) -> trimesh.Trimesh | None:
     """A watertight prism extruding a planar ring by ``vec``.
 
     The single host-parallel cap of a degenerate wedge is extruded along the cap
@@ -180,7 +201,10 @@ def _extrude_ring(ring_pts: np.ndarray, vec: np.ndarray) -> trimesh.Trimesh | No
     first ring vertex so they stay flat and the solid is a true prism. The ring
     must be a simple, convex-ish polygon (the door / skylight cross-sections are
     quadrilaterals or triangles); a ring that cannot close watertight yields
-    ``None`` and the caller degrades to ``caps_only``.
+    ``None`` and the caller degrades to ``caps_only``. When ``report`` is given,
+    the side band is recorded under ``report["ring"]`` and the near and far cap
+    fans under ``report["caps"]`` — together the two reports carry exactly the
+    faces of the returned prism.
     """
     ring_pts = np.asarray(ring_pts, dtype=np.float64)
     vec = np.asarray(vec, dtype=np.float64)
@@ -192,10 +216,21 @@ def _extrude_ring(ring_pts: np.ndarray, vec: np.ndarray) -> trimesh.Trimesh | No
     for i in range(1, n - 1):
         faces.append([0, i, i + 1])  # near cap, kept flat
         faces.append([n, n + i + 1, n + i])  # far cap, kept flat
+    side_start = len(faces)
     for i in range(n):
         j = (i + 1) % n
         faces.append([i, j, n + j])
         faces.append([i, n + j, n + i])
+    if report is not None and len(faces) > side_start:
+        report["ring"] = trimesh.Trimesh(
+            vertices=verts, faces=np.asarray(faces[side_start:], int), process=False
+        )
+    if report is not None:
+        # The near and far cap fans are exactly the pair the prism was built
+        # from: recorded so the caps output tiles the envelope with the ring.
+        report["caps"] = trimesh.Trimesh(
+            vertices=verts, faces=np.asarray(faces[:side_start], int), process=False
+        )
     mesh = trimesh.Trimesh(vertices=verts, faces=np.asarray(faces, int), process=False)
     if mesh.is_watertight and mesh.is_winding_consistent and _safe_volume(mesh) < 0:
         mesh.faces = mesh.faces[:, ::-1]

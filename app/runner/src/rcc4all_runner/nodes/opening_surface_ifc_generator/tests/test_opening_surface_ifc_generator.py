@@ -5,13 +5,16 @@ from pathlib import Path
 from typing import Any, cast
 
 import ifcopenshell
+import numpy as np
 import pytest
+import trimesh
 
 from rcc4all_runner.inspect_models import MODELS_ROOT
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.opening_surface.opening_surface import (
     OpeningSurface,
     OpeningSurfaceInputs,
+    OpeningSurfaceSettings,
     opening_surface,
 )
 from rcc4all_runner.nodes.opening_surface_ifc_generator.opening_surface_ifc_generator import (
@@ -20,7 +23,7 @@ from rcc4all_runner.nodes.opening_surface_ifc_generator.opening_surface_ifc_gene
     OpeningSurfaceIfcGeneratorSettings,
     opening_surface_ifc_generator,
 )
-from rcc4all_runner.util.geometry import build_geometry_cache
+from rcc4all_runner.util.geometry import build_geometry_cache, cache_mesh
 
 _REAL_MODEL = MODELS_ROOT / "specific" / "Testmodell-LightExposureSmall.ifc"
 
@@ -57,7 +60,9 @@ def real_volumes(real_context: ExecutionContext) -> list[OpeningSurface]:
     model = cast(Any, real_context.ifc_model)
     result = asyncio.run(
         opening_surface(
-            OpeningSurfaceInputs(express_ids=_host_refs(model)), real_context
+            OpeningSurfaceSettings(),
+            OpeningSurfaceInputs(express_ids=_host_refs(model)),
+            real_context,
         )
     )
     return result.openings
@@ -182,3 +187,59 @@ def test_opening_without_geometry_is_reported(real_context: ExecutionContext) ->
     assert len(result.elements) == 1
     assert result.elements[0].error == "no cached geometry"
     assert result.elements[0].element_guid == ""
+
+
+def test_open_surface_result_type_writes_no_volume_quantity(
+    tmp_path: Path,
+) -> None:
+    """A 'caps'/'ring' opening is written as a proxy with an area but no volume quantity."""
+    context = ExecutionContext(
+        ifc_model=cast(Any, ifcopenshell.open(str(_REAL_MODEL))),
+        node_outputs={},
+        geometry_cache={},
+        output_dir=tmp_path,
+    )
+    vertices = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [0.0, 1.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    faces = np.array(
+        [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=np.int64
+    )
+    cache_mesh(
+        context,
+        trimesh.Trimesh(vertices=vertices, faces=faces, process=False),
+        key="gen:opening_caps",
+    )
+    opening = OpeningSurface(
+        express_id="main:expr:2",
+        guid="cap-guid",
+        host_express_id="main:expr:1",
+        geometry_key="gen:opening_caps",
+        method="caps_only",
+        result_type="caps",
+        area=1.0,
+    )
+
+    result = _run(
+        OpeningSurfaceIfcGeneratorSettings(),
+        OpeningSurfaceIfcGeneratorInputs(openings=[opening]),
+        context,
+    )
+
+    model = ifcopenshell.open(result.output_path)
+    assert result.element_count == 1
+    assert result.elements[0].error is None
+    assert result.elements[0].result_type == "caps"
+    assert result.elements[0].volume is None
+    assert len(model.by_type("IfcQuantityVolume")) == 0
+    assert len(model.by_type("IfcQuantityArea")) == 1

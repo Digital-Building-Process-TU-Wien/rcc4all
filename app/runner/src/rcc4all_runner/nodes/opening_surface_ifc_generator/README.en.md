@@ -1,23 +1,27 @@
 ---
 title: Opening Surface IFC Generator
-description: Builds a self-contained IFC4X3 model of watertight opening closed surfaces from the opening_surface node, placed into the source model's spatial structure.
+description: Builds a self-contained IFC4X3 model of the opening surfaces retrieved by the opening_surface node (envelope solids or the caps / ring open face sets), placed into the source model's spatial structure.
 categories: geometry
 ---
 
 The `opening_surface_ifc_generator` node builds a self-contained IFC4X3 model in
-which each opening closed surface retrieved by the `opening_surface` node becomes
-one `IfcBuildingElementProxy`.
+which each opening surface retrieved by the `opening_surface` node becomes one
+`IfcBuildingElementProxy`. Whichever **Output type** the bound
+`opening_surface` results carry is written: an `envelope` result becomes the
+closed proxy solid, while `caps` and `ring` results are written as their open
+face sets.
 
 ## How it works
 
-For each opening, the cached volume mesh is resolved and its planar face groups
+For each opening, the cached geometry mesh is resolved and its planar face groups
 are flattened into polygonal faces of one `IfcPolygonalFaceSet` per group, written
 as the Body of a single `IfcBuildingElementProxy`. Each opening is one element.
 
 The project/site/building/storey skeleton is replicated from every source model,
 and each proxy is contained in the new storey that mirrors the storey holding its
-host element. The opening closed surface is written as an `IfcQuantityVolume` and
-the opening area as an `IfcQuantityArea`.
+host element. A closed `envelope` opening is written as an `IfcQuantityVolume` and
+the opening area as an `IfcQuantityArea`. The `caps` and `ring` output types are
+open face sets, so they get an area quantity but no volume quantity.
 
 ## Inputs
 
@@ -36,8 +40,12 @@ the opening area as an `IfcQuantityArea`.
   - `opening_ref`: the source opening's qualified reference
   - `element_guid`: GlobalId of the generated proxy
   - `face_count`: number of polygonal faces written
-  - `method`: how the source closed surface was derived
-  - `volume`: the volume in cubic metres (`IfcQuantityVolume`)
+  - `result_type`: `"envelope"`, `"caps"` or `"ring"`
+  - `method`: how the source geometry was derived (`"closed_cut_surface"` /
+    `"lofted_caps"` for envelope, `"caps_closed"` / `"caps_only"` for caps,
+    `"ring_surfaces"` / `"ring_lofted"` for ring)
+  - `volume`: the volume in cubic metres (`IfcQuantityVolume`), or `None` for
+    `caps` / `ring` results
   - `host_ref` / `storey_ref`: source host and storey references
   - `area`: the opening area (`IfcQuantityArea`)
   - `error`: reason when the proxy could not be generated

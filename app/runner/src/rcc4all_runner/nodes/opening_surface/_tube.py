@@ -12,8 +12,12 @@ from rcc4all_runner.nodes.opening_surface._bore_closure import (
     _add_cap_fan,  # pyright: ignore[reportPrivateUsage]
     _close_bore,  # pyright: ignore[reportPrivateUsage]
 )
+from rcc4all_runner.nodes.opening_surface._host_surface import (
+    _host_surface_planes,  # pyright: ignore[reportPrivateUsage]
+)
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
     _boundary_loops,  # pyright: ignore[reportPrivateUsage]
+    _collapse_rim_slivers,  # pyright: ignore[reportPrivateUsage]
     _edge_key,  # pyright: ignore[reportPrivateUsage]
     _prune_flaps,  # pyright: ignore[reportPrivateUsage]
     _weld_rim,  # pyright: ignore[reportPrivateUsage]
@@ -108,6 +112,7 @@ def _cut_surface_tube(
     host_ref: str,
     host_mesh: trimesh.Trimesh,
     cutter: trimesh.Trimesh,
+    report: dict[str, trimesh.Trimesh] | None = None,
 ) -> trimesh.Trimesh | None:
     """The cut-surface tube of an opening: the host faces that bound the bore.
 
@@ -166,7 +171,9 @@ def _cut_surface_tube(
     tube = trimesh.Trimesh(
         vertices=host_vertices, faces=host_faces[selected], process=False
     )
-    closed = _close_bore(context, host_ref, tube)
+    if report is not None:
+        report["open_tube"] = tube
+    closed = _close_bore(context, host_ref, tube, report=report)
     if closed is not None:
         return closed
     return tube
@@ -178,6 +185,7 @@ def _close_tube_rings(
     host_mesh: trimesh.Trimesh,
     cutter: trimesh.Trimesh,
     cap_info: tuple[Any, ...] | None,
+    report: dict[str, trimesh.Trimesh] | None = None,
 ) -> trimesh.Trimesh | None:
     """Re-close the bore's rim rings from their own planes, or return None.
 
@@ -208,6 +216,17 @@ def _close_tube_rings(
     welded = _prune_flaps(welded)
     if welded is None:
         return None
+    # Doubled tessellation corners on the host's rim (a few mm to ~2 cm apart,
+    # the duplicate just inside the bore) are merged onto the host's cap plane
+    # so each rim ring is its geometric outline before it is capped.
+    welded = _collapse_rim_slivers(
+        welded, _host_surface_planes(context, host_ref) or None
+    )
+    if welded is None:
+        return None
+    welded = _prune_flaps(welded)
+    if welded is None:
+        return None
     loops = _boundary_loops(welded)
     if not loops:
         return None
@@ -220,7 +239,13 @@ def _close_tube_rings(
     vertices = np.asarray(welded.vertices, dtype=np.float64)
     faces = np.asarray(welded.faces, dtype=np.int64)
     return _build_ring_closed(
-        vertices, faces, loops, ncap, context=context, host_ref=host_ref
+        vertices,
+        faces,
+        loops,
+        ncap,
+        context=context,
+        host_ref=host_ref,
+        report=report,
     )
 
 
@@ -232,6 +257,7 @@ def _build_ring_closed(
     *,
     context: ExecutionContext | None,
     host_ref: str | None,
+    report: dict[str, trimesh.Trimesh] | None = None,
 ) -> trimesh.Trimesh | None:
     """Build the closed mesh by capping every loop from its plane groups; None when not watertight."""
     edge_traversal: dict[tuple[int, int], tuple[int, int]] = {}
@@ -239,6 +265,7 @@ def _build_ring_closed(
         a, b, c = (int(face[0]), int(face[1]), int(face[2]))
         for u, v in ((a, b), (b, c), (c, a)):
             edge_traversal.setdefault(_edge_key((u, v)), (u, v))
+    n_orig = len(faces)
     cap_vertices = [vertices[i] for i in range(len(vertices))]
     cap_faces = [list(f) for f in faces]
     for ring in loops:
@@ -261,7 +288,24 @@ def _build_ring_closed(
         return None
     if closed.is_winding_consistent and _safe_volume(closed) < 0:
         closed.faces = closed.faces[:, ::-1]
-    return closed if _is_watertight(closed) else None
+    if _is_watertight(closed):
+        if report is not None:
+            # The tube portion is the closed mesh's own faces — everything
+            # before the appended cap fans — so the ring output tiles the
+            # envelope together with the caps.
+            report["tube"] = trimesh.Trimesh(
+                vertices=np.asarray(cap_vertices, float),
+                faces=np.asarray(cap_faces[:n_orig], int),
+                process=False,
+            )
+            if len(cap_faces) > n_orig:
+                report["caps"] = trimesh.Trimesh(
+                    vertices=np.asarray(cap_vertices, float),
+                    faces=np.asarray(cap_faces[n_orig:], int),
+                    process=False,
+                )
+        return closed
+    return None
 
 
 def _ring_cap_groups(

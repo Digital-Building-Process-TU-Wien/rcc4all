@@ -1,9 +1,15 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Retrieves a watertight closed surface per opening and caches it as generated geometry.
+ * Retrieves per opening a watertight closed surface (envelope) or, depending on the output type, its cap faces (caps) or cut-surface tube / reveal faces (ring), and caches it as generated geometry.
  */
 export interface OpeningSurfaceNodeSchema {
+  settings: {
+    /**
+     * Which opening geometry to return as the result: 'envelope' (the watertight closed solid, the default), 'caps' (the opening's cap faces on the host surface planes, an open face set), or 'ring' (the cut-surface tube / reveal faces that bound the bore, an open face set).
+     */
+    output_type?: ('envelope' | 'caps' | 'ring')
+  }
   result: {
     /**
      * Number of openings found on the input elements.
@@ -34,11 +40,15 @@ export interface OpeningSurfaceNodeSchema {
        */
       host_express_id: string
       /**
-       * Geometry-cache key (`gen:`) of the retrieved opening closed surface, or None when it could not be retrieved.
+       * Geometry-cache key (`gen:`) of the retrieved opening geometry, or None when it could not be retrieved.
        */
       geometry_key?: (string | null)
       /**
-       * How the closed surface was derived: 'closed_cut_surface' (a through-bore whose cut-surface tube closed watertight), 'lofted_caps' (the two cap faces were lofted/connected, possibly with a synthesized second cap), or 'caps_only' (no watertight closed surface; the cap/tube geometry is emitted unchanged).
+       * Which opening geometry this entry carries: 'envelope' (the closed solid, the default), 'caps' (the opening's cap faces on the host surface planes, an open face set), or 'ring' (the cut-surface tube / reveal faces that bound the bore, an open face set).
+       */
+      result_type?: ('envelope' | 'caps' | 'ring')
+      /**
+       * How the emitted geometry was derived. 'closed_cut_surface' (a through-bore whose cut-surface tube closed watertight) and 'lofted_caps' (the two cap faces were lofted/connected, possibly with a synthesized second cap) are the 'envelope' methods. 'caps_closed' (path-a: the generated closing caps in the host surface planes), 'caps_only' (the cap faces — for a lofted envelope exactly the pair it was built from, otherwise the identified faces), 'ring_surfaces' (path-a: the open cut-surface tube with its reveal ledges), and 'ring_lofted' (path-b: the newly generated connector faces between the caps). In every non-degenerate case 'caps' + 'ring' carry exactly the faces of the 'envelope'.
        */
       method?: (string | null)
       /**

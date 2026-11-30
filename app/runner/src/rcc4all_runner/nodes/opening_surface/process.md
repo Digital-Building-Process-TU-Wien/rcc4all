@@ -22,41 +22,51 @@ Shared helpers live outside this folder:
 - `geom` = `app/runner/src/rcc4all_runner/util/geometry.py`
 - `ref`  = `app/runner/src/rcc4all_runner/util/references.py`
 
-Each opening resolves to exactly one result, with `method` one of
-`closed_cut_surface`, `lofted_caps`, or `caps_only`, or a failure entry (`error`
-set, `geometry_key = None`).
+Each opening is classified once (`_resolve_opening`) and then resolves to
+exactly one result per **Output type** (`output_type`): `envelope` (default),
+`caps`, or `ring`. `result_type` records the selection; `method` is one of
+`closed_cut_surface` / `lofted_caps` (envelope), `caps_closed` / `caps_only`
+(caps), or `ring_surfaces` / `ring_lofted` (ring) — or the entry is a failure
+(`error` set, `geometry_key = None`). The classification runs before the output
+is chosen, so all three outputs derive from the same path; in every
+non-degenerate case the `caps` and `ring` outputs together carry exactly the
+faces of the `envelope`.
 
 ## Route map (shared preamble)
 
-The preamble shows how an opening is routed to one of four paths. The terminal
-nodes cross-link to the per-path diagrams below.
+The preamble shows how an opening is classified into one of four paths, and
+how the requested output type is selected afterwards. The terminal nodes
+cross-link to the per-path diagrams below.
 
 ```mermaid
 flowchart TD
-    A["opening_surface (entry L170)"] --> B["iter_resolved_elements (ref L90)"]
+    A["opening_surface (entry L212)"] --> B["iter_resolved_elements (ref L136)"]
     B --> C["_resolve_entity (numeric L18)"]
     C --> D["_iter_openings (numeric L26)"]
-    D --> E["_opening_surface (entry L210)"]
+    D --> E["_opening_surface (entry L254)"]
 
-    E --> F["resolve_mesh -> cutter (geom L122)"]
-    F -- "ValueError" --> D1["_failed 'no cached geometry' (entry L301)"] --> PD["PATH d — failure (error set, no geometry_key)"]
-    F --> F2{"len(cutter.faces)==0? (entry L232)"}
-    F2 -- "yes" --> D2["_failed 'empty opening mesh' (entry L301)"] --> PD
+    E --> F["resolve_mesh -> cutter (geom L121)"]
+    F -- "ValueError" --> D1["_failed 'no cached geometry' (entry L291)"] --> PD["PATH d — failure (error set, no geometry_key)"]
+    F --> F2{"len(cutter.faces)==0? (entry L292)"}
+    F2 -- "yes" --> D2["_failed 'empty opening mesh' (entry L293)"] --> PD
     F2 -- "no" --> G["_reveal_host_mesh (host L72)"]
     G --> H["_cap_info (caps L36)"]
 
-    H --> I["_cut_surface_tube (tube L106)"]
-    I --> J{"tube watertight (geom L207)\nAND volume > _MIN_CLOSED_TUBE_VOLUME (entry L46)?"}
-    J -- "yes" --> PA["PATH a — closed_cut_surface (entry L252)"]
+    H --> RS["_resolve_opening (entry L421)"]
+    RS --> I["_cut_surface_tube (tube L110)"]
+    I --> J{"tube watertight (geom L206)\nAND volume > _MIN_CLOSED_TUBE_VOLUME (entry L48)?"}
+    J -- "yes" --> PA["PATH a — closed_cut_surface (entry L469)"]
 
-    J -- "no" --> K{"cap_info is not None? (entry L254)"}
-    K -- "no" --> D3["_failed 'no planar surfaces' (entry L301)"] --> PD
+    J -- "no" --> K{"cap_info is not None? (entry L493)"}
+    K -- "no" --> PC["PATH c — degenerate (entry L518)"]
     K -- "yes" --> L["_loft_open_ring (loft L53)"]
-    L --> M{"watertight volume returned? (entry L259)"}
-    M -- "yes" --> PB["PATH b — lofted_caps (entry L260)"]
-    M -- "no" --> N{"cap_face_indices? (entry L267)"}
-    N -- "empty / none" --> D4["_failed 'no cap faces' (entry L301)"] --> PD
-    N -- "present" --> PC["PATH c — caps_only (entry L278)"]
+    L --> M{"watertight volume returned? (entry L508)"}
+    M -- "yes" --> PB["PATH b — lofted_caps (entry L509)"]
+    M -- "no" --> PC
+
+    PA & PB & PC --> SEL["output-type selection (entry L299 / L329 / L353)"]
+    SEL --> EM["_emit_opening (entry L556) -> cache_mesh (geom L79)"]
+    SEL --> PD
 ```
 
 - **PATH a — `closed_cut_surface`** → [Per-path diagram](#path-a--closed_cut_surface)
@@ -64,72 +74,122 @@ flowchart TD
 - **PATH c — `caps_only`** → [Per-path diagram](#path-c--caps_only)
 - **PATH d — failure** → [Per-path diagram](#path-d--failure-no-geometry_key)
 
-### Where each split happens (in `_opening_surface`, entry L210)
+### Where each split happens (in `_resolve_opening`, entry L421)
 
 - **Path a** is decided first: the cut-surface tube must be watertight *and*
-  enclose real volume (the `_MIN_CLOSED_TUBE_VOLUME = 1e-6` guard at entry L46
-  rejects the degenerate zero-volume "pillow"; entry L245–249). Only then
-  `_close_tube_rings` (tube L175) re-closes the bore instead of keeping the
-  centroid-fan closure.
+  enclose real volume (the `_MIN_CLOSED_TUBE_VOLUME = 1e-6` guard at entry L48
+  rejects the degenerate zero-volume "pillow"; entry L461–466). Only then
+  `_close_tube_rings` (tube L182) re-closes the bore instead of keeping the
+  centroid-fan closure. The report of whichever builder closed the envelope
+  supplies the sub-meshes (entry L482–491): its closing caps are split by
+  `_split_closing_caps` (entry L370) — faces parallel to the cap normal stay
+  caps (`_CAP_SPLIT_COS`, entry L58), closing faces normal to the host (reveal
+  ledges, e.g. a stepped lintel) are merged into the ring via
+  `_merge_ring_parts` (entry L412); the ring itself is the builder's `tube`
+  report (the envelope's own faces before the cap fans).
 - **Path b** is reachable only when Path a's gate fails *and* `cap_info` is not
-  `None` (entry L254) — the opening exposes analysable cap faces. `_loft_open_ring`
-  (loft L53) must return a watertight solid (entry L259–260).
-- **Path c** is the degraded fallback: `cap_info` exists but lofting failed, yet
-  cap face indices still exist (entry L267) → geometry emitted unchanged,
-  `watertight = false`.
-- **Path d** is every early-exit that returns `_failed` (entry L301): `no cached
-  geometry`, `empty opening mesh`, `no planar surfaces`, `no cap faces`.
+  `None` (entry L493) — the opening exposes analysable cap faces. `_loft_open_ring`
+  (loft L53) must return a watertight solid (entry L508). The loft report
+  supplies the sub-meshes (entry L511–516): `caps` is the cap pair exactly as
+  the envelope was built from it (the identified faces kept verbatim, or the
+  re-fanned / synthesised pair), `ring` the newly generated connector faces.
+- **Path c** is the degraded fallback (entry L518): neither a closed ring nor
+  a loft — only the identified cap faces can be emitted.
+- **Path d** is every early-exit that returns `_failed` (entry L592): the
+  shared `no cached geometry` / `empty opening mesh`, plus the per-output-type
+  reasons of the selection stage below.
+
+### Output-type selection (in `_opening_surface`, entry L254)
+
+The classified result dict is turned into the one geometry the `output_type`
+setting asks for. The `caps` and `ring` sub-meshes were derived alongside the
+envelope (from the closing builder's / loft's report), so no geometry is built
+twice and the open face sets tile the envelope exactly.
+
+```mermaid
+flowchart TD
+    A{"output_type? (entry L299 / L329 / L353)"}
+    A -- "envelope (L353)" --> B{"path c? (entry L354)"}
+    B -- "yes" --> F1["_failed 'no closed surface' (entry L355)"]
+    B -- "no" --> E1["mesh = resolved['volume'] (entry L363)\nmethod = closed_cut_surface / lofted_caps"]
+
+    A -- "caps (L299)" --> C{"resolved['caps'] present? (entry L300)"}
+    C -- "no -> _caps_mesh (entry L533)" --> C1{"cap faces found?"}
+    C1 -- "cap_info is None" --> F2["_failed 'no planar surfaces' (entry L306)"]
+    C1 -- "no cap face indices" --> F3["_failed 'no cap faces' (entry L313)"]
+    C1 -- "present" --> E2["mesh = caps (entry L316)\nmethod = caps_closed (a) / caps_only (b, c)"]
+
+    A -- "ring (L329)" --> D{"path c / ring present? (entry L330–335)"}
+    D -- "path c" --> F4["_failed 'no lofted ring' (entry L331)"]
+    D -- "ring empty" --> F5["_failed 'no ring surfaces' (entry L336)"]
+    D -- "present" --> E3["mesh = ring (entry L340)\nmethod = ring_surfaces (a) / ring_lofted (b)"]
+
+    E1 & E2 & E3 --> EM["_emit_opening (entry L556)"]
+    EM --> D1["_dims (entry L609)"]
+    D1 --> D1a["_cap_extents (caps L140)"] --> D1a1["_in_plane_axes (numeric L62)"] & D1a2["_group_area (numeric L48)"]
+    D1 --> D1b["_cap_depth (caps L156)"]
+    %% only when cap_info is None
+    D1 --> D1c["_cap_groups (caps L73)"]
+    EM --> CACHE["cache_mesh -> gen: key (geom L79)"]
+```
 
 ---
 
 ## Path a — `closed_cut_surface`
 
 A through-bore / window with planar rims. The host's cut-surface tube is built
-and closed; when it closes watertight it is emitted unchanged.
+and closed; when it closes watertight it is emitted unchanged (as `envelope`),
+and the closing builder's report supplies the `caps` / `ring` sub-meshes.
 
 ```mermaid
 flowchart TD
-    P["_opening_surface (entry L210)"] --> M["_cut_surface_tube (tube L106)"]
+    P["_opening_surface (entry L254)"] --> M["_cut_surface_tube (tube L110)"]
     M --> N["_face_normals (numeric L36)"]
     M --> O["_planar_groups (planes L44)"]
     O --> P1["_planar_surface (planes L83)"]
     P1 --> P2["_mean_normal (planes L74)"] & P3["_in_plane_axes (numeric L62)"] & P4["_project_footprint (planes L108)"]
     M --> Q["_footprint_contained (planes L120)"]
-    M --> R["_close_bore (bore L32)"]
+    M --> R["_close_bore (bore L36)"]
 
-    R --> R1["_weld_rim (topo L82)"] --> R1a["_weld_positions (topo L108)"]
-    R --> R2["_prune_flaps (topo L154)"]
-    R --> R3["_boundary_loops (topo L38)"]
-    R --> R4["_cap_loops (bore L87)"]
-    R4 --> R4a["_build_closed (bore L145)"]
+    R --> R1["_weld_rim (topo L95)"] --> R1a["_weld_positions (topo L121)"]
+    R --> R2["_prune_flaps (topo L167)"]
+    R --> R2a["_collapse_rim_slivers (topo L220)"]
+    R --> R3["_boundary_loops (topo L51)"]
+    R --> R4["_cap_loops (bore L111)"]
+    R4 --> R4a["_build_closed (bore L172)"]
     R4a --> R4b["_loop_cap_groups (ringcaps L98)"]
     R4b --> R4c["_loop_is_planar (ringcaps L38)"]
     R4b --> R4d["_host_surface_planes (host L111)"]
     R4b --> R4e["_plane_is_reveal (ringcaps L78)"]
     R4b --> R4f["_order_loop_group (ringcaps L55)"] --> R4g["_polygon_area (ringcaps L48)"]
-    R4a --> R4h["_add_cap_fan (bore L205)"] & R4i["_edge_key (topo L24)"]
-    R --> R5["_close_open_ring (ringcaps L148)"]  %% single non-planar loop -> open ring, NOT watertight (falls to b)
+    R4a --> R4h["_add_cap_fan (bore L252)"] & R4i["_edge_key (topo L37)"]
+    %% single non-planar loop -> open ring, NOT watertight (falls to b)
+    R --> R5["_close_open_ring (ringcaps L148)"]
 
-    M --> G1{"tube watertight (geom L207)\nAND volume > _MIN_CLOSED_TUBE_VOLUME (entry L46)?"}
+    M --> G1{"tube watertight (geom L206)\nAND volume > _MIN_CLOSED_TUBE_VOLUME (entry L48)?"}
     G1 -- "no" --> PATHB["-> Path b"]
-    G1 -- "yes" --> S["_close_tube_rings (tube L175)"]
+    G1 -- "yes" --> S["_close_tube_rings (tube L182)"]
 
-    S --> S0["_select_cut_faces (tube L55)"]
-    S --> S1["_weld_rim (topo L82)"] & S2["_prune_flaps (topo L154)"] & S3["_boundary_loops (topo L38)"]
-    S --> S4["_build_ring_closed (tube L227)"]
-    S4 --> S5["_ring_cap_groups (tube L267)"]
-    S5 --> S5a["_ring_has_axial_edge (tube L291)"]
-    S5 --> S5b["_jogged_ring_groups (tube L304)"]
+    S --> S0["_select_cut_faces (tube L59)"]
+    S --> S1["_weld_rim (topo L95)"] & S2["_prune_flaps (topo L167)"]
+    S --> S2a["_collapse_rim_slivers (topo L220)"]
+    S --> S3["_boundary_loops (topo L51)"]
+    S --> S4["_build_ring_closed (tube L252)"]
+    S4 --> S5["_ring_cap_groups (tube L311)"]
+    S5 --> S5a["_ring_has_axial_edge (tube L335)"]
+    S5 --> S5b["_jogged_ring_groups (tube L348)"]
     S5 --> S5c["_loop_cap_groups (ringcaps L98)"]
-    S4 --> S6["_add_cap_fan (bore L205)"] & S7["_edge_key (topo L24)"]
+    S4 --> S6["_add_cap_fan (bore L252)"] & S7["_edge_key (topo L37)"]
 
-    S --> OUT["method = 'closed_cut_surface' (entry L252)"]
-
-    OUT --> D1["_dims (entry L310)"]
-    D1 --> D1a["_cap_extents (caps L140)"] --> D1a1["_in_plane_axes (numeric L62)"] & D1a2["_group_area (numeric L48)"]
-    D1 --> D1b["_cap_depth (caps L156)"]
-    D1 --> D1c["_cap_groups (caps L73)"]  %% only when cap_info is None
-    OUT --> CACHE["cache_mesh -> gen: key (geom L79)"]
+    S --> OUT["method = 'closed_cut_surface' (entry L469)"]
+    OUT --> RPT["envelope_report (entry L482–485):\nreclose_report when reclosed, else tube_report"]
+    RPT --> CA["closing caps -> _split_closing_caps (entry L370)\nface normal vs cap normal >= _CAP_SPLIT_COS (entry L58)"]
+    CA --> CAPS["pierce-parallel faces -> resolved['caps'] (caps_closed)"]
+    CA --> REV["faces normal to the host -> reveal ledges"]
+    RPT --> TU["report['tube'] (entry L487–489)"]
+    TU --> MG["_merge_ring_parts (entry L412):\ntube + ledges -> resolved['ring'] (ring_surfaces)"]
+    REV --> MG
+    OUT --> EM["-> output-type selection"]
 ```
 
 ## Path b — `lofted_caps`
@@ -142,7 +202,7 @@ expanded here because they are decisive for this path.
 
 ```mermaid
 flowchart TD
-    P["_opening_surface (entry L210)"] --> CI["_cap_info (caps L36)"]
+    P["_opening_surface (entry L254)"] --> CI["_cap_info (caps L36)"]
 
     CI --> CI0["_cap_groups (caps L73)"]
     CI0 --> CI0a["_planar_groups (planes L44)"] & CI0b["_group_area (numeric L48)"]
@@ -159,7 +219,7 @@ flowchart TD
     CI1 -- "no" --> CL["_clip_parallel_caps (caps L172)"]
     CL --> CLa["_host_surface_planes (host L111)"]
     CL --> CLb["_clip_to_slab (planes L140)"]
-    CLb --> CLb1["ensure_watertight (geom L220)"] & CLb2["_in_plane_axes (numeric L62)"]
+    CLb --> CLb1["ensure_watertight (geom L219)"] & CLb2["_in_plane_axes (numeric L62)"]
     CL --> CLc["_parallel_caps (caps L101)"]
     CLc --> CLc1["_planar_groups (planes L44)"] & CLc2["_group_area (numeric L48)"]
 
@@ -168,68 +228,73 @@ flowchart TD
     CI --> LO["_loft_open_ring (loft L53)"]
     LO --> SP{"front AND back caps?"}
 
-    SP -- "two caps" --> TC["_outer_ring (loft L140)"] & TB["_outer_ring (loft L140)"]
-    TC & TB --> LW["_loft_caps_watertight (loft L155)"]
+    SP -- "two caps" --> TC["_outer_ring (loft L151)"] & TB["_outer_ring (loft L151)"]
+    TC & TB --> LW["_loft_caps_watertight (loft L166)"]
     LW --> LW1["_face_normals (numeric L36)"]
     LW --> LW2["_orient_ring (rings L40)"] --> LW2a["_polygon_normal (rings L30)"]
     LW --> LE{"n != m?"}
     LE -- "yes: clean sliver, then resample" --> LC["_clean_degenerate_ring (rings L57)"]
-    LC --> LP1["_loft_polygons (loft L287)"]
-    LE -- "no" --> LT{"_rings_twisted (loft L249)?"}
+    LC --> LP1["_loft_polygons (loft L315)"]
+    LE -- "no" --> LT{"_rings_twisted (loft L277)?"}
     LT -- "yes: clean slivers" --> LC
     LC -- "cleanup recovers congruent rings" --> LP1
     LC -- "rims genuinely differ: benign mispair" --> LS["_ring_shift (rings L111)"]
     LT -- "no: align + bridge quads" --> LS
 
-    SP -- "one cap" --> OR["_outer_ring (loft L140)"]
+    SP -- "one cap" --> OR["_outer_ring (loft L151)"]
     OR --> W{"_is_degenerate_wedge (wedge L36)?"}
     W -- "yes: wedge" --> WF["_wall_faces_along (wedge L51)"] --> WF1["_face_normals (numeric L36)"]
     WF --> TP["_tapered_prism (wedge L95)"] --> TP1["_face_normals (numeric L36)"]
-    TP -- "not watertight" --> EX["_extrude_ring (wedge L175)"]
-    W -- "no: genuine open ring (door)" --> CR["_cut_ring_by_tube (wedge L207)"]
-    CR --> CR1["_clip_polygon_halfspace (wedge L240)"]
+    TP -- "not watertight" --> EX["_extrude_ring (wedge L192)"]
+    W -- "no: genuine open ring (door)" --> CR["_cut_ring_by_tube (wedge L242)"]
+    CR --> CR1["_clip_polygon_halfspace (wedge L275)"]
     EX & CR --> LP1
 
     LP1 --> LP2["_resample_closed (rings L139)"]
     LP1 --> LP3["_align_rings (rings L124)"]
 
-    LP1 --> OUT["method = 'lofted_caps' (entry L260)"]
-
-    OUT --> D1["_dims (entry L310)"]
-    D1 --> D1a["_cap_extents (caps L140)"] --> D1a1["_in_plane_axes (numeric L62)"] & D1a2["_group_area (numeric L48)"]
-    OUT --> CACHE["cache_mesh -> gen: key (geom L79)"]
+    LP1 --> OUT["method = 'lofted_caps' (entry L509)"]
+    OUT --> RPT["loft_report (entry L511–516)"]
+    RPT --> CAPS["report['caps'] -> caps_only:\nthe cap pair the envelope was built from\n(identified verbatim or re-fanned / synthesised)"]
+    RPT --> RING["report['ring'] -> ring_lofted:\nthe newly generated connector faces"]
+    OUT --> EM["-> output-type selection"]
 ```
 
 ## Path c — `caps_only`
 
-No watertight volume can be built. The cap/tube geometry is emitted unchanged
-(`watertight = false`); no fabricated geometry is produced.
+No watertight volume can be built. Only the identified cap faces can be
+emitted (`watertight = false`); no fabricated geometry is produced, so
+`envelope` and `ring` report errors.
 
 ```mermaid
 flowchart TD
-    P["_opening_surface (entry L210)"] --> V{"_loft_open_ring (loft L53)\nreturned no watertight volume?"}
-    V -- "no volume" --> C{"possible?"}
-    C -- "cap_info present & cap faces exist" --> CAP["build mesh from faces[cap_face_indices] (entry L273)"]
-    CAP --> LWS["method = 'caps_only' (entry L278)"]
-    CAP --> D1["_dims (entry L310)"]
-    D1 --> D1a["_cap_extents (caps L140)"] --> D1a1["_in_plane_axes (numeric L62)"] & D1a2["_group_area (numeric L48)"]
-    CAP --> CACHE["cache_mesh -> gen: key (geom L79)"]
-    LWS -- "watertight = false" --> Z["OpeningSurface(method='caps_only')"]
+    V["_resolve_opening (entry L518):\nneither a closed ring nor a loft"] --> SEL{"output_type? (entry L299 / L329 / L353)"}
+    SEL -- "caps (L299)" --> C{"resolved['caps'] present? (entry L300)"}
+    C -- "no -> _caps_mesh (entry L533)" --> C1{"cap faces found?"}
+    C1 -- "cap_info is None" --> F1["_failed 'no planar surfaces' (entry L306)"]
+    C1 -- "no cap face indices" --> F2["_failed 'no cap faces' (entry L313)"]
+    C1 -- "present" --> CAP["mesh = identified cap faces (entry L316)\nmethod = 'caps_only' (entry L303), watertight = false"]
+    SEL -- "envelope (L353)" --> F3["_failed 'no closed surface' (entry L355)"]
+    SEL -- "ring (L329)" --> F4["_failed 'no lofted ring' (entry L331)"]
+    CAP --> EM["-> output-type selection"]
 ```
 
 ## Path d — failure (no `geometry_key`)
 
-Every early-exit that returns `_failed` (entry L301). No geometry is cached; `error`
+Every early-exit that returns `_failed` (entry L592). No geometry is cached; `error`
 is set and `watertight = false`.
 
 ```mermaid
 flowchart TD
-    C1["resolve_mesh -> cutter (geom L122)"] -- "ValueError" --> F1["_failed (entry L301): 'no cached geometry'"]
-    C2["len(cutter.faces)==0 (entry L232)"] --> F2["_failed (entry L301): 'empty opening mesh'"]
-    C3["_cap_info -> None (caps L36)"] --> F3["_failed (entry L301): 'no planar surfaces'"]
-    C4["no cap face indices (entry L268)"] --> F4["_failed (entry L301): 'no cap faces'"]
+    C1["resolve_mesh -> cutter (geom L121)"] -- "ValueError" --> F1["_failed (entry L592): 'no cached geometry' (entry L291)"]
+    C2["len(cutter.faces)==0 (entry L292)"] --> F2["_failed (entry L592): 'empty opening mesh' (entry L293)"]
+    C3["caps output, cap_info is None (entry L305)"] --> F3["_failed (entry L592): 'no planar surfaces' (entry L306)"]
+    C4["caps output, no cap face indices (entry L304)"] --> F4["_failed (entry L592): 'no cap faces' (entry L313)"]
+    C5["envelope output, path c (entry L354)"] --> F5["_failed (entry L592): 'no closed surface' (entry L355)"]
+    C6["ring output, path c (entry L330)"] --> F6["_failed (entry L592): 'no lofted ring' (entry L331)"]
+    C7["ring output, ring empty (entry L335)"] --> F7["_failed (entry L592): 'no ring surfaces' (entry L336)"]
 
-    F1 & F2 & F3 & F4 --> OUT["OpeningSurface(error=reason, geometry_key=None, watertight=false)"]
+    F1 & F2 & F3 & F4 & F5 & F6 & F7 --> OUT["OpeningSurface(error=reason, result_type set, geometry_key=None, watertight=false)"]
 ```
 
 ---
@@ -238,52 +303,59 @@ flowchart TD
 
 | Function | File | Line |
 |---|---|---|
-| `opening_surface` (async, node entry) | opening_surface.py | 170 |
-| `_select_cut_faces` | _tube.py | 55 |
-| `_close_tube_rings` | _tube.py | 175 |
-| `_build_ring_closed` | _tube.py | 227 |
-| `_ring_cap_groups` | _tube.py | 267 |
-| `_ring_has_axial_edge` | _tube.py | 291 |
-| `_jogged_ring_groups` | _tube.py | 304 |
-| `_opening_surface` | opening_surface.py | 210 |
-| `_failed` | opening_surface.py | 301 |
-| `_dims` | opening_surface.py | 310 |
+| `opening_surface` (async, node entry) | opening_surface.py | 212 |
+| `_opening_surface` | opening_surface.py | 254 |
+| `_split_closing_caps` | opening_surface.py | 370 |
+| `_merge_ring_parts` | opening_surface.py | 412 |
+| `_resolve_opening` | opening_surface.py | 421 |
+| `_caps_mesh` | opening_surface.py | 533 |
+| `_emit_opening` | opening_surface.py | 556 |
+| `_failed` | opening_surface.py | 592 |
+| `_dims` | opening_surface.py | 609 |
+| `_select_cut_faces` | _tube.py | 59 |
+| `_close_tube_rings` | _tube.py | 182 |
+| `_build_ring_closed` | _tube.py | 252 |
+| `_ring_cap_groups` | _tube.py | 311 |
+| `_ring_has_axial_edge` | _tube.py | 335 |
+| `_jogged_ring_groups` | _tube.py | 348 |
 | `_cap_info` | _caps.py | 36 |
 | `_cap_extents` | _caps.py | 140 |
+| `_cap_depth` | _caps.py | 156 |
 | `_loft_open_ring` | _loft.py | 53 |
 | `_is_degenerate_wedge` | _wedge.py | 36 |
 | `_wall_faces_along` | _wedge.py | 51 |
 | `_tapered_prism` | _wedge.py | 95 |
-| `_extrude_ring` | _wedge.py | 175 |
-| `_outer_ring` | _loft.py | 140 |
+| `_extrude_ring` | _wedge.py | 192 |
+| `_outer_ring` | _loft.py | 151 |
 | `_polygon_normal` | _rings.py | 30 |
 | `_orient_ring` | _rings.py | 40 |
 | `_clean_degenerate_ring` | _rings.py | 57 |
-| `_loft_caps_watertight` | _loft.py | 155 |
+| `_loft_caps_watertight` | _loft.py | 166 |
 | `_ring_shift` | _rings.py | 111 |
-| `_rings_twisted` | _loft.py | 249 |
-| `_loft_polygons` | _loft.py | 287 |
+| `_rings_twisted` | _loft.py | 277 |
+| `_loft_polygons` | _loft.py | 315 |
 | `_resample_closed` | _rings.py | 139 |
 | `_align_rings` | _rings.py | 124 |
-| `_cut_ring_by_tube` | _wedge.py | 207 |
-| `_clip_polygon_halfspace` | _wedge.py | 240 |
+| `_cut_ring_by_tube` | _wedge.py | 242 |
+| `_clip_polygon_halfspace` | _wedge.py | 275 |
 | `_reveal_host_mesh` | _host_surface.py | 72 |
-| `_cut_surface_tube` | _tube.py | 106 |
+| `_cut_surface_tube` | _tube.py | 110 |
 | `_mean_normal` | _planes.py | 74 |
 | `_planar_surface` | _planes.py | 83 |
 | `_project_footprint` | _planes.py | 108 |
 | `_footprint_contained` | _planes.py | 120 |
-| `_close_bore` | _bore_closure.py | 32 |
-| `_weld_rim` | _mesh_topology.py | 82 |
-| `_weld_positions` | _mesh_topology.py | 108 |
-| `_prune_flaps` | _mesh_topology.py | 154 |
-| `_edge_use_counts` | _mesh_topology.py | 30 |
-| `_boundary_loops` | _mesh_topology.py | 38 |
-| `_cap_loops` | _bore_closure.py | 87 |
-| `_build_closed` | _bore_closure.py | 145 |
-| `_add_cap_fan` | _bore_closure.py | 205 |
-| `_edge_key` | _mesh_topology.py | 24 |
-| `_edge_traversal` | _bore_closure.py | 132 |
+| `_close_bore` | _bore_closure.py | 36 |
+| `_weld_rim` | _mesh_topology.py | 95 |
+| `_weld_positions` | _mesh_topology.py | 121 |
+| `_prune_flaps` | _mesh_topology.py | 167 |
+| `_collapse_rim_slivers` | _mesh_topology.py | 220 |
+| `_edge_use_counts` | _mesh_topology.py | 43 |
+| `_boundary_loops` | _mesh_topology.py | 51 |
+| `_cap_loops` | _bore_closure.py | 111 |
+| `_build_closed` | _bore_closure.py | 172 |
+| `_add_cap_fan` | _bore_closure.py | 252 |
+| `_edge_key` | _mesh_topology.py | 37 |
+| `_edge_traversal` | _bore_closure.py | 159 |
 | `_close_open_ring` | _ring_caps.py | 148 |
 | `_ring_cap_chains` | _ring_caps.py | 198 |
 | `_plane_runs` | _ring_caps.py | 228 |
@@ -311,11 +383,10 @@ flowchart TD
 | `_parallel_caps` | _caps.py | 101 |
 | `_clip_parallel_caps` | _caps.py | 172 |
 | `_in_plane_axes` | _numeric.py | 62 |
-| `_cap_depth` | _caps.py | 156 |
 
 Shared helpers referenced from `util/geometry.py`: `build_geometry_cache` (L25),
-`cache_mesh` (L79), `resolve_mesh` (L122), `_safe_volume` (L162),
-`_safe_fix_normals` (L183), `_is_watertight` (L207), `ensure_watertight` (L220),
-`reshape_flat` (L251). From `util/references.py`: `expr_key` (L36),
-`split_expr_key` (L41), `iter_resolved_elements` (L90), `parse_element_ref`
-(L70), `split_reference` (L109).
+`cache_mesh` (L79), `resolve_mesh` (L121), `_safe_volume` (L161),
+`_safe_fix_normals` (L182), `_is_watertight` (L206), `ensure_watertight` (L219),
+`reshape_flat` (L250). From `util/references.py`: `expr_key` (L36),
+`split_expr_key` (L41), `iter_resolved_elements` (L136),
+`parse_element_ref` (L116), `split_reference` (L155).

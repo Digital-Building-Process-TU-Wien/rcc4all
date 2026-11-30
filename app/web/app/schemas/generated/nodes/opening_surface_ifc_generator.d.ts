@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Builds a self-contained IFC4X3 model of watertight opening closed surfaces from the opening_surface node, placed into the source model's spatial structure.
+ * Builds a self-contained IFC4X3 model of the opening surfaces retrieved by the opening_surface node (envelope solids or the caps / ring open face sets), placed into the source model's spatial structure.
  */
 export interface OpeningSurfaceIfcGeneratorNodeSchema {
   settings: {
@@ -40,11 +40,15 @@ export interface OpeningSurfaceIfcGeneratorNodeSchema {
        */
       face_count?: number
       /**
-       * How the source closed surface was derived: 'closed_cut_surface', 'lofted_caps' or 'caps_only'.
+       * Which source opening geometry this proxy carries: 'envelope' (the closed solid), 'caps' (the opening's cap faces), or 'ring' (the cut-surface tube / reveal faces).
+       */
+      result_type?: ('envelope' | 'caps' | 'ring')
+      /**
+       * How the source geometry was derived: 'closed_cut_surface' or 'lofted_caps' (envelope volumes); 'caps_closed' (path-a closing caps) or 'caps_only' (identified cap faces) for 'caps' results; 'ring_surfaces' (path-a cut-surface tube) or 'ring_lofted' (path-b connector faces) for 'ring' results.
        */
       method?: (string | null)
       /**
-       * Volume of the opening solid written as an IfcQuantityVolume, in cubic metres, or None when it could not be retrieved.
+       * Volume of the opening solid written as an IfcQuantityVolume, in cubic metres. None for 'caps'/'ring' results (open face sets) or when it could not be retrieved.
        */
       volume?: (number | null)
       /**
@@ -83,11 +87,15 @@ export interface OpeningSurfaceIfcGeneratorNodeSchema {
        */
       host_express_id: string
       /**
-       * Geometry-cache key (`gen:`) of the retrieved opening closed surface, or None when it could not be retrieved.
+       * Geometry-cache key (`gen:`) of the retrieved opening geometry, or None when it could not be retrieved.
        */
       geometry_key?: (string | null)
       /**
-       * How the closed surface was derived: 'closed_cut_surface' (a through-bore whose cut-surface tube closed watertight), 'lofted_caps' (the two cap faces were lofted/connected, possibly with a synthesized second cap), or 'caps_only' (no watertight closed surface; the cap/tube geometry is emitted unchanged).
+       * Which opening geometry this entry carries: 'envelope' (the closed solid, the default), 'caps' (the opening's cap faces on the host surface planes, an open face set), or 'ring' (the cut-surface tube / reveal faces that bound the bore, an open face set).
+       */
+      result_type?: ('envelope' | 'caps' | 'ring')
+      /**
+       * How the emitted geometry was derived. 'closed_cut_surface' (a through-bore whose cut-surface tube closed watertight) and 'lofted_caps' (the two cap faces were lofted/connected, possibly with a synthesized second cap) are the 'envelope' methods. 'caps_closed' (path-a: the generated closing caps in the host surface planes), 'caps_only' (the cap faces — for a lofted envelope exactly the pair it was built from, otherwise the identified faces), 'ring_surfaces' (path-a: the open cut-surface tube with its reveal ledges), and 'ring_lofted' (path-b: the newly generated connector faces between the caps). In every non-degenerate case 'caps' + 'ring' carry exactly the faces of the 'envelope'.
        */
       method?: (string | null)
       /**

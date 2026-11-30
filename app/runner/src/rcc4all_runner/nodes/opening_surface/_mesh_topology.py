@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import trimesh
 
@@ -10,9 +12,20 @@ import trimesh
 # geometric outline so a cap can close it without zero-length edges.
 _COINCIDENT_VERTS_EPS = 1e-3
 
+# A boundary edge shorter than this is a tessellation sliver, not a rim corner
+# step. Real-world hosts can double a bore rim corner: two vertices a few
+# millimetres to ~2 cm apart, one slightly off the host's face plane (e.g. the
+# far rim of opening 0rgWKEfY... on Wand-002 of the real-world model). Such a
+# pair survives the coincident weld and turns the cap fan into near-degenerate
+# sliver triangles. Genuine rim steps -- a jogged multi-layer rim's reveal, a
+# facet step of a tessellated curve -- are an order of magnitude larger and
+# never collapse.
+_RIM_SLIVER_EPS = 0.025
+
 
 __all__ = [
     "_boundary_loops",
+    "_collapse_rim_slivers",
     "_edge_key",
     "_edge_use_counts",
     "_prune_flaps",
@@ -201,4 +214,98 @@ def _prune_flaps(welded: trimesh.Trimesh) -> trimesh.Trimesh | None:
         vertices=vertices,
         faces=faces[np.asarray(keep, bool)],
         process=False,
+    )
+
+
+def _collapse_rim_slivers(
+    welded: trimesh.Trimesh,
+    cap_planes: list[tuple[np.ndarray, float, float, float]] | None = None,
+) -> trimesh.Trimesh | None:
+    """Merge the endpoints of sliver-short boundary edges, or return None.
+
+    A real-world host tessellation can double a bore rim corner: two or three
+    vertices a few millimetres to ~2 cm apart, chained by short boundary edges,
+    with the duplicate slightly off the host's face plane (the true corner sits
+    on it). They survive the coincident weld (they are farther apart than
+    ``_COINCIDENT_VERTS_EPS``), so the boundary loop keeps a jagged outline and
+    the centroid-fan cap closes it with near-degenerate sliver triangles whose
+    apex lands off the plane (the "scattered" cap of the 0rgWKEfY... window).
+
+    This walks the boundary edges and merges the endpoints of every edge
+    shorter than ``_RIM_SLIVER_EPS`` into one corner, choosing as the merged
+    position the member that lies closest to a host cap plane (the geometric
+    rim corner; the duplicates sit just inside the bore). Faces that collapse
+    (two of their vertices merge) are dropped -- they are the slivers spanning
+    the duplicate gap, which the surrounding faces already cover once the gap
+    closes. Returns the mesh unchanged when no boundary edge is short enough,
+    and ``None`` when no face remains.
+    """
+    vertices = np.asarray(welded.vertices, dtype=np.float64)
+    faces = np.asarray(welded.faces, dtype=np.int64)
+    if len(faces) == 0:
+        return None
+
+    edges = [
+        edge
+        for face in faces
+        for edge in (
+            _edge_key((int(face[0]), int(face[1]))),
+            _edge_key((int(face[1]), int(face[2]))),
+            _edge_key((int(face[2]), int(face[0]))),
+        )
+    ]
+    short_pairs = [
+        pair
+        for pair, count in _edge_use_counts(edges).items()
+        if count == 1
+        and float(np.linalg.norm(vertices[pair[0]] - vertices[pair[1]]))
+        < _RIM_SLIVER_EPS
+    ]
+    if not short_pairs:
+        return welded
+
+    parent = list(range(len(vertices)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for u, v in short_pairs:
+        parent[find(u)] = find(v)
+    members: dict[int, list[int]] = {}
+    for vertex in sorted({int(v) for pair in short_pairs for v in pair}):
+        members.setdefault(find(vertex), []).append(vertex)
+
+    def plane_distance(point: np.ndarray) -> float:
+        """The distance of ``point`` to the nearest host surface plane."""
+        best = math.inf
+        for normal, t_min, t_max, _area in cap_planes or ():
+            offset = float(point @ normal)
+            best = min(best, abs(offset - t_min), abs(offset - t_max))
+        return best
+
+    chosen: dict[int, int] = {}
+    for root, group in members.items():
+        if cap_planes:
+            chosen[root] = min(
+                group, key=lambda member: plane_distance(vertices[member])
+            )
+        else:
+            chosen[root] = group[0]
+    remap = {
+        member: chosen[root] for root, group in members.items() for member in group
+    }
+
+    kept: list[list[int]] = []
+    for face in faces:
+        mapped = [remap.get(int(v), int(v)) for v in face]
+        if len(set(mapped)) < 3:
+            continue
+        kept.append(mapped)
+    if not kept:
+        return None
+    return trimesh.Trimesh(
+        vertices=vertices, faces=np.asarray(kept, int), process=False
     )
