@@ -48,7 +48,7 @@ Der Normalenvektor der Projektionsebene. Die Ebene verläuft immer durch den **W
 
 ## Eingaben
 
-- **Liste** (erforderlich): Liste voll qualifizierter Geometrie-Cache-Schlüssel
+- **Geometrien** (erforderlich): Liste voll qualifizierter Geometrie-Cache-Schlüssel
   (`<slug>:expr:<id>` für IFC-Elemente, `gen:<object_id>` für generierte Geometrie,
   `inter:<id>` für Hilfs-/Schnittgeometrie). Eine leere Liste liefert ein leeres Ergebnis.
   - **Dict-Eingabe**: Akzeptiert auch ein Dict (z. B. die `intersection_meshes`-Ausgabe des
@@ -83,7 +83,7 @@ kann er downstream nie fälschlich als IFC-Referenz geparst werden.
 - Projektionsnormale: `[0.0, 0.0, 1.0]` (Draufsicht)
 
 **Eingaben:**
-- Liste: `["main:expr:101", "main:expr:102"]` (zwei Wände)
+- Geometrien: `["main:expr:101", "main:expr:102"]` (zwei Wände)
 
 **Ausgabe:**
 ```json
@@ -106,7 +106,7 @@ kann er downstream nie fälschlich als IFC-Referenz geparst werden.
 - `undefined normal` — Die Projektionsnormale ist null. Wird für jede Eingabe ausgegeben.
 
 **Eingaben:**
-- Liste: `["main:expr:101", "main:expr:999"]`
+- Geometrien: `["main:expr:101", "main:expr:999"]`
 
 **Ausgabe:**
 ```json
@@ -131,4 +131,4 @@ kann er downstream nie fälschlich als IFC-Referenz geparst werden.
   Cache erzeugt ebenfalls dieselben Schlüssel — sie häuft kein `_1`, `_2`, … an. Ein bereits im
   gemeinsamen Cache vorhandener Schlüssel (z. B. von einem früheren Node) wird nicht
   wiederverwendet; er erhält einen `_n`-Suffix.
-- **Leere Liste**: Eine leere **Liste** liefert ein leeres Ergebnis (keine Fehler).
+- **Leere Liste**: Eine leere **Geometrien**-Liste liefert ein leeres Ergebnis (keine Fehler).

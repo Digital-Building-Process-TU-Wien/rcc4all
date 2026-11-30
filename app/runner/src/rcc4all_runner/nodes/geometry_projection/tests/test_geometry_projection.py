@@ -62,7 +62,7 @@ def test_geometry_projection_default_normal() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 
@@ -81,7 +81,7 @@ def test_geometry_projection_normal_x() -> None:
 
     result = _run(
         GeometryProjectionSettings(projection_normal=[1.0, 0.0, 0.0]),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 
@@ -97,7 +97,7 @@ def test_geometry_projection_normal_y() -> None:
 
     result = _run(
         GeometryProjectionSettings(projection_normal=[0.0, 1.0, 0.0]),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 
@@ -114,7 +114,7 @@ def test_geometry_projection_negative_normal() -> None:
 
     result = _run(
         GeometryProjectionSettings(projection_normal=[0.0, 0.0, -1.0]),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 
@@ -130,7 +130,7 @@ def test_geometry_projection_diagonal_normal() -> None:
 
     result = _run(
         GeometryProjectionSettings(projection_normal=[1.0, 1.0, 0.0]),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 
@@ -149,7 +149,7 @@ def test_geometry_projection_non_normalized_normal() -> None:
 
     result = _run(
         GeometryProjectionSettings(projection_normal=[2.0, 2.0, 0.0]),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 
@@ -165,7 +165,7 @@ def test_geometry_projection_multiple_elements() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=[_ref(1), _ref(2)]),
+        GeometryProjectionInputs(geometries=[_ref(1), _ref(2)]),
         context,
     )
 
@@ -199,7 +199,7 @@ def test_geometry_projection_dict_input() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=intersection_meshes),
+        GeometryProjectionInputs(geometries=intersection_meshes),
         context,
     )
 
@@ -226,7 +226,7 @@ def test_geometry_projection_missing_geometry() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=[_ref(1), _ref(999)]),
+        GeometryProjectionInputs(geometries=[_ref(1), _ref(999)]),
         context,
     )
 
@@ -240,7 +240,7 @@ def test_geometry_projection_invalid_ref_is_missing() -> None:
     context = _context()
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["not_a_geometry_key"]),
+        GeometryProjectionInputs(geometries=["not_a_geometry_key"]),
         context,
     )
     assert result.projected_geometries == {}
@@ -256,7 +256,7 @@ def test_geometry_projection_zero_normal() -> None:
 
     result = _run(
         GeometryProjectionSettings(projection_normal=[0.0, 0.0, 0.0]),
-        GeometryProjectionInputs(liste_a=[_ref(1), _ref(2)]),
+        GeometryProjectionInputs(geometries=[_ref(1), _ref(2)]),
         context,
     )
 
@@ -279,7 +279,7 @@ def test_geometry_projection_degenerate_edge_on() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:edgeon"]),
+        GeometryProjectionInputs(geometries=["gen:edgeon"]),
         context,
     )
 
@@ -295,7 +295,7 @@ def test_geometry_projection_empty_list() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=[]),
+        GeometryProjectionInputs(geometries=[]),
         context,
     )
 
@@ -314,7 +314,7 @@ def test_geometry_projection_non_watertight() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:open"]),
+        GeometryProjectionInputs(geometries=["gen:open"]),
         context,
     )
 
@@ -329,7 +329,7 @@ def test_geometry_projection_key_sanitization_and_guard() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:a_b", "gen:a:b"]),
+        GeometryProjectionInputs(geometries=["gen:a_b", "gen:a:b"]),
         context,
     )
 
@@ -362,7 +362,7 @@ def test_geometry_projection_duplicate_refs_are_idempotent(
     )
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=[_ref(1), _ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1), _ref(1)]),
         context,
     )
 
@@ -382,7 +382,7 @@ def test_geometry_projection_generated_key_is_not_ifc_ref() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:a:b"]),
+        GeometryProjectionInputs(geometries=["gen:a:b"]),
         context,
     )
 
@@ -412,7 +412,7 @@ def test_geometry_projection_open_mesh_with_inconsistent_winding() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:mixed_winding"]),
+        GeometryProjectionInputs(geometries=["gen:mixed_winding"]),
         context,
     )
 
@@ -440,7 +440,7 @@ def test_geometry_projection_disjoint_faces_with_opposite_winding() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:opposite_disjoint"]),
+        GeometryProjectionInputs(geometries=["gen:opposite_disjoint"]),
         context,
     )
 
@@ -472,7 +472,7 @@ def test_geometry_projection_preserves_narrow_through_hole() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:narrow_hole"]),
+        GeometryProjectionInputs(geometries=["gen:narrow_hole"]),
         context,
     )
 
@@ -494,7 +494,7 @@ def test_geometry_projection_preserves_close_disjoint_islands() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=["gen:close_islands"]),
+        GeometryProjectionInputs(geometries=["gen:close_islands"]),
         context,
     )
 
@@ -525,7 +525,7 @@ def test_geometry_projection_extreme_normal_is_normalized_safely(
 
     result = _run(
         GeometryProjectionSettings(projection_normal=normal),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 
@@ -546,7 +546,7 @@ def test_geometry_projection_existing_generated_key_gets_suffix() -> None:
 
     result = _run(
         GeometryProjectionSettings(),
-        GeometryProjectionInputs(liste_a=[_ref(1)]),
+        GeometryProjectionInputs(geometries=[_ref(1)]),
         context,
     )
 

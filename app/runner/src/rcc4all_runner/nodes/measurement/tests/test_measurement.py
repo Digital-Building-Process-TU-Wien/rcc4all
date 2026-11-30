@@ -1108,7 +1108,7 @@ def test_measurement_surface_area_equivalence_to_geometry_projection() -> None:
     proj_result = asyncio.run(
         geometry_projection(
             GeometryProjectionSettings(projection_normal=[0.0, 0.0, 1.0]),
-            GeometryProjectionInputs(liste_a=[_ref(1)]),
+            GeometryProjectionInputs(geometries=[_ref(1)]),
             context,
         )
     )

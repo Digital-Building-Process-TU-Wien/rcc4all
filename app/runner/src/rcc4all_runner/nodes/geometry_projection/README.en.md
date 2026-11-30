@@ -46,7 +46,7 @@ origin**.
 
 ## Inputs
 
-- **List** (required): A list of fully qualified geometry cache keys
+- **Geometries** (required): A list of fully qualified geometry cache keys
   (`<slug>:expr:<id>` for IFC elements, `gen:<object_id>` for generated geometry,
   `inter:<id>` for helper/intersection geometry). An empty list yields an empty result.
   - **Dict input**: Also accepts a dict (e.g., the `intersection_meshes` output from the
@@ -79,7 +79,7 @@ an IFC reference downstream.
 - Projection normal: `[0.0, 0.0, 1.0]` (top-down footprint)
 
 **Inputs:**
-- List: `["main:expr:101", "main:expr:102"]` (two walls)
+- Geometries: `["main:expr:101", "main:expr:102"]` (two walls)
 
 **Output:**
 ```json
@@ -102,7 +102,7 @@ an IFC reference downstream.
 - `undefined normal` — The projection normal is zero-length. Emitted for every input.
 
 **Inputs:**
-- List: `["main:expr:101", "main:expr:999"]`
+- Geometries: `["main:expr:101", "main:expr:999"]`
 
 **Output:**
 ```json
@@ -126,4 +126,4 @@ an IFC reference downstream.
   against a fresh cache also yields the same keys — it does not accumulate `_1`, `_2`, … A key that
   already exists in
   the shared cache (e.g. produced by an earlier node) is not reused; it gets a `_n` suffix.
-- **Empty list**: An empty **List** yields an empty result (no errors).
+- **Empty list**: An empty **Geometries** yields an empty result (no errors).

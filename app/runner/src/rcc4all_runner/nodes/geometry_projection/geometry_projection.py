@@ -37,8 +37,8 @@ class GeometryProjectionSettings(NodeModel):
 
 
 class GeometryProjectionInputs(NodeModel):
-    liste_a: list[str] | dict[str, str | None] = Field(
-        title="List",
+    geometries: list[str] | dict[str, str | None] = Field(
+        title="Geometries",
         description=(
             "List of fully qualified geometry cache keys — `<slug>:expr:<id>` for IFC "
             "elements, `gen:<object_id>` for generated geometry, `inter:<id>` for helper/"
@@ -249,11 +249,11 @@ async def geometry_projection(
     if normal_unit is None:
         errors = [
             ProjectionError(reference=label, error="undefined normal")
-            for label, _ in resolve_keys(context, inputs.liste_a)
+            for label, _ in resolve_keys(context, inputs.geometries)
         ]
         return GeometryProjectionResult(projected_geometries={}, errors=errors)
 
-    resolved = resolve_keys(context, inputs.liste_a)
+    resolved = resolve_keys(context, inputs.geometries)
     key_map = _assign_projection_keys(context, [label for label, _ in resolved])
 
     projected_geometries: dict[str, str] = {}
