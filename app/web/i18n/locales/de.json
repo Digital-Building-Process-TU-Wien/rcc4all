@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "OpenBIM Engine"
+    "title": "RCC4All"
   },
   "nav": {
     "start": "Start",
@@ -73,9 +73,29 @@
     "toNodeEditor": "Zum Node-Editor"
   },
   "editor": {
-    "title": "BIM-Node-Editor",
-    "nodeCount": "{count} Nodes | {count} Nodes",
-    "emptyCanvas": "Fügen Sie den ersten Node hinzu."
+    "nodeCount": "{count} Node | {count} Nodes",
+    "emptyCanvas": "Fügen Sie den ersten Node hinzu.",
+    "hintSelect": "Ziehen zum Auswählen · Leertaste + Ziehen zum Verschieben",
+    "hintPan": "Ziehen zum Verschieben · Shift + Ziehen zum Auswählen",
+    "modeSelect": "Auswählen",
+    "modePan": "Verschieben",
+    "selectionCount": "{count} ausgewählt",
+    "addToSubworkflow": "Zu Subworkflow hinzufügen",
+    "extractFailed": "Subworkflow kann nicht erstellt werden",
+    "extractOutputConflict": "Die Auswahl erzeugt mehr als einen ausgehenden Wert ({references}). Behalten Sie einen Ausgang oder wählen Sie weniger Nodes.",
+    "extractMetaNode": "Ein- und Ausgangs-Nodes bleiben in ihrem Subworkflow.",
+    "extractEmpty": "Wählen Sie mindestens einen Node.",
+    "warningCount": "{count} Warnung | {count} Warnungen",
+    "warningTitle": "Workflow-Warnungen",
+    "warningItem": "{target}: Eingang '{input}' erwartet {expected}, erhält aber {actual} von {source}.{output}",
+    "warningMissingRequired": "{target}: Pflichteingang '{input}' ist nicht zugeteilt",
+    "warningUnboundEdge": "Verbindung von {source} zu {target} hat keine Eingangszuteilung",
+    "warningHint": "Diese Verbindungen werden gespeichert, aber der Runner lehnt den Workflow möglicherweise ab, bis sie behoben sind.",
+    "autoBindAmbiguousTitle": "Manuelle Zuteilung erforderlich",
+    "autoBindAmbiguousDescription": "Mehrere kompatible Ports zwischen {source} und {target} ({inputs}). Öffnen Sie {target}, um die Eingangszuteilungen auszuwählen.",
+    "autoBindIncompatibleTitle": "Keine kompatiblen Ports",
+    "autoBindIncompatibleDescription": "{source} hat keine Ausgaben, die zu den Eingängen von {target} passen.",
+    "bcfOutputCompatible": "Kompatibel mit BCF-Ausgabe"
   },
   "library": {
     "backHome": "Zurück zur Startseite",
@@ -141,6 +161,7 @@
     "existingFiles": "Vorhandene Dateien",
     "existingFilesHint": "Wählen Sie eine Datei zum Überschreiben oder geben Sie oben einen neuen Namen ein.",
     "noModelWarning": "Kein Hauptmodell zugewiesen. Der Runner benötigt eines, daher läuft dieser Workflow erst, wenn Sie eines zuweisen.",
+    "typeWarnings": "Dieser Workflow hat {count} Warnung. Der Runner lehnt ihn möglicherweise ab, bis die Warnung behoben ist. | Dieser Workflow hat {count} Warnungen. Der Runner lehnt ihn möglicherweise ab, bis die Warnungen behoben sind.",
     "searchFiles": "Workflow-Dateien durchsuchen...",
     "searchFolders": "Ordner durchsuchen...",
     "loading": "Wird geladen...",
@@ -174,14 +195,18 @@
     "unknownNode": "Unbekannter Node",
     "componentNotFound": "Node-Komponente nicht gefunden",
     "selectNode": "Wählen Sie einen Node aus, um Details anzuzeigen",
-    "deleteNode": "Node löschen"
+    "deleteNode": "Node löschen",
+    "resizePanel": "Panel-Breite anpassen"
   },
   "bindings": {
-    "title": "Eingangsbindungen",
+    "title": "Eingangszuteilungen",
     "selectSourceNode": "Quellnode auswählen...",
     "selectOutput": "Ausgabe auswählen...",
     "none": "Keine",
     "typeMismatch": "Typkonflikt",
+    "ambiguousOutputs": "Mehrere kompatible Ausgaben — bitte eine auswählen.",
+    "noCompatibleOutputs": "Dieser Quellnode hat keine kompatiblen Ausgaben.",
+    "required": "Pflichteingang — Quellnode und Ausgabe auswählen.",
     "model": "Modell",
     "noConfigurableInputs": "Dieser Node hat keine konfigurierbaren Eingänge"
   },
@@ -249,10 +274,10 @@
       "choosePoint": "Punkt wählen",
       "doorCount": "{count} Tür | {count} Türen",
       "p7Center": "P7 - Zentrum (Centroid)",
-      "p1Corner": "P1 - Ecke (nächste zu Placement)",
-      "p2Corner": "P2 - Ecke (clockwise)",
-      "p3Corner": "P3 - Ecke (clockwise)",
-      "p4Corner": "P4 - Ecke (clockwise)",
+      "p1Corner": "P1 - Ecke (Vorder links)",
+      "p2Corner": "P2 - Ecke (Vorder rechts)",
+      "p3Corner": "P3 - Ecke (Rück rechts)",
+      "p4Corner": "P4 - Ecke (Rück links)",
       "p5Midpoint": "P5 - Mittelpunkt (P1-P2)",
       "p6Midpoint": "P6 - Mittelpunkt (P3-P4)",
       "rotationOutput": "Rotation (X°, Y°, Z°)",
@@ -280,6 +305,31 @@
     "jsonOutput": {
       "title": "JSON-Ausgabe",
       "description": "Visueller Abschluss für die Workflow-Ausgabe"
+    },
+    "subworkflow": {
+      "title": "Subworkflow",
+      "description": "Fassen Sie Nodes in einer verschachtelten Arbeitsfläche mit typisierten Eingängen und einem Ausgang zusammen.",
+      "defaultName": "Subworkflow",
+      "namePlaceholder": "Name des Subworkflows",
+      "nameLabel": "Name des Subworkflows",
+      "inputNodeKind": "Eingang",
+      "outputNodeKind": "Ausgang",
+      "portsTitle": "Subworkflow-Ports",
+      "addInput": "Eingang hinzufügen",
+      "addOutput": "Ausgang hinzufügen",
+      "singleOutputHint": "Ein Subworkflow hat einen Ausgang. Löschen Sie den Ausgangs-Node, um ihn zu ersetzen.",
+      "inputPortTitle": "Eingangsport",
+      "outputPortTitle": "Ausgangsport",
+      "portName": "Port-Name",
+      "noPorts": "Noch keine Ports. Öffnen Sie den Subworkflow, um Eingänge hinzuzufügen.",
+      "invalidPortName": "Nur Buchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben.",
+      "duplicatePortName": "Port-Namen müssen im Subworkflow eindeutig sein.",
+      "unboundPort": "Im übergeordneten Workflow nicht verbunden.",
+      "outputUnbound": "Wählen Sie den inneren Node, der diesen Ausgang erzeugt.",
+      "editInsideHint": "Fassen Sie Nodes in einer verschachtelten Arbeitsfläche zusammen. Doppelklicken Sie auf den Node in der Arbeitsfläche, um ihn zu öffnen.",
+      "open": "Subworkflow öffnen",
+      "settings": "Subworkflow-Einstellungen",
+      "root": "Workflow"
     },
     "property": {
       "noSelectionsAdded": "Keine Auswahlen hinzugefügt",
@@ -409,12 +459,10 @@
     },
     "measurement": {
       "title": "Messung",
-      "description": "Berechne geometrische Messungen (Volumen, Oberfläche, projizierte Fläche, Bauteilhöhe, minimaler Abstand zwischen Elementen, Abstand zu Referenz) von IFC-Elementen oder zwischengespeicherten Geometrien.",
+      "description": "Berechne geometrische Messungen (Volumen, Oberfläche, Bauteilhöhe, minimaler Abstand zwischen Elementen, Abstand zu Referenz) von IFC-Elementen oder zwischengespeicherten Geometrien.",
       "measurementType": "Messungstyp",
-      "measurementTypeHelp": "Berechnet Volumen, Oberfläche, projizierte Fläche, Bauteilhöhe, minimaler Abstand zwischen Elementen (Liste A × Liste B Muster) und Abstand zu Referenz (Punkt/Ebene).",
+      "measurementTypeHelp": "Berechnet Volumen, Oberfläche, Bauteilhöhe, minimaler Abstand zwischen Elementen (Liste A × Liste B Muster) und Abstand zu Referenz (Punkt/Ebene).",
       "listBWarning": "Liste B wird nur für den Modus \"Minimaler Abstand zwischen Elementen\" verwendet und wird ignoriert.",
-      "projectionNormal": "Projektionsnormale",
-      "projectionNormalHelp": "Normalenvektor für die Projektionsebene. Standard [0,0,1] berechnet Fußabdruck (Draufsicht).",
       "direction": "Richtung",
       "directionHelp": "Richtungsvektor für die Extent-Berechnung. Standard [0,0,1] berechnet vertikale Höhe.",
       "referenceType": "Referenztyp",
@@ -422,12 +470,11 @@
       "referenceTypePoint": "Punkt",
       "referenceTypePlane": "Ebene",
       "referencePoint": "Referenzpunkt",
-      "referencePointHelp": "Koordinaten [x, y, z] des Referenzpunkts (oder Ebenenursprungs).",
+      "referencePointHelp": "Koordinaten [x, y, z] in Metern des Referenzpunkts (oder Ebenenursprungs).",
       "planeNormal": "Ebenennormale",
       "planeNormalHelp": "Normalenvektor der Referenzebene. Standard [0,0,1] ist die XY-Ebene.",
       "typeVolume": "Volumen",
       "typeSurfaceArea": "Oberfläche",
-      "typeProjectedArea": "Projizierte Fläche",
       "typeComponentHeight": "Bauteilhöhe",
       "typeDistanceBetween": "Minimaler Abstand zwischen Elementen",
       "typeDistanceToReference": "Abstand zu Referenz",
@@ -437,6 +484,15 @@
       "presetZAxis": "Z-Achse (Höhe)",
       "presetXAxis": "X-Achse",
       "presetYAxis": "Y-Achse"
+    },
+    "geometryProjection": {
+      "title": "Geometrieprojektion",
+      "description": "Projiziert zwischengespeicherte Geometrien (z. B. Bauteilgrundrisse) auf eine Ebene durch den Weltursprung und speichert den flachen projizierten Grundriss als generierte Geometrie.",
+      "projectionNormal": "Projektionsnormale",
+      "projectionNormalHelp": "Normalenvektor der Projektionsebene. Standard [0,0,1] berechnet einen Grundriss (Draufsicht) durch den Weltursprung.",
+      "presetXyPlane": "XY-Ebene (Z)",
+      "presetYzPlane": "YZ-Ebene (X)",
+      "presetXzPlane": "XZ-Ebene (Y)"
     },
     "idsChecker": {
       "title": "IDS Checker Node",

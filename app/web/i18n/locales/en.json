@@ -1,6 +1,6 @@
 {
   "app": {
-    "title": "OpenBIM Engine"
+    "title": "RCC4All"
   },
   "nav": {
     "start": "Start",
@@ -73,9 +73,29 @@
     "toNodeEditor": "To Node Editor"
   },
   "editor": {
-    "title": "BIM Node Editor",
     "nodeCount": "{count} node | {count} nodes",
-    "emptyCanvas": "Add the first node to your canvas."
+    "emptyCanvas": "Add the first node to your canvas.",
+    "hintSelect": "Drag to select · Space + drag to pan",
+    "hintPan": "Drag to pan · Shift + drag to select",
+    "modeSelect": "Select",
+    "modePan": "Pan",
+    "selectionCount": "{count} selected",
+    "addToSubworkflow": "Add to subworkflow",
+    "extractFailed": "Cannot create subworkflow",
+    "extractOutputConflict": "The selection produces more than one outgoing value ({references}). Keep a single output or select fewer nodes.",
+    "extractMetaNode": "Input and output nodes stay in their subworkflow.",
+    "extractEmpty": "Select at least one node.",
+    "warningCount": "{count} warning | {count} warnings",
+    "warningTitle": "Workflow warnings",
+    "warningItem": "{target} input '{input}' expects {expected} but receives {actual} from {source}.{output}",
+    "warningMissingRequired": "{target}: required input '{input}' is not bound",
+    "warningUnboundEdge": "Connection from {source} to {target} has no input binding",
+    "warningHint": "These connections are saved, but the runner may reject the workflow until they are fixed.",
+    "autoBindAmbiguousTitle": "Manual binding needed",
+    "autoBindAmbiguousDescription": "Multiple compatible ports between {source} and {target} ({inputs}). Open {target} to choose input bindings.",
+    "autoBindIncompatibleTitle": "No compatible ports",
+    "autoBindIncompatibleDescription": "{source} has no outputs compatible with {target}'s inputs.",
+    "bcfOutputCompatible": "Compatible with BCF Output"
   },
   "library": {
     "backHome": "Back Home",
@@ -141,6 +161,7 @@
     "existingFiles": "Existing files",
     "existingFilesHint": "Pick a file to overwrite it, or type a new name above.",
     "noModelWarning": "No main model assigned. The runner needs one, so this workflow will not run until you assign it.",
+    "typeWarnings": "This workflow has {count} warning. The runner may reject it until the warning is fixed. | This workflow has {count} warnings. The runner may reject it until the warnings are fixed.",
     "searchFiles": "Search workflow files...",
     "searchFolders": "Search folders...",
     "loading": "Loading...",
@@ -174,7 +195,8 @@
     "unknownNode": "Unknown Node",
     "componentNotFound": "Node component not found",
     "selectNode": "Select a node to view details",
-    "deleteNode": "Delete Node"
+    "deleteNode": "Delete Node",
+    "resizePanel": "Resize panel"
   },
   "bindings": {
     "title": "Input Bindings",
@@ -182,6 +204,9 @@
     "selectOutput": "Select output...",
     "none": "None",
     "typeMismatch": "Type mismatch",
+    "ambiguousOutputs": "Multiple compatible outputs — select one.",
+    "noCompatibleOutputs": "This source has no compatible outputs.",
+    "required": "Required input — select a source and output.",
     "model": "Model",
     "noConfigurableInputs": "This node has no configurable inputs"
   },
@@ -249,10 +274,10 @@
       "choosePoint": "Choose point",
       "doorCount": "{count} door | {count} doors",
       "p7Center": "P7 - Center (Centroid)",
-      "p1Corner": "P1 - Corner (closest to placement)",
-      "p2Corner": "P2 - Corner (clockwise)",
-      "p3Corner": "P3 - Corner (clockwise)",
-      "p4Corner": "P4 - Corner (clockwise)",
+      "p1Corner": "P1 - Corner (Front left)",
+      "p2Corner": "P2 - Corner (Front right)",
+      "p3Corner": "P3 - Corner (Back right)",
+      "p4Corner": "P4 - Corner (Back left)",
       "p5Midpoint": "P5 - Midpoint (P1-P2)",
       "p6Midpoint": "P6 - Midpoint (P3-P4)",
       "rotationOutput": "Rotation (X°, Y°, Z°)",
@@ -280,6 +305,31 @@
     "jsonOutput": {
       "title": "JSON Output",
       "description": "Visual endcap for workflow output"
+    },
+    "subworkflow": {
+      "title": "Subworkflow",
+      "description": "Group nodes into a nested canvas with typed inputs and one output.",
+      "defaultName": "Subworkflow",
+      "namePlaceholder": "Subworkflow name",
+      "nameLabel": "Subworkflow name",
+      "inputNodeKind": "Input",
+      "outputNodeKind": "Output",
+      "portsTitle": "Subworkflow ports",
+      "addInput": "Add input",
+      "addOutput": "Add output",
+      "singleOutputHint": "A subworkflow has a single output. Delete its output node to replace it.",
+      "inputPortTitle": "Input port",
+      "outputPortTitle": "Output port",
+      "portName": "Port name",
+      "noPorts": "No ports yet. Open the subworkflow to add inputs.",
+      "invalidPortName": "Use letters, digits and underscores, starting with a letter.",
+      "duplicatePortName": "Port names must be unique inside the subworkflow.",
+      "unboundPort": "Not bound in the parent workflow.",
+      "outputUnbound": "Pick the inner node that produces this output.",
+      "editInsideHint": "Group nodes into a nested canvas. Double-click the node on the canvas to open it.",
+      "open": "Open subworkflow",
+      "settings": "Subworkflow settings",
+      "root": "Workflow"
     },
     "property": {
       "noSelectionsAdded": "No selections added",
@@ -409,12 +459,10 @@
     },
     "measurement": {
       "title": "Measurement",
-      "description": "Compute geometric measurements (volume, surface area, projected area, component height, minimum distance between elements, distance to reference) of IFC elements or cached geometries.",
+      "description": "Compute geometric measurements (volume, surface area, component height, minimum distance between elements, distance to reference) of IFC elements or cached geometries.",
       "measurementType": "Measurement Type",
-      "measurementTypeHelp": "Computes volume, surface area, projected area, component height, minimum distance between elements (List A × List B pattern), and distance to reference (point/plane).",
+      "measurementTypeHelp": "Computes volume, surface area, component height, minimum distance between elements (List A × List B pattern), and distance to reference (point/plane).",
       "listBWarning": "List B is only used for \"Minimum Distance Between Elements\" mode and will be ignored.",
-      "projectionNormal": "Projection Normal",
-      "projectionNormalHelp": "Normal vector for the projection plane. Default [0,0,1] computes footprint (top-down view).",
       "direction": "Direction",
       "directionHelp": "Direction vector for extent computation. Default [0,0,1] computes vertical height.",
       "referenceType": "Reference Type",
@@ -422,12 +470,11 @@
       "referenceTypePoint": "Point",
       "referenceTypePlane": "Plane",
       "referencePoint": "Reference Point",
-      "referencePointHelp": "Coordinates [x, y, z] of the reference point (or plane origin).",
+      "referencePointHelp": "Coordinates [x, y, z] in metres of the reference point (or plane origin).",
       "planeNormal": "Plane Normal",
       "planeNormalHelp": "Normal vector of the reference plane. Default [0,0,1] is the XY plane.",
       "typeVolume": "Volume",
       "typeSurfaceArea": "Surface Area",
-      "typeProjectedArea": "Projected Area",
       "typeComponentHeight": "Component Height",
       "typeDistanceBetween": "Minimum Distance Between Elements",
       "typeDistanceToReference": "Distance to Reference",
@@ -437,6 +484,15 @@
       "presetZAxis": "Z Axis (Height)",
       "presetXAxis": "X Axis",
       "presetYAxis": "Y Axis"
+    },
+    "geometryProjection": {
+      "title": "Geometry Projection",
+      "description": "Project cached geometries (e.g. element footprints) onto a plane through the world origin and store the flat projected footprint as generated geometry.",
+      "projectionNormal": "Projection Normal",
+      "projectionNormalHelp": "Normal vector of the projection plane. Default [0,0,1] computes a top-down footprint through the world origin.",
+      "presetXyPlane": "XY Plane (Z)",
+      "presetYzPlane": "YZ Plane (X)",
+      "presetXzPlane": "XZ Plane (Y)"
     },
     "idsChecker": {
       "title": "IDS Checker Node",

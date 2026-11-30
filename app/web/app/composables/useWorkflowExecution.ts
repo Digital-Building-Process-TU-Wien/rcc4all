@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import type { ExportedWorkflow } from '~/stores/flow'
+import type { ExportedWorkflow } from '~/utils/workflow-serialization'
 
 const LINE_BREAK_RE = /\r?\n/
 const EVENT_SEPARATOR_RE = /\r?\n\r?\n/
@@ -165,7 +165,7 @@ export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
               }
               else if (eventType === 'complete') {
                 const completeData = eventData as CompleteResult
-                status.value = 'complete'
+                status.value = completeData.success ? 'complete' : 'error'
                 isRunning.value = false
                 results.value = completeData.results
                 parseError.value = completeData.parseError
