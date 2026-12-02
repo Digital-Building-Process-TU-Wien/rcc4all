@@ -7,28 +7,32 @@ import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.opening_surface._host_surface import (
-    _host_surface_planes,  # pyright: ignore[reportPrivateUsage]
+    _host_surface_planes,
 )
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
-    _boundary_loops,  # pyright: ignore[reportPrivateUsage]
-    _collapse_rim_slivers,  # pyright: ignore[reportPrivateUsage]
-    _edge_key,  # pyright: ignore[reportPrivateUsage]
-    _prune_flaps,  # pyright: ignore[reportPrivateUsage]
-    _weld_rim,  # pyright: ignore[reportPrivateUsage]
+    _boundary_loops,
+    _collapse_rim_slivers,
+    _edge_key,
+    _prune_flaps,
+    _weld_rim,
+)
+from rcc4all_runner.nodes.opening_surface._numeric import (
+    _report_face_ranges,
 )
 from rcc4all_runner.nodes.opening_surface._ring_caps import (
-    _MIN_CAP_LOOP,  # pyright: ignore[reportPrivateUsage]
-    _close_open_ring,  # pyright: ignore[reportPrivateUsage]
-    _loop_cap_groups,  # pyright: ignore[reportPrivateUsage]
-    _loop_is_planar,  # pyright: ignore[reportPrivateUsage]
+    _MIN_CAP_LOOP,
+    _close_open_ring,
+    _loop_cap_groups,
+    _loop_is_planar,
 )
 from rcc4all_runner.util.geometry import (
-    _is_watertight,  # pyright: ignore[reportPrivateUsage]
-    _safe_fix_normals,  # pyright: ignore[reportPrivateUsage]
-    _safe_volume,  # pyright: ignore[reportPrivateUsage]
+    is_watertight_solid,
+    safe_fix_normals,
+    safe_volume,
 )
 
 __all__ = [
+    "_add_cap_fan",
     "_close_bore",
 ]
 
@@ -80,7 +84,7 @@ def _close_bore(
             return None
         loops = _boundary_loops(welded)
         if len(loops) == 0:
-            if _is_watertight(welded):
+            if is_watertight_solid(welded):
                 # The closed envelope is the welded tube alone (no cap fans);
                 # report it as the tube portion so the ring output tiles it.
                 if report is not None:
@@ -223,28 +227,20 @@ def _build_closed(
     if (
         closed_mesh.is_watertight
         and closed_mesh.is_winding_consistent
-        and _safe_volume(closed_mesh) < 0
+        and safe_volume(closed_mesh) < 0
     ):
         closed_mesh.faces = closed_mesh.faces[:, ::-1]
-    if not _safe_fix_normals(closed_mesh):
+    if not safe_fix_normals(closed_mesh):
         return None
-    if _is_watertight(closed_mesh):
-        if report is not None:
-            # The tube portion is the closed mesh's own faces — everything
-            # before the appended cap fans — so the ring output tiles the
-            # envelope together with the caps.
-            report["tube"] = trimesh.Trimesh(
-                vertices=np.asarray(cap_vertices, float),
-                faces=np.asarray(cap_faces[:n_orig], int),
-                process=False,
-            )
-            # The closing caps are the faces appended beyond the tube's own faces.
-            if len(cap_faces) > n_orig:
-                report["caps"] = trimesh.Trimesh(
-                    vertices=np.asarray(cap_vertices, float),
-                    faces=np.asarray(cap_faces[n_orig:], int),
-                    process=False,
-                )
+    if is_watertight_solid(closed_mesh):
+        # The tube portion is the closed mesh's own faces — everything before
+        # the appended cap fans — so the ring output tiles the envelope
+        # together with the caps. The re-orientation above flipped faces in
+        # place, so the reports must slice the repaired faces: the raw
+        # cap_faces list still carries the pre-repair winding.
+        _report_face_ranges(
+            closed_mesh, report, ("tube", 0, n_orig), ("caps", n_orig, len(cap_faces))
+        )
         return closed_mesh
     return None
 

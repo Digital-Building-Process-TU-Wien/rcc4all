@@ -5,12 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+import trimesh
 
 __all__ = [
     "_face_normals",
     "_group_area",
     "_in_plane_axes",
     "_iter_openings",
+    "_report_face_ranges",
     "_resolve_entity",
 ]
 
@@ -52,6 +54,32 @@ def _group_area(vertices: np.ndarray, faces: np.ndarray, group: list[int]) -> fl
     v2 = vertices[faces[group, 2]]
     cross = np.cross(v1 - v0, v2 - v0)
     return float(0.5 * np.linalg.norm(cross, axis=1).sum())
+
+
+def _report_face_ranges(
+    mesh: trimesh.Trimesh,
+    report: dict[str, trimesh.Trimesh] | None,
+    *ranges: tuple[str, int, int],
+) -> None:
+    """Fill ``report`` with ``mesh``'s own faces in ``(key, start, end)`` ranges.
+
+    The envelope builders repair the assembled mesh in place — ``fix_normals``
+    flips individual faces and the negative-volume flip reverses them all — so
+    the raw assembled face lists keep the pre-repair winding while the emitted
+    envelope is consistently oriented outward. The reports must slice the
+    repaired ``mesh.faces`` instead, so the caps and ring outputs carry the
+    envelope's own faces with its outward winding (a space-selected cap is
+    picked by its face normals). Empty ranges are skipped.
+    """
+    if report is None:
+        return
+    vertices = np.asarray(mesh.vertices, dtype=np.float64)
+    faces = np.asarray(mesh.faces, dtype=np.int64)
+    for key, start, end in ranges:
+        if end > start:
+            report[key] = trimesh.Trimesh(
+                vertices=vertices, faces=faces[start:end], process=False
+            )
 
 
 # A plane this close to horizontal (skylights) cannot use the world Z axis as

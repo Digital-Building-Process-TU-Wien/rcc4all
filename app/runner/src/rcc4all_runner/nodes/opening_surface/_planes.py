@@ -11,7 +11,7 @@ import trimesh
 from shapely.geometry import MultiPoint
 
 from rcc4all_runner.nodes.opening_surface._numeric import (
-    _in_plane_axes,  # pyright: ignore[reportPrivateUsage]
+    _in_plane_axes,
 )
 from rcc4all_runner.util.geometry import ensure_watertight
 
@@ -34,6 +34,8 @@ _CLIP_EPSILON = 0.02
 
 
 __all__ = [
+    "_PLANE_COS",
+    "_PLANE_TOLERANCE",
     "_clip_to_slab",
     "_footprint_contained",
     "_planar_groups",

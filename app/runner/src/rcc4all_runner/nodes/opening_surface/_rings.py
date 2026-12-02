@@ -7,7 +7,7 @@ import math
 import numpy as np
 
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
-    _COINCIDENT_VERTS_EPS,  # pyright: ignore[reportPrivateUsage]
+    _COINCIDENT_VERTS_EPS,
 )
 
 # A cap-ring vertex is a redundant sliver when the two edges meeting at it run

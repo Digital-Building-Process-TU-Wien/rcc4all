@@ -9,43 +9,43 @@ import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.opening_surface._bore_closure import (
-    _add_cap_fan,  # pyright: ignore[reportPrivateUsage]
-    _close_bore,  # pyright: ignore[reportPrivateUsage]
+    _add_cap_fan,
+    _close_bore,
 )
 from rcc4all_runner.nodes.opening_surface._host_surface import (
-    _host_surface_planes,  # pyright: ignore[reportPrivateUsage]
+    _host_surface_planes,
 )
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
-    _boundary_loops,  # pyright: ignore[reportPrivateUsage]
-    _collapse_rim_slivers,  # pyright: ignore[reportPrivateUsage]
-    _edge_key,  # pyright: ignore[reportPrivateUsage]
-    _prune_flaps,  # pyright: ignore[reportPrivateUsage]
-    _weld_rim,  # pyright: ignore[reportPrivateUsage]
+    _boundary_loops,
+    _collapse_rim_slivers,
+    _edge_key,
+    _prune_flaps,
+    _weld_rim,
 )
 from rcc4all_runner.nodes.opening_surface._numeric import (
-    _face_normals,  # pyright: ignore[reportPrivateUsage]
+    _face_normals,
+    _report_face_ranges,
 )
 from rcc4all_runner.nodes.opening_surface._planes import (
-    _PLANE_COS,  # pyright: ignore[reportPrivateUsage]
-    _PLANE_TOLERANCE,  # pyright: ignore[reportPrivateUsage]
-    _footprint_contained,  # pyright: ignore[reportPrivateUsage]
-    _planar_groups,  # pyright: ignore[reportPrivateUsage]
-    _planar_surface,  # pyright: ignore[reportPrivateUsage]
+    _PLANE_COS,
+    _PLANE_TOLERANCE,
+    _footprint_contained,
+    _planar_groups,
+    _planar_surface,
 )
 from rcc4all_runner.nodes.opening_surface._ring_caps import (
-    _loop_cap_groups,  # pyright: ignore[reportPrivateUsage]
+    _loop_cap_groups,
 )
 from rcc4all_runner.util.geometry import (
-    _is_watertight,  # pyright: ignore[reportPrivateUsage]
-    _safe_fix_normals,  # pyright: ignore[reportPrivateUsage]
-    _safe_volume,  # pyright: ignore[reportPrivateUsage]
+    is_watertight_solid,
+    safe_fix_normals,
+    safe_volume,
 )
 
 # A ring edge is a mid-wall jog (a step through a layer interface) when it is
 # essentially parallel to the cap normal. Such edges never lie flat in a single
 # plane, so they are capping with the dedicated jogged-ring closure; a folded-
-# roof skylight's rim edges are not parallel to the caps and fall through to the
-# plane decomposition.
+# roof skylight's rim edges fall through to the plane decomposition.
 _AXIAL_EDGE_COS = 0.99
 
 
@@ -118,17 +118,16 @@ def _cut_surface_tube(
 
     A host face is a cut face when a cutter face is coplanar with it (normal and
     plane position within tolerance) AND the host face's footprint lies inside a
-    cutter surface's footprint that lies on that plane. The cutter faces are
-    merged into planar surfaces first (``_planar_groups``) so the containment
-    test is run against each whole surface rather than against a single
-    triangle. Faces that share the cutter's plane but sit elsewhere (e.g. the
-    wall's own large front face, coplanar with a cutter end cap) are excluded
-    because their footprint is not contained in the cutter's. Keeping the
-    coplanarity check at the individual-face level ensures the fine facets of a
-    curved reveal band are matched to their cutter face, while the containment
-    test prunes coplanar faces that lie outside the opening. The selected faces
-    form the tube; the tube is closed when the faces can be made watertight,
-    otherwise it is returned open.
+    cutter surface's footprint on that plane. The cutter faces are merged into
+    planar surfaces first (``_planar_groups``) so the containment test is run
+    against each whole surface rather than against a single triangle. Faces that
+    share the cutter's plane but sit elsewhere (e.g. the wall's own large front
+    face, coplanar with a cutter end cap) are excluded because their footprint
+    is not contained in the cutter's. Keeping the coplanarity check at the
+    individual-face level ensures the fine facets of a curved reveal band are
+    matched to their cutter face, while the containment test prunes faces that
+    lie outside the opening. The tube is closed when the faces can be made
+    watertight, otherwise it is returned open.
     """
     host_vertices = np.asarray(host_mesh.vertices, dtype=np.float64)
     host_faces = np.asarray(host_mesh.faces, dtype=np.int64)
@@ -201,7 +200,6 @@ def _close_tube_rings(
     where edges of different planes coincide. A ring with no axial step is a
     plain rim (a planar cross-section, or a folded-roof skylight rim spanning two
     host planes); it is capped by the ``_loop_cap_groups`` plane decomposition.
-
     Returns ``None`` when re-capping is not watertight, so the caller keeps the
     original (fan-)closed tube.
     """
@@ -284,26 +282,19 @@ def _build_ring_closed(
         faces=np.asarray(cap_faces, int),
         process=False,
     )
-    if not _safe_fix_normals(closed):
+    if not safe_fix_normals(closed):
         return None
-    if closed.is_winding_consistent and _safe_volume(closed) < 0:
+    if closed.is_winding_consistent and safe_volume(closed) < 0:
         closed.faces = closed.faces[:, ::-1]
-    if _is_watertight(closed):
-        if report is not None:
-            # The tube portion is the closed mesh's own faces — everything
-            # before the appended cap fans — so the ring output tiles the
-            # envelope together with the caps.
-            report["tube"] = trimesh.Trimesh(
-                vertices=np.asarray(cap_vertices, float),
-                faces=np.asarray(cap_faces[:n_orig], int),
-                process=False,
-            )
-            if len(cap_faces) > n_orig:
-                report["caps"] = trimesh.Trimesh(
-                    vertices=np.asarray(cap_vertices, float),
-                    faces=np.asarray(cap_faces[n_orig:], int),
-                    process=False,
-                )
+    if is_watertight_solid(closed):
+        # The tube portion is the closed mesh's own faces — everything before
+        # the appended cap fans — so the ring output tiles the envelope together
+        # with the caps. The repair above re-orientated the faces in place, so
+        # the reports must slice the repaired faces: the raw cap_faces list
+        # still carries the pre-repair winding.
+        _report_face_ranges(
+            closed, report, ("tube", 0, n_orig), ("caps", n_orig, len(cap_faces))
+        )
         return closed
     return None
 

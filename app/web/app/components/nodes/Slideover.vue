@@ -173,7 +173,7 @@ function handleResizeKeydown(event: KeyboardEvent) {
             />
 
             <InputBindingsSection
-              v-if="node.data!.nodeName !== 'file_input' && node.data!.nodeName !== 'subworkflow_input'"
+              v-if="node.data!.nodeName !== 'file_input' && node.data!.nodeName !== 'subworkflow_input' && node.data!.nodeName !== 'opening_surface'"
               :node-id="node.id"
             />
 

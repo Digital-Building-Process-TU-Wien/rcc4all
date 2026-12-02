@@ -158,7 +158,7 @@ def resolve_side(
     return keys
 
 
-def _safe_volume(mesh: trimesh.Trimesh) -> float:
+def safe_volume(mesh: trimesh.Trimesh) -> float:
     """Signed volume of a mesh, quieting trimesh's cosmetic divide-by-zero.
 
     trimesh's ``mass_properties`` computes ``center_mass = integrated[1:4] /
@@ -179,7 +179,7 @@ def _safe_volume(mesh: trimesh.Trimesh) -> float:
         return 0.0
 
 
-def _safe_fix_normals(mesh: trimesh.Trimesh) -> bool:
+def safe_fix_normals(mesh: trimesh.Trimesh) -> bool:
     """Re-orient ``mesh`` normals, quieting trimesh's cosmetic divide-by-zero.
 
     ``fix_normals`` reads the signed volume (via ``mass_properties``) to orient a
@@ -203,7 +203,7 @@ def _safe_fix_normals(mesh: trimesh.Trimesh) -> bool:
 MIN_VOLUME = trimesh.constants.tol.zero
 
 
-def _is_watertight(mesh: trimesh.Trimesh) -> bool:
+def is_watertight_solid(mesh: trimesh.Trimesh) -> bool:
     # Guard against degenerate/empty meshes: trimesh would raise on a 1-D faces
     # array and is_watertight is vacuously true for an empty one.
     faces = getattr(mesh, "faces", None)
@@ -212,14 +212,14 @@ def _is_watertight(mesh: trimesh.Trimesh) -> bool:
     return bool(
         mesh.is_watertight
         and mesh.is_winding_consistent
-        and _safe_volume(mesh) > MIN_VOLUME
+        and safe_volume(mesh) > MIN_VOLUME
     )
 
 
 def ensure_watertight(
     mesh: trimesh.Trimesh,
 ) -> tuple[trimesh.Trimesh | None, str | None]:
-    if _is_watertight(mesh):
+    if is_watertight_solid(mesh):
         return mesh, None
 
     repaired = mesh.copy()
@@ -232,14 +232,14 @@ def ensure_watertight(
     except Exception:
         pass
 
-    if _is_watertight(repaired):
+    if is_watertight_solid(repaired):
         return repaired, None
 
     try:
         vfx = pymeshfix.MeshFix(repaired.vertices, repaired.faces)
         vfx.repair()
         pymesh = trimesh.Trimesh(vertices=vfx.mesh[0], faces=vfx.mesh[1], process=False)
-        if _is_watertight(pymesh):
+        if is_watertight_solid(pymesh):
             return pymesh, None
     except Exception:
         pass

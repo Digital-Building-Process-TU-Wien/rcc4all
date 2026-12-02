@@ -6,12 +6,13 @@ import numpy as np
 import trimesh
 
 from rcc4all_runner.nodes.opening_surface._numeric import (
-    _face_normals,  # pyright: ignore[reportPrivateUsage]
+    _face_normals,
+    _report_face_ranges,
 )
 from rcc4all_runner.util.geometry import (
-    _is_watertight,  # pyright: ignore[reportPrivateUsage]
-    _safe_fix_normals,  # pyright: ignore[reportPrivateUsage]
-    _safe_volume,  # pyright: ignore[reportPrivateUsage]
+    is_watertight_solid,
+    safe_fix_normals,
+    safe_volume,
 )
 
 # A tube face roughly perpendicular to the cap normal is a reveal face; it bounds
@@ -167,26 +168,22 @@ def _tapered_prism(
         j = (i + 1) % n
         new_faces.append([i, j, n + j])
         new_faces.append([i, n + j, n + i])
-    if report is not None and len(new_faces) > side_start:
-        report["ring"] = trimesh.Trimesh(
-            vertices=verts, faces=np.asarray(new_faces[side_start:], int), process=False
-        )
-    if report is not None:
-        # The near and far cap fans are exactly the pair the prism was built
-        # from: recorded so the caps output tiles the envelope with the ring.
-        report["caps"] = trimesh.Trimesh(
-            vertices=verts,
-            faces=np.asarray(new_faces[:side_start], int),
-            process=False,
-        )
     mesh = trimesh.Trimesh(
         vertices=verts, faces=np.asarray(new_faces, int), process=False
     )
-    if mesh.is_watertight and mesh.is_winding_consistent and _safe_volume(mesh) < 0:
+    if mesh.is_watertight and mesh.is_winding_consistent and safe_volume(mesh) < 0:
         mesh.faces = mesh.faces[:, ::-1]
-    if not _safe_fix_normals(mesh):
+    if not safe_fix_normals(mesh):
         return None
-    return mesh if _is_watertight(mesh) else None
+    if not is_watertight_solid(mesh):
+        return None
+    # The near and far cap fans (before side_start) and the side band tile the
+    # prism together. The repair above re-orientated the faces in place, so the
+    # reports must slice the repaired faces.
+    _report_face_ranges(
+        mesh, report, ("caps", 0, side_start), ("ring", side_start, len(new_faces))
+    )
+    return mesh
 
 
 def _extrude_ring(
@@ -221,22 +218,20 @@ def _extrude_ring(
         j = (i + 1) % n
         faces.append([i, j, n + j])
         faces.append([i, n + j, n + i])
-    if report is not None and len(faces) > side_start:
-        report["ring"] = trimesh.Trimesh(
-            vertices=verts, faces=np.asarray(faces[side_start:], int), process=False
-        )
-    if report is not None:
-        # The near and far cap fans are exactly the pair the prism was built
-        # from: recorded so the caps output tiles the envelope with the ring.
-        report["caps"] = trimesh.Trimesh(
-            vertices=verts, faces=np.asarray(faces[:side_start], int), process=False
-        )
     mesh = trimesh.Trimesh(vertices=verts, faces=np.asarray(faces, int), process=False)
-    if mesh.is_watertight and mesh.is_winding_consistent and _safe_volume(mesh) < 0:
+    if mesh.is_watertight and mesh.is_winding_consistent and safe_volume(mesh) < 0:
         mesh.faces = mesh.faces[:, ::-1]
-    if not _safe_fix_normals(mesh):
+    if not safe_fix_normals(mesh):
         return None
-    return mesh if _is_watertight(mesh) else None
+    if not is_watertight_solid(mesh):
+        return None
+    # The near and far cap fans (before side_start) and the side band tile the
+    # prism together. The repair above re-orientated the faces in place, so the
+    # reports must slice the repaired faces.
+    _report_face_ranges(
+        mesh, report, ("caps", 0, side_start), ("ring", side_start, len(faces))
+    )
+    return mesh
 
 
 def _cut_ring_by_tube(

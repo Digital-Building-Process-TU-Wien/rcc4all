@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SchemaNodeType } from '~/schemas'
+import InputBindingRow from '~/components/nodes/InputBindingRow.vue'
 import { useScopedNode } from '~/composables/useScopedNode'
 
 type OpeningSurfaceNode = SchemaNodeType<'opening_surface'>
@@ -15,7 +16,7 @@ const node = useScopedNode<OpeningSurfaceNode>(props.node.id)
 const { t } = useI18n()
 
 if (!node.value.data.settings) {
-  node.value.data.settings = { output_type: 'envelope' }
+  node.value.data.settings = { output_type: 'envelope', space_surface: 'facing_space' }
 }
 
 const outputTypes = [
@@ -23,6 +24,13 @@ const outputTypes = [
   { value: 'caps', labelKey: 'node.openingSurface.typeCaps' },
   { value: 'ring', labelKey: 'node.openingSurface.typeRing' },
 ]
+
+const spaceSurfaces = [
+  { value: 'facing_space', labelKey: 'node.openingSurface.spaceSurfaceFacing' },
+  { value: 'opposite', labelKey: 'node.openingSurface.spaceSurfaceOpposite' },
+]
+
+const isCaps = computed(() => node.value.data.settings?.output_type === 'caps')
 
 const openingCount = computed(() => node.value.data.result?.opening_count)
 const watertightCount = computed(
@@ -38,12 +46,20 @@ const watertightCount = computed(
     <p class="mt-1 mb-3 text-xs text-slate-500">
       {{ t('node.openingSurface.description') }}
     </p>
-    <p class="text-xs text-slate-400">
-      {{ t('node.openingSurface.bindHint') }}
-    </p>
   </div>
 
   <div class="flex flex-col gap-3 px-2 pb-2">
+    <div class="flex flex-col">
+      <InputBindingRow
+        :node-id="node.id"
+        input-name="express_ids"
+        :label="t('node.openingSurface.hostInput')"
+      />
+      <p class="mt-2 text-xs text-slate-400">
+        {{ t('node.openingSurface.bindHint') }}
+      </p>
+    </div>
+
     <div class="flex flex-col gap-1">
       <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{{ t('node.openingSurface.outputType') }}</label>
       <select
@@ -61,6 +77,50 @@ const watertightCount = computed(
       <p class="text-xs text-slate-400">
         {{ t('node.openingSurface.outputTypeHelp') }}
       </p>
+    </div>
+
+    <div
+      class="flex flex-col gap-3 border border-slate-200 rounded-lg p-3 transition-opacity"
+      :class="{ 'opacity-50 grayscale pointer-events-none': !isCaps }"
+    >
+      <div class="flex flex-col gap-1">
+        <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{{ t('node.openingSurface.spaceSectionTitle') }}</label>
+        <p class="text-xs text-slate-400">
+          {{ t('node.openingSurface.spaceSectionHelp') }}
+        </p>
+        <p v-if="!isCaps" class="text-xs text-slate-400 italic">
+          {{ t('node.openingSurface.spaceSectionDisabledHint') }}
+        </p>
+      </div>
+
+      <div class="flex flex-col">
+        <InputBindingRow
+          :node-id="node.id"
+          input-name="space_express_ids"
+          :label="t('node.openingSurface.spaceInputLabel')"
+          :disabled="!isCaps"
+        />
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{{ t('node.openingSurface.spaceSurface') }}</label>
+        <select
+          v-model="node.data.settings!.space_surface"
+          :disabled="!isCaps"
+          class="bg-white border border-slate-200 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-blue-500 outline-none text-slate-800 transition-all shadow-sm"
+        >
+          <option
+            v-for="surf in spaceSurfaces"
+            :key="surf.value"
+            :value="surf.value"
+          >
+            {{ t(surf.labelKey) }}
+          </option>
+        </select>
+        <p class="text-xs text-slate-400">
+          {{ t('node.openingSurface.spaceSurfaceHelp') }}
+        </p>
+      </div>
     </div>
 
     <div class="border-t border-slate-200 pt-3 flex flex-col gap-1">

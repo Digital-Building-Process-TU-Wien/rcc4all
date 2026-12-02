@@ -24,7 +24,7 @@ _PLANE_TOLERANCE = 0.01
 # ---------------------------------------------------------------------------
 
 
-def _create_model_shell() -> Any:
+def _create_model_shell() -> Any:  # pyright: ignore[reportUnusedFunction]
     model = ifcopenshell.file(schema="IFC4X3")
     model.header.file_description.description = ("ViewDefinition[]",)
     ifcopenshell.api.root.create_entity(
@@ -45,11 +45,11 @@ def _create_model_shell() -> Any:
     return model
 
 
-def _body_context(model: Any) -> Any:
+def _body_context(model: Any) -> Any:  # pyright: ignore[reportUnusedFunction]
     return model.by_type("IfcGeometricRepresentationSubContext")[0]
 
 
-def _replicate_spatial_structure(
+def _replicate_spatial_structure(  # pyright: ignore[reportUnusedFunction]
     context: ExecutionContext, new_model: Any
 ) -> dict[str, dict[int, Any]]:
     """Replicate the project/site/building/storey skeleton into ``new_model``.
@@ -206,7 +206,7 @@ def _local_placement(
 # ---------------------------------------------------------------------------
 
 
-def _build_polygonal_face_set(
+def _build_polygonal_face_set(  # pyright: ignore[reportUnusedFunction]
     new_model: Any, body_context: Any, solid_hole_pairs: dict[int, dict[str, Any]]
 ) -> Any:
     face_set_list = []
@@ -230,7 +230,7 @@ def _build_polygonal_face_set(
     return new_model.createIfcProductDefinitionShape(None, None, [representation])
 
 
-def _add_area_quantity(new_model: Any, proxy: Any, area: float | None) -> None:
+def _add_area_quantity(new_model: Any, proxy: Any, area: float | None) -> None:  # pyright: ignore[reportUnusedFunction]
     if area is None:
         return
     quantity_area = new_model.createIfcQuantityArea(
@@ -249,7 +249,7 @@ def _add_area_quantity(new_model: Any, proxy: Any, area: float | None) -> None:
     )
 
 
-def _result_storey(
+def _result_storey(  # pyright: ignore[reportUnusedFunction]
     context: ExecutionContext,
     storey_maps: dict[str, dict[int, Any]],
     host_express_id: str,
@@ -380,7 +380,7 @@ def _merge_close_polygons(multipoly: Any, distance_threshold: float = 1e-3) -> A
     return merged.simplify(distance_threshold / 10)
 
 
-def _process_triangles(
+def _process_triangles(  # pyright: ignore[reportUnusedFunction]
     triangles: np.ndarray,
 ) -> dict[int, dict[str, Any]]:
     normals = np.array([_compute_triangle_normal(tri) for tri in triangles])
@@ -435,7 +435,7 @@ def _closed_ring(ring: Any) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
-def _face_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
+def _face_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:  # pyright: ignore[reportUnusedFunction]
     v0 = vertices[faces[:, 0]]
     v1 = vertices[faces[:, 1]]
     v2 = vertices[faces[:, 2]]
@@ -446,7 +446,7 @@ def _face_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
     return normals
 
 
-def _planar_groups(
+def _planar_groups(  # pyright: ignore[reportUnusedFunction]
     vertices: np.ndarray, faces: np.ndarray, normals: np.ndarray
 ) -> list[list[int]]:
     first_points = vertices[faces[:, 0]]

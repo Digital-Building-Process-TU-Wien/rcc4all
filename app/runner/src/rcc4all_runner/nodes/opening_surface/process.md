@@ -4,7 +4,11 @@ This document maps the run-time process of the `opening_surface` node
 (`app/runner/src/rcc4all_runner/nodes/opening_surface/`) and shows the
 different paths an opening can take, with the functions each path calls. Every function below is annotated with the module and line it lives in. Line numbers reference that file unless noted otherwise:
 
-- `entry`   = `opening_surface.py`
+- `entry`   = `opening_surface.py` — node entry + per-opening dispatch
+- `models`  = `_models.py` — the node's Pydantic contract (inputs / settings / results)
+- `classify`= `_classify.py` — opening classification (paths a/b/c) and envelope derivation
+- `capsout` = `_caps_output.py` — the `caps` output branch and space selection
+- `emit`    = `_emit.py` — mesh → cached, dimensioned result entry
 - `caps`    = `_caps.py` — opening cap-face analysis
 - `host`    = `_host_surface.py` — host-surface analysis
 - `planes`  = `_planes.py` — planar grouping, footprint containment, slab clipping
@@ -21,6 +25,10 @@ Shared helpers live outside this folder:
 
 - `geom` = `app/runner/src/rcc4all_runner/util/geometry.py`
 - `ref`  = `app/runner/src/rcc4all_runner/util/references.py`
+
+Line numbers in the mermaid diagrams below mark the function's module and
+position at the time they were drawn; the authoritative function → module → line
+map is the index at the bottom (updated after the module split).
 
 Each opening is classified once (`_resolve_opening`) and then resolves to
 exactly one result per **Output type** (`output_type`): `envelope` (default),
@@ -303,90 +311,100 @@ flowchart TD
 
 | Function | File | Line |
 |---|---|---|
-| `opening_surface` (async, node entry) | opening_surface.py | 212 |
-| `_opening_surface` | opening_surface.py | 254 |
-| `_split_closing_caps` | opening_surface.py | 370 |
-| `_merge_ring_parts` | opening_surface.py | 412 |
-| `_resolve_opening` | opening_surface.py | 421 |
-| `_caps_mesh` | opening_surface.py | 533 |
-| `_emit_opening` | opening_surface.py | 556 |
-| `_failed` | opening_surface.py | 592 |
-| `_dims` | opening_surface.py | 609 |
+| `opening_surface` (async, node entry) | opening_surface.py | 46 |
+| `_opening_surface` | opening_surface.py | 114 |
+| `OpeningSurface` (result entry) | _models.py | 18 |
+| `OpeningSurfaceResult` | _models.py | 135 |
+| `OpeningSurfaceSettings` | _models.py | 166 |
+| `OpeningSurfaceInputs` | _models.py | 190 |
+| `_ResolvedOpening` (classification) | _classify.py | 56 |
+| `_resolve_opening` | _classify.py | 127 |
+| `_split_closing_caps` | _classify.py | 77 |
+| `_merge_ring_parts` | _classify.py | 118 |
+| `_caps_output` | _caps_output.py | 39 |
+| `_caps_mesh` | _caps_output.py | 127 |
+| `_caps_axis` | _caps_output.py | 147 |
+| `_select_cap` | _caps_output.py | 167 |
+| `_OpeningRefs` (opening identity) | _emit.py | 39 |
+| `_emit_opening` | _emit.py | 49 |
+| `_failed` | _emit.py | 90 |
+| `_dims` | _emit.py | 105 |
+| `_selected_cap_dims` | _emit.py | 125 |
 | `_select_cut_faces` | _tube.py | 59 |
-| `_close_tube_rings` | _tube.py | 182 |
-| `_build_ring_closed` | _tube.py | 252 |
-| `_ring_cap_groups` | _tube.py | 311 |
-| `_ring_has_axial_edge` | _tube.py | 335 |
-| `_jogged_ring_groups` | _tube.py | 348 |
-| `_cap_info` | _caps.py | 36 |
-| `_cap_extents` | _caps.py | 140 |
-| `_cap_depth` | _caps.py | 156 |
-| `_loft_open_ring` | _loft.py | 53 |
-| `_is_degenerate_wedge` | _wedge.py | 36 |
-| `_wall_faces_along` | _wedge.py | 51 |
-| `_tapered_prism` | _wedge.py | 95 |
-| `_extrude_ring` | _wedge.py | 192 |
-| `_outer_ring` | _loft.py | 151 |
+| `_cut_surface_tube` | _tube.py | 110 |
+| `_close_tube_rings` | _tube.py | 181 |
+| `_build_ring_closed` | _tube.py | 250 |
+| `_ring_cap_groups` | _tube.py | 302 |
+| `_ring_has_axial_edge` | _tube.py | 326 |
+| `_jogged_ring_groups` | _tube.py | 339 |
+| `_cap_info` | _caps.py | 47 |
+| `_cap_groups` | _caps.py | 84 |
+| `_parallel_caps` | _caps.py | 112 |
+| `_cap_extents` | _caps.py | 151 |
+| `_cap_depth` | _caps.py | 167 |
+| `_clip_parallel_caps` | _caps.py | 183 |
+| `_loft_open_ring` | _loft.py | 54 |
+| `_outer_ring` | _loft.py | 152 |
+| `_loft_caps_watertight` | _loft.py | 167 |
+| `_rings_twisted` | _loft.py | 273 |
+| `_loft_polygons` | _loft.py | 311 |
+| `_is_degenerate_wedge` | _wedge.py | 37 |
+| `_wall_faces_along` | _wedge.py | 52 |
+| `_tapered_prism` | _wedge.py | 96 |
+| `_extrude_ring` | _wedge.py | 189 |
+| `_cut_ring_by_tube` | _wedge.py | 237 |
+| `_clip_polygon_halfspace` | _wedge.py | 270 |
 | `_polygon_normal` | _rings.py | 30 |
 | `_orient_ring` | _rings.py | 40 |
 | `_clean_degenerate_ring` | _rings.py | 57 |
-| `_loft_caps_watertight` | _loft.py | 166 |
 | `_ring_shift` | _rings.py | 111 |
-| `_rings_twisted` | _loft.py | 277 |
-| `_loft_polygons` | _loft.py | 315 |
-| `_resample_closed` | _rings.py | 139 |
 | `_align_rings` | _rings.py | 124 |
-| `_cut_ring_by_tube` | _wedge.py | 242 |
-| `_clip_polygon_halfspace` | _wedge.py | 275 |
-| `_reveal_host_mesh` | _host_surface.py | 72 |
-| `_cut_surface_tube` | _tube.py | 110 |
-| `_mean_normal` | _planes.py | 74 |
-| `_planar_surface` | _planes.py | 83 |
-| `_project_footprint` | _planes.py | 108 |
-| `_footprint_contained` | _planes.py | 120 |
-| `_close_bore` | _bore_closure.py | 36 |
-| `_weld_rim` | _mesh_topology.py | 95 |
-| `_weld_positions` | _mesh_topology.py | 121 |
-| `_prune_flaps` | _mesh_topology.py | 167 |
-| `_collapse_rim_slivers` | _mesh_topology.py | 220 |
-| `_edge_use_counts` | _mesh_topology.py | 43 |
-| `_boundary_loops` | _mesh_topology.py | 51 |
-| `_cap_loops` | _bore_closure.py | 111 |
-| `_build_closed` | _bore_closure.py | 172 |
-| `_add_cap_fan` | _bore_closure.py | 252 |
-| `_edge_key` | _mesh_topology.py | 37 |
-| `_edge_traversal` | _bore_closure.py | 159 |
-| `_close_open_ring` | _ring_caps.py | 148 |
-| `_ring_cap_chains` | _ring_caps.py | 198 |
-| `_plane_runs` | _ring_caps.py | 228 |
-| `_add_ring_caps` | _ring_caps.py | 258 |
-| `_add_chain_fan` | _ring_caps.py | 292 |
-| `_loop_cap_groups` | _ring_caps.py | 98 |
-| `_plane_is_reveal` | _ring_caps.py | 78 |
-| `_loop_is_planar` | _ring_caps.py | 38 |
-| `_order_loop_group` | _ring_caps.py | 55 |
-| `_polygon_area` | _ring_caps.py | 48 |
-| `_resolve_entity` | _numeric.py | 18 |
-| `_iter_openings` | _numeric.py | 26 |
-| `_face_normals` | _numeric.py | 36 |
-| `_group_area` | _numeric.py | 48 |
-| `_planar_groups` | _planes.py | 44 |
-| `_cap_groups` | _caps.py | 73 |
-| `_host_surface_planes` | _host_surface.py | 111 |
-| `_surface_regions` | _host_surface.py | 179 |
-| `_host_mesh` | _host_surface.py | 63 |
-| `_curved_host_caps` | _host_surface.py | 247 |
-| `_host_band_depth` | _host_surface.py | 338 |
-| `_region_is_curved` | _host_surface.py | 229 |
-| `_bbox_overlap` | _host_surface.py | 240 |
-| `_clip_to_slab` | _planes.py | 140 |
-| `_parallel_caps` | _caps.py | 101 |
-| `_clip_parallel_caps` | _caps.py | 172 |
-| `_in_plane_axes` | _numeric.py | 62 |
+| `_resample_closed` | _rings.py | 139 |
+| `_reveal_host_mesh` | _host_surface.py | 73 |
+| `_host_mesh` | _host_surface.py | 64 |
+| `_host_surface_planes` | _host_surface.py | 112 |
+| `_surface_regions` | _host_surface.py | 180 |
+| `_region_is_curved` | _host_surface.py | 230 |
+| `_bbox_overlap` | _host_surface.py | 241 |
+| `_curved_host_caps` | _host_surface.py | 248 |
+| `_host_band_depth` | _host_surface.py | 339 |
+| `_planar_groups` | _planes.py | 46 |
+| `_mean_normal` | _planes.py | 76 |
+| `_planar_surface` | _planes.py | 85 |
+| `_project_footprint` | _planes.py | 110 |
+| `_footprint_contained` | _planes.py | 122 |
+| `_clip_to_slab` | _planes.py | 142 |
+| `_resolve_entity` | _numeric.py | 20 |
+| `_iter_openings` | _numeric.py | 28 |
+| `_face_normals` | _numeric.py | 38 |
+| `_group_area` | _numeric.py | 50 |
+| `_in_plane_axes` | _numeric.py | 90 |
+| `_close_bore` | _bore_closure.py | 40 |
+| `_cap_loops` | _bore_closure.py | 115 |
+| `_edge_traversal` | _bore_closure.py | 163 |
+| `_build_closed` | _bore_closure.py | 176 |
+| `_add_cap_fan` | _bore_closure.py | 248 |
+| `_edge_key` | _mesh_topology.py | 38 |
+| `_edge_use_counts` | _mesh_topology.py | 44 |
+| `_boundary_loops` | _mesh_topology.py | 52 |
+| `_weld_rim` | _mesh_topology.py | 96 |
+| `_weld_positions` | _mesh_topology.py | 122 |
+| `_prune_flaps` | _mesh_topology.py | 168 |
+| `_collapse_rim_slivers` | _mesh_topology.py | 221 |
+| `_loop_is_planar` | _ring_caps.py | 40 |
+| `_polygon_area` | _ring_caps.py | 50 |
+| `_order_loop_group` | _ring_caps.py | 57 |
+| `_plane_is_reveal` | _ring_caps.py | 80 |
+| `_loop_cap_groups` | _ring_caps.py | 100 |
+| `_close_open_ring` | _ring_caps.py | 150 |
+| `_ring_cap_chains` | _ring_caps.py | 200 |
+| `_plane_runs` | _ring_caps.py | 230 |
+| `_add_ring_caps` | _ring_caps.py | 260 |
+| `_add_chain_fan` | _ring_caps.py | 294 |
 
 Shared helpers referenced from `util/geometry.py`: `build_geometry_cache` (L25),
-`cache_mesh` (L79), `resolve_mesh` (L121), `_safe_volume` (L161),
-`_safe_fix_normals` (L182), `_is_watertight` (L206), `ensure_watertight` (L219),
+`cache_mesh` (L79), `resolve_mesh` (L121), `safe_volume` (L161),
+`safe_fix_normals` (L182), `is_watertight_solid` (L206), `ensure_watertight` (L219),
 `reshape_flat` (L250). From `util/references.py`: `expr_key` (L36),
 `split_expr_key` (L41), `iter_resolved_elements` (L136),
 `parse_element_ref` (L116), `split_reference` (L155).

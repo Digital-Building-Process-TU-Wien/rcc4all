@@ -3,32 +3,43 @@
 from __future__ import annotations
 
 import math
+from typing import TypeAlias
 
 import numpy as np
 import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.opening_surface._host_surface import (
-    _OPPOSING_COS,  # pyright: ignore[reportPrivateUsage]
-    _curved_host_caps,  # pyright: ignore[reportPrivateUsage]
-    _host_surface_planes,  # pyright: ignore[reportPrivateUsage]
+    _OPPOSING_COS,
+    _curved_host_caps,
+    _host_surface_planes,
 )
 from rcc4all_runner.nodes.opening_surface._numeric import (
-    _face_normals,  # pyright: ignore[reportPrivateUsage]
-    _group_area,  # pyright: ignore[reportPrivateUsage]
-    _in_plane_axes,  # pyright: ignore[reportPrivateUsage]
+    _face_normals,
+    _group_area,
+    _in_plane_axes,
 )
 from rcc4all_runner.nodes.opening_surface._planes import (
-    _clip_to_slab,  # pyright: ignore[reportPrivateUsage]
-    _planar_groups,  # pyright: ignore[reportPrivateUsage]
+    _clip_to_slab,
+    _planar_groups,
 )
 
 # Cap-face candidates run parallel to the host surface within ~10°.
 _PARALLEL_COS = math.cos(math.radians(10.0))
 
+# The opening cap-face analysis ``(vertices, faces, caps, cap_normal, depth)``:
+# the void's host-parallel face array, its cap-face groups, the shared cap
+# normal and the host thickness (``None`` when only one cap exists).
+_CapInfo: TypeAlias = tuple[
+    np.ndarray, np.ndarray, list[list[int]], np.ndarray, float | None
+]
+
 
 __all__ = [
+    "_CapInfo",
+    "_cap_depth",
     "_cap_extents",
+    "_cap_groups",
     "_cap_info",
 ]
 

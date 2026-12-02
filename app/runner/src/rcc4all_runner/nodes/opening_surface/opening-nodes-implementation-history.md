@@ -93,7 +93,7 @@ only tube-referenced vertices — **not** `merge_vertices(digits_vertex=3)`, whi
 over-merged and broke the mesh) → `_boundary_loops` (walk boundary edges as
 **cycles following real face edges**, not DFS, which created phantom edges) →
 `_cap_loops` (centroid fan per loop, wound opposite across the shared boundary
-edge, then re-oriented to positive volume). Accepted only when `_is_watertight`
+edge, then re-oriented to positive volume). Accepted only when `is_watertight_solid`
 (watertight + winding-consistent + volume > 0). All 36 openings closed watertight.
 **Failure:** floor-reaching **doors** were capped by a single centroid fan, which
 **skews the cap** and gives wrong volumes on real doors.
@@ -180,14 +180,14 @@ broken intermediate state where tests still referenced the removed
 The tube is built from **only two opposite cut surfaces**; `_close_bore`
 centroid-fan-caps the two rims into a 12-face shell that trimesh reports
 `is_watertight=True` and `is_winding_consistent=True` but with **signed volume
-`3.7e-17 m³`**. Because `_is_watertight` only requires `volume > 0`, the node
+`3.7e-17 m³`**. Because `is_watertight_solid` only requires `volume > 0`, the node
 wrongly emitted a zero-volume `closed_cut_surface` — symptom "no volume is created."
 **Fix (user choice: absolute floor):** added `_MIN_CLOSED_TUBE_VOLUME = 1e-6`,
 rejecting zero-volume tubes so they fall through to `_loft_open_ring`, producing
 a real `0.596 m³` (2.98 area × 0.2 depth).
 **Alternatives considered and rejected:** fixing `_close_bore` to refuse
 zero-volume closure (too invasive, affects `opening_cut_surface`); tightening the
-shared `_is_watertight` (risky across nodes); a relative-to-caps guard (would
+shared `is_watertight_solid` (risky across nodes); a relative-to-caps guard (would
 misclassify `411404/411479`: tube 0.38 vs cap-derived 0.052).
 
 ### E. Report-level "always created / surfaces-as-truth" test
@@ -478,3 +478,97 @@ ever entered the twist branch among the model's 74 equal-rim cases).
 rectangles with slivers at different heights on one edge keep the direct bridge:
 detector fires, volume stays the exact prism, caps verbatim at 24 faces); full
 suite 25 passed except the pre-existing missing-fixture failure noted above.
+
+## 2026-12-01 — bugfix: space-surface selection read pre-repair report winding
+
+### Bug (report winding) — the caps/ring reports carried the pre-repair winding
+
+User report after visually checking the generated IFCs: (1) with spaces bound,
+caps `facing_space`/`opposite` are **switched**; (2) on the small model, two
+skylights each have **one misclassified triangle**.
+
+**Root cause.** The envelope builders repair the assembled mesh *in place* —
+`safe_fix_normals` flips individual faces (per-face `fix_winding`) and the
+negative-volume flip reverses them all — but `report["caps"]` / `report["tube"]`
+/ `report["ring"]` were rebuilt from the raw pre-repair face lists. The reports
+therefore carried the pre-repair winding while the emitted envelope was
+correctly outward-oriented, and the space-based selection reads cap face
+normals. Wall openings (inward-wound cut-surface tubes → whole-mesh
+re-orientation) got fully inverted caps → facing/opposite swapped; the
+folded-rim `Dach-005` skylights (mixed-winding assemblies → per-face repair)
+kept single mis-wound triangles. All five builders shared the pattern:
+`_build_ring_closed`, `_build_closed`, `_loft_caps_watertight`,
+`_loft_polygons`, `_tapered_prism` / `_extrude_ring`. The envelope output was
+never affected (always positive-volume, watertight), and the door node is
+unaffected (it uses the direction vector, not face normals).
+
+**Fix.** New `_report_face_ranges` helper (`_numeric.py`): every builder now
+slices the repaired `mesh.faces` by row range (tube/ring before the appended
+cap fans, caps after) instead of rebuilding from the raw lists, so the reports
+carry exactly the emitted envelope's own faces, in its winding.
+
+**Outcome.** Orientation probe on the small model (all 17 openings, path a):
+previously the 12 wall/flat-roof openings were fully inverted and the 5
+`Dach-005` skylights mixed; now all 17 are consistent. Measuring against the
+bore's midpoint (the cutter's centroid — the caps straddle it) instead of the
+host's centroid, which misreads sloped roofs whose centroid is offset along the
+axis. End-to-end ground truth with all spaces bound (each emitted cap's mean
+normal must point toward its matched space): small model 16/16 `front` and
+16/16 `back` correct on both settings; real model 22/22 `front`, 22/22 `back`,
+81 `both`, 0 errors, on both settings.
+
+**Validation:** `app/runner` `test_opening_surface.py` —
+`test_build_ring_closed_reports_repaired_winding_after_volume_flip` (inward
+tube → whole-mesh re-orientation; the switch case),
+`test_build_ring_closed_reports_caps_after_per_face_winding_repair` (one
+mis-wound face → per-face repair; the skylight case) and
+`test_build_closed_reports_repaired_winding` (bore closure, both breakage modes
+× both capping strategies) added, each asserting the reports tile the emitted
+envelope including winding and every cap faces away from the bore; full suite
+passes.
+
+## 2026-12-02 — feature: both-sides openings emit one entry per side
+
+### Change — per-side entries replace the merged "both" caps output
+
+**Before.** With space selection active and spaces bounding the host on both
+sides, the opening emitted one merged both-caps entry marked
+`selected_surface = "both"` with no adjacent space reference — the same mesh as
+without selection — so the two sides were indistinguishable downstream and the
+IFC generator wrote one element for both caps together.
+
+**User decision.** Both-sides openings emit **two entries**, one per side, each
+carrying its own cap mesh selected against its own matched space via the
+existing `_select_cap`, its own `adjacent_space_ref`, and `selected_surface`
+marked per side following the door-node convention (`"front"` with
+`facing_space`, `"back"` with `opposite`, each relative to its own matched
+space). The `"both"` literal is removed entirely; the unselected caps output (no
+bound spaces) stays one merged both-caps element; counts count entries; the IFC
+generator needs no code change (it already writes one element per entry).
+
+**Implementation.** `_opening_surface` returns `list[OpeningSurface]` (empty =
+skipped) and the caps space-selection branch loops the `resolve_facing_sides`
+results, emitting one entry per matched side; a side whose `_select_cap` returns
+None is skipped, and if no side yields a cap the existing "no cap face on the
+selected side" error entry is reported. Since `cache_mesh` rejects duplicate
+keys, a both-sides entry appends the matched space's express id to its object
+id (`gen:opening_surface_<slug>_<id>_<spaceid>`, entry-index fallback if one
+pathological space ever represents both sides); `_emit_opening` gained an
+`object_id` override for this.
+
+**Outcome.** Manual end-to-end run (`.scratch/manual_opening_surface.py`, all
+model spaces bound, both settings): real model 103 openings → **184 entries /
+184 elements** (22 single-side + 2 × 81 both-sides), front 184/184 and back
+184/184, 0 errors, 14 openings skipped (no bound space on the host); small
+model unchanged at 16 entries/elements; curved model 24 per plain pass (no
+spaces). Two `IfcBuildingElementProxy` elements per interior opening in the
+generated IFCs, one per side.
+
+**Validation:** `app/runner` `test_opening_surface.py` —
+`test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides`
+(two entries, each marked "front" against its own matched space, own space ref
+and geometry key, both caps' faces together equal the unselected both-caps
+mesh) and
+`test_space_selection_both_sides_opposite_marks_both_entries_back`
+(the `opposite` variant, both "back") added, replacing the merged-"both" test;
+full gate suite passes.

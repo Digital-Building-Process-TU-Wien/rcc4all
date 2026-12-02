@@ -12,6 +12,14 @@ import trimesh
 from conftest import main_ref as _ref
 from rcc4all_runner.inspect_models import MODELS_ROOT
 from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.nodes.opening_surface._bore_closure import (
+    _build_closed,  # pyright: ignore[reportPrivateUsage]
+    _edge_traversal,  # pyright: ignore[reportPrivateUsage]
+)
+from rcc4all_runner.nodes.opening_surface._classify import (
+    _merge_ring_parts,  # pyright: ignore[reportPrivateUsage]
+    _split_closing_caps,  # pyright: ignore[reportPrivateUsage]
+)
 from rcc4all_runner.nodes.opening_surface._loft import (
     _loft_caps_watertight,  # pyright: ignore[reportPrivateUsage]
     _loft_open_ring,  # pyright: ignore[reportPrivateUsage]
@@ -37,14 +45,12 @@ from rcc4all_runner.nodes.opening_surface.opening_surface import (
     OpeningSurfaceInputs,
     OpeningSurfaceResult,
     OpeningSurfaceSettings,
-    _merge_ring_parts,  # pyright: ignore[reportPrivateUsage]
-    _split_closing_caps,  # pyright: ignore[reportPrivateUsage]
     opening_surface,
 )
 from rcc4all_runner.util.geometry import (
-    _is_watertight,  # pyright: ignore[reportPrivateUsage]
     build_geometry_cache,
     cache_mesh,
+    is_watertight_solid,
     resolve_mesh,
 )
 
@@ -79,12 +85,16 @@ class _FakeHost:
 class _FakeModel:
     def __init__(self) -> None:
         self._entities: dict[int, Any] = {}
+        self._by_type: dict[str, list[Any]] = {}
 
     def by_id(self, express_id: int) -> Any:
         entity = self._entities.get(express_id)
         if entity is None:
             raise RuntimeError(f"No entity for {express_id}")
         return entity
+
+    def by_type(self, entity_type: str) -> list[Any]:
+        return self._by_type.get(entity_type, [])
 
 
 def _context() -> ExecutionContext:
@@ -351,9 +361,7 @@ def test_loft_caps_report_tiles_the_envelope() -> None:
         dtype=np.float64,
     )
     vertices = np.concatenate([front_corners, back_corners], axis=0)
-    cap_faces = np.array(
-        [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=np.int64
-    )
+    cap_faces = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=np.int64)
     report: dict[str, trimesh.Trimesh] = {}
 
     mesh = _loft_caps_watertight(
@@ -392,6 +400,26 @@ def _tri_set(
     for tri in np.asarray(faces, int):
         rows = [[float(c) for c in row] for row in np.asarray(vertices[tri], float)]
         result.add(tuple(sorted((row[0], row[1], row[2]) for row in rows)))
+    return result
+
+
+def _oriented_tri_set(
+    vertices: np.ndarray, faces: np.ndarray
+) -> set[tuple[tuple[float, float, float], ...]]:
+    """The faces keyed by winding-preserving (cyclically rotated) coordinates.
+
+    Unlike ``_tri_set`` this keeps the winding: a triangle's vertices are
+    rotated so the smallest comes first (a cyclic rotation does not change the
+    winding), so two triangles compare equal only when they wind the same way.
+    """
+    result: set[tuple[tuple[float, float, float], ...]] = set()
+    for tri in np.asarray(faces, int):
+        rows = [
+            (float(row[0]), float(row[1]), float(row[2]))
+            for row in np.asarray(vertices[tri], float)
+        ]
+        start = rows.index(min(rows))
+        result.add(tuple(rows[(start + k) % 3] for k in range(3)))
     return result
 
 
@@ -1053,6 +1081,15 @@ def _tri_set_of(mesh: trimesh.Trimesh) -> set[tuple[tuple[float, float, float], 
     return _tri_set(np.asarray(mesh.vertices, float), np.asarray(mesh.faces, int))
 
 
+def _oriented_tri_set_of(
+    mesh: trimesh.Trimesh,
+) -> set[tuple[tuple[float, float, float], ...]]:
+    """The mesh's faces keyed by winding-preserving vertex coordinates."""
+    return _oriented_tri_set(
+        np.asarray(mesh.vertices, float), np.asarray(mesh.faces, int)
+    )
+
+
 def _through_bore_outputs() -> dict[str, trimesh.Trimesh]:
     """The three output meshes of the through-bore fixture (path a).
 
@@ -1227,7 +1264,7 @@ def test_is_watertight_returns_false_for_degenerate_meshes() -> None:
 
     Regression for the real-world model: the caps_only fallback once built a
     trimesh from a flat list of face ids, leaving a 1-D ``faces`` array, and
-    ``_is_watertight`` crashed in trimesh's ``faces_to_edges``. It must be
+    ``is_watertight_solid`` crashed in trimesh's ``faces_to_edges``. It must be
     tolerant of degenerate geometry (diagnostics only, never watertight).
     """
     malformed = trimesh.Trimesh(
@@ -1236,14 +1273,14 @@ def test_is_watertight_returns_false_for_degenerate_meshes() -> None:
         process=False,
     )
     assert getattr(malformed.faces, "ndim", 0) == 1
-    assert _is_watertight(malformed) is False
+    assert is_watertight_solid(malformed) is False
 
     empty = trimesh.Trimesh(
         vertices=np.zeros((3, 3), dtype=np.float64),
         faces=np.empty((0, 3), dtype=np.int64),
         process=False,
     )
-    assert _is_watertight(empty) is False
+    assert is_watertight_solid(empty) is False
 
 
 def _jogged_ring_mesh() -> tuple[np.ndarray, np.ndarray, list[list[int]]]:
@@ -1377,6 +1414,141 @@ def test_build_ring_closed_fails_open_when_a_loop_cannot_be_capped() -> None:
         )
         is None
     )
+
+
+def _assert_reports_tile_envelope(
+    closed: trimesh.Trimesh, report: dict[str, trimesh.Trimesh]
+) -> None:
+    """The tube and caps reports together carry the emitted envelope's own faces.
+
+    Winding included: the builders repair the assembled mesh in place (the
+    negative-volume re-orientation and the per-face ``fix_winding`` both flip
+    faces of the mesh object), so the reports must slice the repaired faces
+    instead of rebuilding from the raw pre-repair face lists.
+    """
+    tube = report["tube"]
+    caps = report["caps"]
+    assert tube is not None
+    assert caps is not None
+    assert _oriented_tri_set_of(tube) | _oriented_tri_set_of(
+        caps
+    ) == _oriented_tri_set_of(closed)
+
+
+def _assert_caps_face_away_along_z(caps: trimesh.Trimesh) -> None:
+    """Every cap triangle of the unit-cube tube faces away from its midpoint.
+
+    The bore spans z in [0, 1]: a bottom cap (z < 0.5) must wind downward and a
+    top cap (z > 0.5) upward, so a space on either side is matched by its cap
+    normals pointing toward it.
+    """
+    cap_vertices = np.asarray(caps.vertices, float)
+    cap_faces = np.asarray(caps.faces, int)
+    normals = _face_normals(cap_vertices, cap_faces)
+    for i, tri in enumerate(cap_faces):
+        z_side = float(cap_vertices[tri].mean(axis=0)[2]) - 0.5
+        assert float(normals[i] @ _CAP_NORMAL_Z) * z_side > 0
+
+
+def test_build_ring_closed_reports_repaired_winding_after_volume_flip() -> None:
+    """An inward-wound tube reports the repaired caps, not the raw fan winding.
+
+    Regression for the real-world walls of the light-exposure model (the
+    ``Wand-012`` … ``Wand-017`` openings): their cut-surface tubes are wound
+    inward, so the assembled closed mesh is negative-volume and the repair
+    re-orients it in place. The reports used to be rebuilt from the raw
+    pre-repair face list, so every cap kept the inward winding and the
+    space-based selection picked facing and opposite exactly swapped. The
+    reports must carry the emitted envelope's own faces: tube + caps tile it
+    including the winding, and every cap faces away from the bore's midpoint.
+    """
+    vertices, faces, rings = _planar_box_tube()
+    report: dict[str, trimesh.Trimesh] = {}
+    closed = _build_ring_closed(
+        vertices,
+        faces[:, ::-1],
+        rings,
+        _CAP_NORMAL_Z,
+        context=None,
+        host_ref=None,
+        report=report,
+    )
+    assert closed is not None
+    assert closed.is_watertight
+    assert closed.is_winding_consistent
+    assert closed.volume == pytest.approx(1.0, rel=1e-6)
+    _assert_reports_tile_envelope(closed, report)
+    _assert_caps_face_away_along_z(report["caps"])
+
+
+def test_build_ring_closed_reports_caps_after_per_face_winding_repair() -> None:
+    """A winding-inconsistent tube reports the per-face repaired caps winding.
+
+    Regression for the sloped-roof skylights of the light-exposure model (the
+    ``Dach-005`` openings, e.g. ``DFenst-002`` / ``DFenst-004``): their folded
+    rims assemble into a mixed-winding mesh, and the repair re-orients single
+    faces in place. The reports used to keep the raw pre-repair winding, so
+    individual triangles of a cap faced inward and the space-based selection
+    misclassified them. The reports must carry the emitted envelope's own
+    faces, including the per-face winding.
+    """
+    vertices, faces, rings = _planar_box_tube()
+    faces = faces.copy()
+    faces[0] = faces[0][::-1]
+    report: dict[str, trimesh.Trimesh] = {}
+    closed = _build_ring_closed(
+        vertices,
+        faces,
+        rings,
+        _CAP_NORMAL_Z,
+        context=None,
+        host_ref=None,
+        report=report,
+    )
+    assert closed is not None
+    assert closed.is_watertight
+    assert closed.is_winding_consistent
+    assert closed.volume == pytest.approx(1.0, rel=1e-6)
+    _assert_reports_tile_envelope(closed, report)
+    _assert_caps_face_away_along_z(report["caps"])
+
+
+@pytest.mark.parametrize(
+    ("winding", "decompose"),
+    [("inward", True), ("inward", False), ("mixed", True), ("mixed", False)],
+)
+def test_build_closed_reports_repaired_winding(winding: str, decompose: bool) -> None:
+    """The bore closure reports the repaired caps winding on both repair paths.
+
+    Regression for the same inverted-report bug on the bore-closure path (the
+    curved-wall bores): an inward-wound tube is re-oriented as a whole
+    (negative volume) and a single mis-wound face is repaired per face, both
+    in place on the assembled mesh. The reports must carry the emitted
+    envelope's own faces on either repair path and either capping strategy.
+    """
+    vertices, faces, rings = _planar_box_tube()
+    if winding == "inward":
+        faces = faces[:, ::-1]
+    else:
+        faces = faces.copy()
+        faces[0] = faces[0][::-1]
+    report: dict[str, trimesh.Trimesh] = {}
+    closed = _build_closed(
+        vertices,
+        faces,
+        _edge_traversal(faces),
+        rings,
+        context=None,
+        host_ref=None,
+        decompose=decompose,
+        report=report,
+    )
+    assert closed is not None
+    assert closed.is_watertight
+    assert closed.is_winding_consistent
+    assert closed.volume == pytest.approx(1.0, rel=1e-6)
+    _assert_reports_tile_envelope(closed, report)
+    _assert_caps_face_away_along_z(report["caps"])
 
 
 def test_split_closing_caps_moves_jogged_bands_to_ring() -> None:
@@ -2383,3 +2555,324 @@ def test_real_world_0rgWKE_caps_are_two_flat_fans_without_slivers() -> None:
     # Two flat quad fans of uniform triangles: no sliver survives.
     assert float(np.min(caps.area_faces)) == pytest.approx(0.367, rel=1e-2)
     assert float(np.max(caps.area_faces)) == pytest.approx(0.367, rel=1e-2)
+
+
+# --- adjacent-space cap selection -------------------------------------------------
+
+# Wand-002's parallel space boundaries (world normals measured on the real
+# model): all point toward its spaces along (0.641, -0.767, 0). Space 67424
+# ('ND') is one of them.
+_WAND002_SPACE_TOWARD = (0.641, -0.767, 0.0)
+
+
+class _FakeDirection:
+    def __init__(self, ratios: list[float]) -> None:
+        self.DirectionRatios = ratios
+
+
+class _FakePlacement3D:
+    """An IfcAxis2Placement3D carrying only the plane axis."""
+
+    def __init__(self, ratios: list[float]) -> None:
+        self.Axis = _FakeDirection(ratios)
+
+
+class _FakePlane:
+    def __init__(self, ratios: list[float]) -> None:
+        self.Position = _FakePlacement3D(ratios)
+
+    def is_a(self, name: str) -> bool:
+        return name == "IfcPlane"
+
+
+class _FakeBoundedPlane:
+    """An IfcCurveBoundedPlane whose BasisSurface is the plane."""
+
+    def __init__(self, ratios: list[float]) -> None:
+        self.BasisSurface = _FakePlane(ratios)
+
+    def is_a(self, name: str) -> bool:
+        return name == "IfcCurveBoundedPlane"
+
+
+class _FakeConnectionGeometry:
+    def __init__(self, surface: _FakeBoundedPlane) -> None:
+        self.SurfaceOnRelatingElement = surface
+        self.SurfaceOnRelatedElement = None
+
+
+class _FakeSpace:
+    def __init__(self, express_id: int) -> None:
+        self._id = express_id
+        self.ObjectPlacement = None
+
+    def id(self) -> int:
+        return self._id
+
+
+class _FakeBoundaryElement:
+    def __init__(self, express_id: int) -> None:
+        self._id = express_id
+
+    def id(self) -> int:
+        return self._id
+
+
+class _FakeSpaceBoundary:
+    def __init__(
+        self,
+        element: _FakeBoundaryElement,
+        space: _FakeSpace,
+        geometry: _FakeConnectionGeometry,
+    ) -> None:
+        self.RelatedBuildingElement = element
+        self.RelatingSpace = space
+        self.ConnectionGeometry = geometry
+
+
+def _add_space_boundary(
+    context: ExecutionContext,
+    host_id: int,
+    space_id: int,
+    world_normal: tuple[float, float, float],
+) -> None:
+    """Register a fake IfcRelSpaceBoundary on the context's model.
+
+    The fake space carries no ObjectPlacement, so its boundary plane's axis is
+    taken as the world normal directly.
+    """
+    boundary = _FakeSpaceBoundary(
+        _FakeBoundaryElement(host_id),
+        _FakeSpace(space_id),
+        _FakeConnectionGeometry(_FakeBoundedPlane(list(world_normal))),
+    )
+    cast(Any, context.ifc_model)._by_type.setdefault("IfcRelSpaceBoundary", []).append(
+        boundary
+    )
+
+
+def _wand002_space_context() -> ExecutionContext:
+    """A Wand-002 context whose host is bounded by space 67424 on the space side."""
+    context = _real_world_window_context()
+    _add_space_boundary(context, 94301, 67424, _WAND002_SPACE_TOWARD)
+    return context
+
+
+def test_space_selection_returns_the_cap_facing_the_matched_space() -> None:
+    """With a bound space the caps output carries only the space-facing cap."""
+    context = _wand002_space_context()
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67424)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.opening_count == 1
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.selected_surface == "front"
+    assert entry.adjacent_space_ref == _ref(67424)
+
+    selected = resolve_mesh(context, entry.geometry_key or "")
+    # One flat fan whose every face points toward the matched space, and which
+    # lies in the single wall face plane on the space side.
+    toward = np.asarray(_WAND002_SPACE_TOWARD, dtype=np.float64)
+    vertices = np.asarray(selected.vertices, dtype=np.float64)
+    faces = np.asarray(selected.faces, dtype=np.int64)
+    assert bool((_face_normals(vertices, faces) @ toward > 0.9).all())
+    offsets = vertices[np.unique(faces)] @ toward
+    assert float(np.ptp(offsets)) < 0.01
+    # Half of the both-caps fan count (four triangles per quad fan).
+    assert len(faces) == 4
+
+
+def test_space_selection_opposite_returns_the_other_cap() -> None:
+    """``opposite`` returns the cap on the far side of the matched space."""
+    context = _wand002_space_context()
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67424)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps", space_surface="opposite"),
+    )
+
+    assert result.opening_count == 1
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.selected_surface == "back"
+    assert entry.adjacent_space_ref == _ref(67424)
+
+    selected = resolve_mesh(context, entry.geometry_key or "")
+    toward = np.asarray(_WAND002_SPACE_TOWARD, dtype=np.float64)
+    vertices = np.asarray(selected.vertices, dtype=np.float64)
+    faces = np.asarray(selected.faces, dtype=np.int64)
+    assert bool((_face_normals(vertices, faces) @ toward < -0.9).all())
+    offsets = vertices[np.unique(faces)] @ toward
+    assert float(np.ptp(offsets)) < 0.01
+
+
+def test_space_selection_skips_openings_without_adjacent_space() -> None:
+    """An opening whose host no bound space bounds is skipped entirely."""
+    context = _wand002_space_context()
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67000)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.openings == []
+    assert result.opening_count == 0
+    assert result.geometry_keys == []
+
+
+def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides() -> None:
+    """Bound spaces on both sides of the host yield one entry per side.
+
+    Each entry carries the cap facing its own matched space, its own space
+    reference and its own geometry key, both marked 'front' — together the two
+    entries carry the caps of the unselected output (two flat cap fans).
+    """
+    context = _wand002_space_context()
+    _add_space_boundary(
+        context,
+        94301,
+        67000,
+        (-_WAND002_SPACE_TOWARD[0], -_WAND002_SPACE_TOWARD[1], 0.0),
+    )
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)],
+            space_express_ids=[_ref(67424), _ref(67000)],
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.opening_count == 2
+    assert len(result.geometry_keys) == 2
+    assert len(set(result.geometry_keys)) == 2
+    by_space = {entry.adjacent_space_ref: entry for entry in result.openings}
+    assert set(by_space) == {_ref(67424), _ref(67000)}
+
+    toward = np.asarray(_WAND002_SPACE_TOWARD, dtype=np.float64)
+    total_faces = 0
+    for space_ref, entry in by_space.items():
+        assert entry.error is None
+        assert entry.selected_surface == "front"
+        cap = resolve_mesh(context, entry.geometry_key or "")
+        vertices = np.asarray(cap.vertices, dtype=np.float64)
+        faces = np.asarray(cap.faces, dtype=np.int64)
+        # One flat cap fan, facing its own matched space (the sign flips for
+        # the space on the opposite side of the wall).
+        sign = 1.0 if space_ref == _ref(67424) else -1.0
+        assert bool((_face_normals(vertices, faces) @ toward * sign > 0.9).all())
+        offsets = vertices[np.unique(faces)] @ toward
+        assert float(np.ptp(offsets)) < 0.01
+        total_faces += len(faces)
+    # Together the two entries carry exactly the both-caps output (two quad
+    # fans of four triangles each).
+    assert total_faces == 8
+
+
+def test_space_selection_both_sides_opposite_marks_both_entries_back() -> None:
+    """With 'opposite' and spaces on both sides each entry describes the far cap.
+
+    Both entries are marked 'back' and each carries the cap on the far side of
+    its matched space — the one facing the other entry's space.
+    """
+    context = _wand002_space_context()
+    _add_space_boundary(
+        context,
+        94301,
+        67000,
+        (-_WAND002_SPACE_TOWARD[0], -_WAND002_SPACE_TOWARD[1], 0.0),
+    )
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)],
+            space_express_ids=[_ref(67424), _ref(67000)],
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps", space_surface="opposite"),
+    )
+
+    assert result.opening_count == 2
+    by_space = {entry.adjacent_space_ref: entry for entry in result.openings}
+    assert set(by_space) == {_ref(67424), _ref(67000)}
+
+    toward = np.asarray(_WAND002_SPACE_TOWARD, dtype=np.float64)
+    for space_ref, entry in by_space.items():
+        assert entry.error is None
+        assert entry.selected_surface == "back"
+        cap = resolve_mesh(context, entry.geometry_key or "")
+        vertices = np.asarray(cap.vertices, dtype=np.float64)
+        faces = np.asarray(cap.faces, dtype=np.int64)
+        assert len(faces) == 4
+        # The far cap: facing away from the entry's matched space, toward the
+        # other entry's space.
+        sign = -1.0 if space_ref == _ref(67424) else 1.0
+        assert bool((_face_normals(vertices, faces) @ toward * sign > 0.9).all())
+
+
+def test_space_selection_requires_caps_output_type() -> None:
+    """Binding spaces with another output type is a configuration error."""
+    context = _wand002_space_context()
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67424)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="envelope"),
+    )
+
+    assert result.opening_count == 1
+    entry = result.openings[0]
+    assert entry.error == "space selection requires output type 'caps'"
+    assert entry.geometry_key is None
+    assert result.geometry_keys == []
+
+
+def test_space_selection_bound_empty_list_skips_every_opening() -> None:
+    """A bound but empty space list keeps the selection active: no space can
+    match, so every opening is skipped and the result is empty."""
+    context = _wand002_space_context()
+
+    result = _run(
+        OpeningSurfaceInputs(express_ids=[_ref(94301)], space_express_ids=[]),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.openings == []
+    assert result.opening_count == 0
+    assert result.geometry_keys == []
+
+
+def test_space_selection_keeps_both_caps_without_bound_spaces() -> None:
+    """An unbound space input keeps the caps output unchanged: both caps, no
+    selection."""
+    context = _real_world_window_context()
+    result = _run(
+        OpeningSurfaceInputs(express_ids=[_ref(94301)]),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.opening_count == 1
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
+    caps = resolve_mesh(context, entry.geometry_key or "")
+    assert len(caps.faces) == 8

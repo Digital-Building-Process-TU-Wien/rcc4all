@@ -6,29 +6,30 @@ import numpy as np
 import trimesh
 
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
-    _boundary_loops,  # pyright: ignore[reportPrivateUsage]
+    _boundary_loops,
 )
 from rcc4all_runner.nodes.opening_surface._numeric import (
-    _face_normals,  # pyright: ignore[reportPrivateUsage]
+    _face_normals,
+    _report_face_ranges,
 )
 from rcc4all_runner.nodes.opening_surface._rings import (
-    _align_rings,  # pyright: ignore[reportPrivateUsage]
-    _clean_degenerate_ring,  # pyright: ignore[reportPrivateUsage]
-    _orient_ring,  # pyright: ignore[reportPrivateUsage]
-    _resample_closed,  # pyright: ignore[reportPrivateUsage]
-    _ring_shift,  # pyright: ignore[reportPrivateUsage]
+    _align_rings,
+    _clean_degenerate_ring,
+    _orient_ring,
+    _resample_closed,
+    _ring_shift,
 )
 from rcc4all_runner.nodes.opening_surface._wedge import (
-    _cut_ring_by_tube,  # pyright: ignore[reportPrivateUsage]
-    _extrude_ring,  # pyright: ignore[reportPrivateUsage]
-    _is_degenerate_wedge,  # pyright: ignore[reportPrivateUsage]
-    _tapered_prism,  # pyright: ignore[reportPrivateUsage]
-    _wall_faces_along,  # pyright: ignore[reportPrivateUsage]
+    _cut_ring_by_tube,
+    _extrude_ring,
+    _is_degenerate_wedge,
+    _tapered_prism,
+    _wall_faces_along,
 )
 from rcc4all_runner.util.geometry import (
-    _is_watertight,  # pyright: ignore[reportPrivateUsage]
-    _safe_fix_normals,  # pyright: ignore[reportPrivateUsage]
-    _safe_volume,  # pyright: ignore[reportPrivateUsage]
+    is_watertight_solid,
+    safe_fix_normals,
+    safe_volume,
 )
 
 # Two equal-length cap rims bridge directly (the detected cap faces preserved
@@ -133,7 +134,7 @@ def _loft_open_ring(
                 far_off,
                 report=report,
             )
-            if prism is not None and _is_watertight(prism):
+            if prism is not None and is_watertight_solid(prism):
                 return prism
         # The ray (or side-plane construction) cannot recover the void: extrude
         # the host-parallel cap flat across the wall INTO the host so the wedge
@@ -248,30 +249,25 @@ def _loft_caps_watertight(
         + [list(tri) for tri in np.asarray(faces[back], int)]
         + side
     )
-    if report is not None:
-        if len(all_faces) > side_start:
-            report["ring"] = trimesh.Trimesh(
-                vertices=np.asarray(vertices, dtype=np.float64),
-                faces=np.asarray(all_faces[side_start:], int),
-                process=False,
-            )
-        # The detected cap triangles are emitted verbatim: exactly the pair
-        # the envelope was built from, so caps + ring tile the envelope.
-        report["caps"] = trimesh.Trimesh(
-            vertices=np.asarray(vertices, dtype=np.float64),
-            faces=np.asarray(all_faces[:side_start], int),
-            process=False,
-        )
     mesh = trimesh.Trimesh(
         vertices=np.asarray(vertices, dtype=np.float64),
         faces=np.asarray(all_faces, dtype=np.int64),
         process=False,
     )
-    if mesh.is_watertight and mesh.is_winding_consistent and _safe_volume(mesh) < 0:
+    if mesh.is_watertight and mesh.is_winding_consistent and safe_volume(mesh) < 0:
         mesh.faces = mesh.faces[:, ::-1]
-    if not _safe_fix_normals(mesh):
+    if not safe_fix_normals(mesh):
         return None
-    return mesh if _is_watertight(mesh) else None
+    if not is_watertight_solid(mesh):
+        return None
+    # The detected cap triangles are kept verbatim (before side_start) and the
+    # new side faces follow, so caps + ring tile the envelope. The repair above
+    # re-orientated the faces in place, so the reports must slice the repaired
+    # faces: the raw all_faces list still carries the pre-repair winding.
+    _report_face_ranges(
+        mesh, report, ("caps", 0, side_start), ("ring", side_start, len(all_faces))
+    )
+    return mesh
 
 
 def _rings_twisted(a: np.ndarray, b: np.ndarray, cap_normal: np.ndarray) -> bool:
@@ -370,27 +366,21 @@ def _loft_polygons(
         # side quad A[i], A[j], B[j], B[i] -> two triangles
         faces.append([i, j, count + j])
         faces.append([i, count + j, count + i])
-    if report is not None:
-        if len(faces) > side_start:
-            report["ring"] = trimesh.Trimesh(
-                vertices=np.asarray(all_vertices, dtype=np.float64),
-                faces=np.asarray(faces[side_start:], int),
-                process=False,
-            )
-        # The two re-fanned caps are exactly the pair the envelope was built
-        # from: recorded so the caps output tiles the envelope with the ring.
-        report["caps"] = trimesh.Trimesh(
-            vertices=np.asarray(all_vertices, dtype=np.float64),
-            faces=np.asarray(faces[:side_start], int),
-            process=False,
-        )
     mesh = trimesh.Trimesh(
         vertices=np.asarray(all_vertices, dtype=np.float64),
         faces=np.asarray(faces, int),
         process=False,
     )
-    if mesh.is_watertight and mesh.is_winding_consistent and _safe_volume(mesh) < 0:
+    if mesh.is_watertight and mesh.is_winding_consistent and safe_volume(mesh) < 0:
         mesh.faces = mesh.faces[:, ::-1]
-    if not _safe_fix_normals(mesh):
+    if not safe_fix_normals(mesh):
         return None
-    return mesh if _is_watertight(mesh) else None
+    if not is_watertight_solid(mesh):
+        return None
+    # The two re-fanned caps (before side_start) and the connector side band
+    # tile the envelope together. The repair above re-orientated the faces in
+    # place, so the reports must slice the repaired faces.
+    _report_face_ranges(
+        mesh, report, ("caps", 0, side_start), ("ring", side_start, len(faces))
+    )
+    return mesh

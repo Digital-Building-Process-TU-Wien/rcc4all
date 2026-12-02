@@ -12,12 +12,12 @@ import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.opening_surface._numeric import (
-    _face_normals,  # pyright: ignore[reportPrivateUsage]
-    _group_area,  # pyright: ignore[reportPrivateUsage]
-    _in_plane_axes,  # pyright: ignore[reportPrivateUsage]
+    _face_normals,
+    _group_area,
+    _in_plane_axes,
 )
 from rcc4all_runner.nodes.opening_surface._planes import (
-    _planar_groups,  # pyright: ignore[reportPrivateUsage]
+    _planar_groups,
 )
 from rcc4all_runner.util.geometry import reshape_flat
 from rcc4all_runner.util.references import expr_key, split_expr_key
@@ -53,6 +53,7 @@ _REVEAL_HOST_MEMO: weakref.WeakKeyDictionary[
 
 
 __all__ = [
+    "_OPPOSING_COS",
     "_curved_host_caps",
     "_host_mesh",
     "_host_surface_planes",

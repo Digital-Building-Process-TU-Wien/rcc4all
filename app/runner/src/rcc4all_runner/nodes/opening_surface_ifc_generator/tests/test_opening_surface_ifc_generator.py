@@ -212,9 +212,7 @@ def test_open_surface_result_type_writes_no_volume_quantity(
         ],
         dtype=np.float64,
     )
-    faces = np.array(
-        [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=np.int64
-    )
+    faces = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], dtype=np.int64)
     cache_mesh(
         context,
         trimesh.Trimesh(vertices=vertices, faces=faces, process=False),

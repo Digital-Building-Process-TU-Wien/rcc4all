@@ -13,9 +13,11 @@ face sets.
 
 ## How it works
 
-For each opening, the cached geometry mesh is resolved and its planar face groups
+For each entry, the cached geometry mesh is resolved and its planar face groups
 are flattened into polygonal faces of one `IfcPolygonalFaceSet` per group, written
-as the Body of a single `IfcBuildingElementProxy`. Each opening is one element.
+as the Body of a single `IfcBuildingElementProxy`. Each entry is one element —
+an opening with spaces on both sides of its host yields two entries and
+therefore two elements.
 
 The project/site/building/storey skeleton is replicated from every source model,
 and each proxy is contained in the new storey that mirrors the storey holding its

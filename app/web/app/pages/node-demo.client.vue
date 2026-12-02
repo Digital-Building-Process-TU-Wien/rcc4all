@@ -8,6 +8,7 @@ import SubworkflowBreadcrumbs from '~/components/nodes/SubworkflowBreadcrumbs.vu
 import WorkflowFileActions from '~/components/nodes/WorkflowFileActions.vue'
 import WorkflowNode from '~/components/nodes/WorkflowNode.vue'
 import { openNodeSettingsKey } from '~/composables/useNodeSettings'
+import OpeningSurfaceNode from '~/nodes/OpeningSurface/OpeningSurfaceNode.vue'
 import SubworkflowInput from '~/nodes/SubworkflowInput/SubworkflowInput.vue'
 import SubworkflowNode from '~/nodes/SubworkflowNode/SubworkflowNode.vue'
 import SubworkflowOutput from '~/nodes/SubworkflowOutput/SubworkflowOutput.vue'
@@ -53,6 +54,7 @@ const nodeTypes: Record<string, any> = {
 for (const nodeName of getAvailableNodeNames())
   nodeTypes[nodeName] = markRaw(WorkflowNode)
 nodeTypes.JsonOutput = markRaw(WorkflowNode)
+nodeTypes.opening_surface = markRaw(OpeningSurfaceNode)
 
 const overlay = useOverlay()
 const slideover = overlay.create(SlideOver)

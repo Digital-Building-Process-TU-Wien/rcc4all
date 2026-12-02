@@ -122,6 +122,14 @@ export interface OpeningSurfaceIfcGeneratorNodeSchema {
        * Error reason when the opening closed surface could not be retrieved.
        */
       error?: (string | null)
+      /**
+       * Which cap was emitted with space selection active: 'front' (the cap facing this entry's matched adjacent space) or 'back' (the opposite cap). Spaces on both sides of the host yield one entry per side, each marked against its own matched space. None when space selection is inactive or nothing was emitted.
+       */
+      selected_surface?: (('front' | 'back') | null)
+      /**
+       * Qualified reference (`<slug>:expr:<id>`) of the matched adjacent space that selected the emitted cap. None when space selection is inactive or matched no space.
+       */
+      adjacent_space_ref?: (string | null)
     }[]
   }
 }

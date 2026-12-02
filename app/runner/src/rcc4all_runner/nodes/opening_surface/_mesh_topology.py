@@ -24,6 +24,7 @@ _RIM_SLIVER_EPS = 0.025
 
 
 __all__ = [
+    "_COINCIDENT_VERTS_EPS",
     "_boundary_loops",
     "_collapse_rim_slivers",
     "_edge_key",

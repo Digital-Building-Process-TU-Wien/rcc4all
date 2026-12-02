@@ -7,17 +7,17 @@ import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.opening_surface._host_surface import (
-    _host_surface_planes,  # pyright: ignore[reportPrivateUsage]
+    _host_surface_planes,
 )
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
-    _edge_key,  # pyright: ignore[reportPrivateUsage]
+    _edge_key,
 )
 from rcc4all_runner.nodes.opening_surface._numeric import (
-    _face_normals,  # pyright: ignore[reportPrivateUsage]
-    _in_plane_axes,  # pyright: ignore[reportPrivateUsage]
+    _face_normals,
+    _in_plane_axes,
 )
 from rcc4all_runner.nodes.opening_surface._planes import (
-    _PLANE_COS,  # pyright: ignore[reportPrivateUsage]
+    _PLANE_COS,
 )
 
 # A cap polygon needs at least this many distinct corners.
@@ -30,8 +30,10 @@ _CAP_PLANE_TOLERANCE = 0.03
 
 
 __all__ = [
+    "_MIN_CAP_LOOP",
     "_close_open_ring",
     "_loop_cap_groups",
+    "_loop_is_planar",
 ]
 
 

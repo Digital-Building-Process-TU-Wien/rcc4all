@@ -9,14 +9,18 @@ export interface OpeningSurfaceNodeSchema {
      * Which opening geometry to return as the result: 'envelope' (the watertight closed solid, the default), 'caps' (the opening's cap faces on the host surface planes, an open face set), or 'ring' (the cut-surface tube / reveal faces that bound the bore, an open face set).
      */
     output_type?: ('envelope' | 'caps' | 'ring')
+    /**
+     * Which cap is returned when space express IDs are bound: the cap facing the matched adjacent space ('facing_space', the default) or the opposite cap ('opposite'). Inert without bound spaces; space selection requires output type 'caps'.
+     */
+    space_surface?: ('facing_space' | 'opposite')
   }
   result: {
     /**
-     * Number of openings found on the input elements.
+     * Number of result entries, one per opening — spaces on both sides of the host yield two entries, one per side.
      */
     opening_count: number
     /**
-     * Number of openings whose closed-surface geometry was retrieved into the geometry cache.
+     * Number of opening surfaces retrieved into the geometry cache (one per emitted entry).
      */
     surface_count: number
     /**
@@ -75,6 +79,14 @@ export interface OpeningSurfaceNodeSchema {
        * Error reason when the opening closed surface could not be retrieved.
        */
       error?: (string | null)
+      /**
+       * Which cap was emitted with space selection active: 'front' (the cap facing this entry's matched adjacent space) or 'back' (the opposite cap). Spaces on both sides of the host yield one entry per side, each marked against its own matched space. None when space selection is inactive or nothing was emitted.
+       */
+      selected_surface?: (('front' | 'back') | null)
+      /**
+       * Qualified reference (`<slug>:expr:<id>`) of the matched adjacent space that selected the emitted cap. None when space selection is inactive or matched no space.
+       */
+      adjacent_space_ref?: (string | null)
     }[]
   }
   inputs: {
@@ -82,5 +94,9 @@ export interface OpeningSurfaceNodeSchema {
      * Qualified element references (`<slug>:expr:<id>`) of host building elements (e.g. walls, slabs, roofs) whose openings are retrieved. Bind ifc_element_filter output here.
      */
     express_ids: string[]
+    /**
+     * Qualified space references (`<slug>:expr:<id>`) that select which cap is returned: the cap facing the matched adjacent space (or the opposite one, per the space surface setting). Bind ifc_element_filter output (spaces) here. A bound input activates the selection — even bound empty, in which case no space can match and every opening is skipped (empty result); an unbound input (None) keeps both caps. Openings whose host no given space bounds are skipped; spaces on both sides of the host yield one entry per side, each carrying the cap selected against its own matched space.
+     */
+    space_express_ids?: (string[] | null)
   }
 }

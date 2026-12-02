@@ -13,10 +13,11 @@ ihre offenen Flächensätze geschrieben.
 
 ## Funktionsweise
 
-Für jede Öffnung wird das zwischengespeicherte Geometrienetz aufgelöst und seine
+Für jeden Eintrag wird das zwischengespeicherte Geometrienetz aufgelöst und seine
 ebenen Flächengruppen werden zu polygonalen Flächen einer
 `IfcPolygonalFaceSet` pro Gruppe abgeflacht und als Body eines einzelnen
-`IfcBuildingElementProxy` geschrieben. Jede Öffnung ist ein Element.
+`IfcBuildingElementProxy` geschrieben. Jeder Eintrag ist ein Element — eine Öffnung mit Räumen auf beiden Seiten des
+Bauteils ergibt zwei Einträge und damit zwei Elemente.
 
 Das Projekt-/Gelände-/Gebäude-/Geschossgerüst wird aus jedem Quellmodell
 übernommen, und jeder Proxy wird in das neue Geschoss eingeordnet, das das
