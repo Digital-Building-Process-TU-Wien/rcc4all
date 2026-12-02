@@ -214,7 +214,8 @@ def is_watertight_solid(mesh: trimesh.Trimesh) -> bool:
         and mesh.is_winding_consistent
         and safe_volume(mesh) > MIN_VOLUME
     )
-=======
+
+
 def resolve_keys(
     context: ExecutionContext,
     refs: list[str] | dict[str, str | None] | None = None,
