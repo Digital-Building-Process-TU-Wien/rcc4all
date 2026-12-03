@@ -547,6 +547,24 @@
       "tolerance": "Absolute Toleranz",
       "toleranceHint": "Negative Werte werden als ihr absoluter Wert behandelt.",
       "decimalTooltip": "Dezimalwerte: Das Dezimaltrennzeichen folgt Ihrer Browser-Sprache (z. B. 0,25 oder 0.25)."
+    },
+    "filterElementsByAdjacentSpaces": {
+      "title": "Elemente nach angrenzenden Räumen filtern",
+      "description": "Filtert IFC-Elemente (z. B. Wände) nach den Eigenschaften der angrenzenden Räume, die über IfcRelSpaceBoundary-Beziehungen ermittelt werden.",
+      "strategyHeader": "Strategie",
+      "modeHeader": "Modus",
+      "filtersHeader": "Filterzeilen",
+      "propertyNamePlaceholder": "Eigenschaft oder Attribut",
+      "strategy": {
+        "no_keyword_used": "Kein Schlüsselwort verwendet",
+        "all_elements_must_comply": "Alle Elemente müssen entsprechen",
+        "no_element_may_comply": "Kein Element darf entsprechen (außer ...)",
+        "same_property_values_for_all_elements": "Gleiche Eigenschaftswerte für alle Elemente",
+        "different_property_values_for_any_element": "Unterschiedliche Eigenschaftswerte für ein Element",
+        "different_elements_for_each_property_value": "Unterschiedliche Elemente je Eigenschaftswert"
+      },
+      "valueRequiredHint": "Diese Strategie erfordert mindestens zwei Zeilen, jeweils mit einem Wert.",
+      "valueForbiddenHint": "Diese Strategie vergleicht Werte auf Gleichheit und ignoriert den angegebenen Wert."
     }
   }
 }

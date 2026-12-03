@@ -111,6 +111,7 @@ const nodeNameToComponent: Record<string, string> = {
   comparison: 'Comparison',
   concat_string: 'ConcatString',
   file_input: 'FileInput',
+  filter_elements_by_adjacent_spaces: 'FilterElementsByAdjacentSpaces',
   generate_3d_cube: 'Generate3DCube',
   geometry_projection: 'GeometryProjection',
   get_element_creation_position_door: 'GetElementCreationPositionDoor',

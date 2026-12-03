@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "nodes/filter_elements_by_adjacent_spaces.schema.json",
+  "type": "object",
+  "title": "Filter Elements by Adjacent Spaces",
+  "description": "Filter IFC elements (e.g. walls) by the properties of the spaces they are adjacent to, discovering the adjacent spaces through IfcRelSpaceBoundary relationships.",
+  "categories": [
+    "IFC",
+    "Filter"
+  ],
+  "markdownDescription": "The `filter_elements_by_adjacent_spaces` node takes a list of IFC elements\n(typically `IfcWall`) and keeps only those for which the properties of their\n*adjacent spaces* satisfy a configured strategy. The adjacent spaces are\n**not** provided by the user \u2014 they are discovered through the model's\n`IfcRelSpaceBoundary` relationships.\n\nFor every input element the node reads the space-boundary relationships where\nthe element is the `RelatedBuildingElement` and collects the `RelatingSpace`.\nThe element's adjacent spaces are then\nevaluated together with a `strategy` and optional filter rows (property\nconditions). A wall is a positive match when the strategy evaluates to `True`\nover its adjacent spaces; `mode` then decides whether to keep positive matches\n(`include`) or keep the rest (`exclude`).\n\n## Use case example\n\n- Given all walls of a model, keep only the walls that bound spaces of a\n  particular unit (same `UnitId` across all adjacent spaces).\n- Keep walls that separate two different room types (distinct values).\n- Exclude corridors: keep walls where **no** adjacent space is a corridor.\n\n## Combining several strategies (chaining)\n\nAn element is always evaluated against a single `strategy`. To apply several\nstrategies at once (e.g. \"every adjacent space is a balcony\" **and** \"no\nadjacent space is a corridor\"), simply chain multiple\n`filter_elements_by_adjacent_spaces` nodes: connect an `express_ids` output to\nthe `express_ids` input of the next node. An element is kept only when it\nsatisfies **every** chained strategy \u2014 the chain forms the intersection (AND) of\nthe individual strategies:\n\n```\n[ifc_element_filter] \u2192 [Strategy A] \u2192 [Strategy B] \u2192 [Strategy C] \u2192 \u2026\n```\n\nBenefits: no extra logic is needed, each strategy can use its own boundary\nsettings, and every intermediate node shows which elements satisfied which\nstrategy (useful for tracing).\n\n**Important:** the chain is an **intersection**. As soon as you need a **union**\n(\"keep an element if it satisfies *any* strategy\"), chaining is no longer\nsufficient \u2014 the node design would need to be extended.\n\n## Settings\n\n| Setting | Type | Default | Description |\n|---------|------|---------|-------------|\n| Strategy | enum | `no_keyword_used` | How the adjacent spaces are evaluated into a match (see below). |\n| Mode | enum | `include` | `include` keeps elements for which the strategy matches; `exclude` keeps elements for which it does not. |\n| Filter rows | `list` | `[]` | Property conditions evaluated on the adjacent spaces (see below). |\n\n### Strategy\n\nEach strategy evaluates the element's adjacent spaces differently and needs a\ndifferent number of filter rows:\n\n| Strategy | Meaning | Row rule |\n|----------|---------|------------|\n| `no_keyword_used` | Element has at least one adjacent space; with filter rows, at least one space satisfies all rows. | any |\n| `all_elements_must_comply` | Element has at least one adjacent space **and** every adjacent space satisfies all filter rows. | \u2265 1 row |\n| `no_element_may_comply` | Element has at least one adjacent space **and** no adjacent space satisfies the filter rows (\"except \u2026\"). | \u2265 1 row |\n| `same_property_values_for_all_elements` | Element has at least one adjacent space and all adjacent spaces share the same (non-empty) value for every filter row. | \u2265 1 row, *no value* |\n| `different_property_values_for_any_element` | Element has at least one adjacent space and, per filter row, at least one space differs in value (or, with a value, at least one equals **and** at least one differs). | \u2265 1 row, value optional |\n| `different_elements_for_each_property_value` | Every filter row can be matched to a **distinct** adjacent space (system of distinct representatives / bipartite matching). | \u2265 2 rows, each with a value |\n\nAny element with **no** adjacent space (via `IfcRelSpaceBoundary`) is warned\nautomatically and **dropped** from the result \u2013 regardless of `mode` and\n`strategy`. The strategy and mode only apply once an element has at least one\nadjacent space. Use the `warnings` output to detect the vacuous case.\n\n### Filter row\n\nA filter row is a condition on the adjacent spaces (always `IFCSPACE`). It\ncombines, with AND logic, an optional `PredefinedType` gate and an optional\nproperty comparison. Each row reads a value from a direct IFC attribute\n**and/or** a PropertySet property (`property_set` + `property_name`), attribute\nfirst when no `property_set` is given:\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `predefined_type` | `str` | Optional `IFCSPACE` `PredefinedType` value. Empty means any predefined type. When set, only adjacent spaces whose `PredefinedType` equals this value (case-insensitive) satisfy the row. |\n| `property_set` | `str` | Optional IFC PropertySet name (e.g. `Pset_SpaceFireSafety`). Empty tries a direct attribute first, then searches every PropertySet. |\n| `property_name` | `str` | Name of the property or direct IFC attribute (e.g. `FireRisk`, `UnitId`, `PredefinedType`, `Name`). Empty means no value comparison. At least one of `predefined_type` and `property_name` is required. |\n| `operator` | enum | `==`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `starts_with`, `ends_with`. |\n| `value` | `str` | Expected value to compare against. Required for `different_elements_for_each_property_value`; optional for `different_property_values_for_any_element`; **forbidden** for `same_property_values_for_all_elements`. |\n\n## Inputs\n\n- **Express IDs** (required): a list of fully qualified element references\n  (`<slug>:expr:<id>`). Typically bound to the output of an `ifc_element_filter`.\n  An unbound required input fails validation; an empty bound list returns an\n  empty result.\n\n## Outputs\n\nThe result is a filter list plus a structured per-element breakdown. The\nexecutor wraps every node result in an envelope `{ label, type, result }`,\nwhere the `result` object carries only the fields below:\n\n- `express_ids`: qualified references of the filtered elements (those kept by\n  the mode).\n- `guids`: qualified GUID references (`<slug>:guid:<GlobalId>`) for the same\n  elements, aligned with `express_ids`. Elements without a `GlobalId` are\n  omitted from both lists.\n- `warnings`: non-fatal diagnostics. One entry per dropped element (its\n  qualified reference; see *Strategy* for why such elements are dropped), plus\n  a model-level message when a model has no `IfcRelSpaceBoundary` relationships\n  and the filter is therefore empty.\n- `elements`: ordered list of\n  - `express_id` (qualified reference), `class_name` (IFC class or `unknown`)\n  - `adjacent_spaces`: ordered, de-duplicated list of\n    - `space_reference` (qualified reference of the space)\n    - `space_name` (the space's `Name`, or empty)\n    - `properties`: evaluated property values keyed by `Pset.Property` (or bare\n      `Property`) for the configured filter rows\n\nThe node only resolves `IfcRelSpaceBoundary` relationships \u2014 it does not read or\ntessellate any geometry, so it is cheap to run.",
+  "locales": {
+    "de": {
+      "title": "Elemente nach angrenzenden R\u00e4umen filtern",
+      "description": "Filtert IFC-Elemente (z. B. W\u00e4nde) nach den Eigenschaften der angrenzenden R\u00e4ume, wobei die angrenzenden R\u00e4ume \u00fcber IfcRelSpaceBoundary-Beziehungen ermittelt werden.",
+      "categories": [
+        "IFC",
+        "Filter"
+      ],
+      "markdownDescription": "Der Node `filter_elements_by_adjacent_spaces` nimmt eine Liste von IFC-Elementen\n(\u00fcblicherweise `IfcWall`) entgegen und beh\u00e4lt nur diejenigen, f\u00fcr die die\nEigenschaften ihrer *angrenzenden R\u00e4ume* eine konfigurierte Strategie erf\u00fcllen.\nDie angrenzenden R\u00e4ume werden **nicht** vom Nutzer angegeben \u2014 sie werden \u00fcber\ndie `IfcRelSpaceBoundary`-Beziehungen des Modells ermittelt.\n\nF\u00fcr jedes Eingabe-Element liest der Node die Raumgrenz-Beziehungen, bei denen\ndas Element der `RelatedBuildingElement` ist, und sammelt den `RelatingSpace`.\nDie angrenzenden R\u00e4ume des Elements werden anschlie\u00dfend gemeinsam mit einer\n`strategy` und optionalen Filterzeilen (Eigenschaftsbedingungen) ausgewertet.\nEine Wand ist ein positiver Treffer, wenn die Strategie \u00fcber ihre angrenzenden\nR\u00e4ume `True` liefert; `mode` entscheidet dann, ob positive Treffer behalten\n(`include`) oder der Rest behalten wird (`exclude`).\n\n## Anwendungsbeispiel\n\n- Aus allen W\u00e4nden eines Modells nur die W\u00e4nde behalten, die R\u00e4ume einer\n  bestimmten Einheit begrenzen (gleiche `UnitId` \u00fcber alle angrenzenden R\u00e4ume).\n- W\u00e4nde behalten, die zwei verschiedene Raumtypen trennen (verschiedene Werte).\n- Korridore ausschlie\u00dfen: W\u00e4nde behalten, bei denen **kein** angrenzender Raum\n  ein Korridor ist.\n\n## Mehrere Strategien kombinieren (Verkettung)\n\nEin Element wird immer \u00fcber **eine** `strategy` ausgewertet. Um mehrere\nStrategien gleichzeitig anzuwenden (z. B. \u201ealle angrenzenden R\u00e4ume sind Balkone\u201c\n**und** \u201ekein angrenzender Raum ist ein Korridor\u201c), h\u00e4ngst du einfach mehrere\n`filter_elements_by_adjacent_spaces`-Nodes hintereinander: Verbinde den\n`express_ids`-Ausgang eines Nodes mit dem `express_ids`-Eingang des n\u00e4chsten.\nEin Element bleibt genau dann erhalten, wenn es **jede** der verketteten\nStrategien erf\u00fcllt \u2014 die Kette bildet also die Schnittmenge (UND) der einzelnen\nStrategien:\n\n```\n[ifc_element_filter] \u2192 [Strategie A] \u2192 [Strategie B] \u2192 [Strategie C] \u2192 \u2026\n```\n\nVorteile: keine zus\u00e4tzliche Logik n\u00f6tig, pro Strategie eigene\nBoundary-Einstellungen m\u00f6glich, und jeder Zwischenknoten zeigt, welche Elemente\nwelche Strategie erf\u00fcllt haben (gut zum Nachvollziehen).\n\n**Wichtig:** Die Kette ist eine **Schnittmenge**. Sobald du eine **Vereinigung**\nbrauchst (\u201eElement behalten, wenn es *irgendeine* Strategie erf\u00fcllt\u201c), reicht\nVerkettung nicht mehr \u2014 dann m\u00fcsste das Node-Design erweitert werden.\n\n## Einstellungen (Settings)\n\n| Einstellung | Typ | Standard | Beschreibung |\n|-------------|-----|----------|--------------|\n| Strategie | enum | `no_keyword_used` | Wie die angrenzenden R\u00e4ume zu einem Treffer ausgewertet werden (siehe unten). |\n| Modus | enum | `include` | `include` beh\u00e4lt Elemente mit passender Strategie; `exclude` beh\u00e4lt Elemente ohne passende Strategie. |\n| Filterzeilen | `list` | `[]` | Eigenschaftsbedingungen auf den angrenzenden R\u00e4umen (siehe unten). |\n\n### Strategie\n\nJede Strategie wertet die angrenzenden R\u00e4ume eines Elements anders aus und\nbraucht eine andere Anzahl an Filterzeilen:\n\n| Strategie | Bedeutung | Zeilen-Regel |\n|-----------|-----------|----------------|\n| `no_keyword_used` | Element hat mindestens einen angrenzenden Raum; mit Filterzeilen: mindestens ein Raum erf\u00fcllt alle Zeilen. | beliebig |\n| `all_elements_must_comply` | Element hat mindestens einen angrenzenden Raum **und** jeder angrenzende Raum erf\u00fcllt alle Filterzeilen. | \u2265 1 Zeile |\n| `no_element_may_comply` | Element hat mindestens einen angrenzenden Raum **und** kein angrenzender Raum erf\u00fcllt die Filterzeilen (\u201eau\u00dfer \u2026\u201c). | \u2265 1 Zeile |\n| `same_property_values_for_all_elements` | Element hat mindestens einen angrenzenden Raum und alle angrenzenden R\u00e4ume teilen f\u00fcr jede Filterzeile denselben (nicht-leeren) Wert. | \u2265 1 Zeile, *kein Wert* |\n| `different_property_values_for_any_element` | Element hat mindestens einen angrenzenden Raum und, je Filterzeile, mindestens ein Raum weicht im Wert ab (bzw. mit Wert: mindestens ein Gleich- und ein Ungleich-Treffer). | \u2265 1 Zeile, Wert optional |\n| `different_elements_for_each_property_value` | Jede Filterzeile kann einem **eigenen** angrenzenden Raum zugeordnet werden (System verschiedener Repr\u00e4sentanten / Bipartite-Matching). | \u2265 2 Zeilen, jeweils mit Wert |\n\nJedes Element **ohne** angrenzenden Raum (via `IfcRelSpaceBoundary`) wird\nautomatisch gewarnt und aus dem Ergebnis **verworfen** \u2013 unabh\u00e4ngig von `mode`\nund `strategy`. Die Strategie und der Modus greifen erst, wenn ein Element\nmindestens einen angrenzenden Raum hat. Nutzen Sie die `warnings`-Ausgabe,\num den leeren Fall zu erkennen.\n\n### Filterzeile\n\nEine Filterzeile ist eine Bedingung auf die angrenzenden R\u00e4ume (immer `IFCSPACE`).\nSie kombiniert mit UND-Logik ein optionales `PredefinedType`-Gate und eine\noptionale Eigenschaftspr\u00fcfung. Jede Zeile liest einen Wert aus einem direkten\nIFC-Attribut **und/oder** einer PropertySet-Eigenschaft (`property_set` +\n`property_name`), Attribut zuerst, wenn kein `property_set` angegeben ist:\n\n| Feld | Typ | Beschreibung |\n|------|-----|--------------|\n| `predefined_type` | `str` | Optionaler `IFCSPACE`-`PredefinedType`-Wert. Leer bedeutet beliebiger PredefinedType. Wenn gesetzt, erf\u00fcllen nur angrenzende R\u00e4ume mit diesem `PredefinedType` (case-insensitive) die Zeile. |\n| `property_set` | `str` | Optionaler IFC-PropertySet-Name (z. B. `Pset_SpaceFireSafety`). Leer versucht zuerst ein direktes Attribut, dann jedes PropertySet. |\n| `property_name` | `str` | Name der Eigenschaft oder des direkten IFC-Attributs (z. B. `FireRisk`, `UnitId`, `PredefinedType`, `Name`). Leer bedeutet kein Wertvergleich. Mindestens eines von `predefined_type` und `property_name` ist erforderlich. |\n| `operator` | enum | `==`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `starts_with`, `ends_with`. |\n| `value` | `str` | Erwarteter Vergleichswert. Erforderlich f\u00fcr `different_elements_for_each_property_value`; optional f\u00fcr `different_property_values_for_any_element`; **verboten** f\u00fcr `same_property_values_for_all_elements`. |\n\n## Inputs\n\n- **Express IDs** (erforderlich): eine Liste voll qualifizierter Element-Referenzen\n  (`<slug>:expr:<id>`). \u00dcblicherweise an die Ausgabe eines `ifc_element_filter`\n  gebunden. Ein nicht gebundener Pflicht-Input schl\u00e4gt fehl; eine leere gebundene\n  Liste liefert ein leeres Ergebnis.\n\n## Outputs\n\nDas Ergebnis ist eine Filterliste plus eine strukturierte Aufschl\u00fcsselung pro\nElement. Der Executor umh\u00fcllt jedes Node-Ergebnis in einen Umschlag\n`{ label, type, result }`, wobei das `result`-Objekt nur die folgenden Felder tr\u00e4gt:\n\n- `express_ids`: voll qualifizierte Referenzen der gefilterten Elemente (die vom\n  Modus behaltenen Elemente).\n- `guids`: voll qualifizierte GUID-Referenzen (`<slug>:guid:<GlobalId>`) f\u00fcr\n  dieselben Elemente, ausgerichtet auf `express_ids`. Elemente ohne `GlobalId`\n  fehlen in beiden Listen.\n- `warnings`: nicht-fatale Diagnosen. Ein Eintrag pro verworfenem Element (die\n  qualifizierte Referenz; warum solche Elemente verworfen werden, steht in\n  *Strategie*) plus eine modellbezogene Meldung, wenn ein Modell keine\n  `IfcRelSpaceBoundary`-Beziehungen enth\u00e4lt und der Filter daher leer ist.\n- `elements`: geordnete Liste aus\n  - `express_id` (voll qualifizierte Referenz), `class_name` (IFC-Klasse oder `unknown`)\n  - `adjacent_spaces`: geordnete, deduplizierte Liste aus\n    - `space_reference` (voll qualifizierte Referenz des Raums)\n    - `space_name` (der `Name` des Raums, sonst leer)\n    - `properties`: ausgewertete Eigenschaftswerte, je `Pset.Property` (oder\n      nackt `Property`) f\u00fcr die konfigurierten Filterzeilen\n\nDer Node l\u00f6st ausschlie\u00dflich `IfcRelSpaceBoundary`-Beziehungen auf \u2014 er liest\noder tesselliert keine Geometrie und ist daher kosteng\u00fcnstig ausf\u00fchrbar."
+    },
+    "en": {
+      "title": "Filter Elements by Adjacent Spaces",
+      "description": "Filter IFC elements (e.g. walls) by the properties of the spaces they are adjacent to, discovering the adjacent spaces through IfcRelSpaceBoundary relationships.",
+      "categories": [
+        "IFC",
+        "Filter"
+      ],
+      "markdownDescription": "The `filter_elements_by_adjacent_spaces` node takes a list of IFC elements\n(typically `IfcWall`) and keeps only those for which the properties of their\n*adjacent spaces* satisfy a configured strategy. The adjacent spaces are\n**not** provided by the user \u2014 they are discovered through the model's\n`IfcRelSpaceBoundary` relationships.\n\nFor every input element the node reads the space-boundary relationships where\nthe element is the `RelatedBuildingElement` and collects the `RelatingSpace`.\nThe element's adjacent spaces are then\nevaluated together with a `strategy` and optional filter rows (property\nconditions). A wall is a positive match when the strategy evaluates to `True`\nover its adjacent spaces; `mode` then decides whether to keep positive matches\n(`include`) or keep the rest (`exclude`).\n\n## Use case example\n\n- Given all walls of a model, keep only the walls that bound spaces of a\n  particular unit (same `UnitId` across all adjacent spaces).\n- Keep walls that separate two different room types (distinct values).\n- Exclude corridors: keep walls where **no** adjacent space is a corridor.\n\n## Combining several strategies (chaining)\n\nAn element is always evaluated against a single `strategy`. To apply several\nstrategies at once (e.g. \"every adjacent space is a balcony\" **and** \"no\nadjacent space is a corridor\"), simply chain multiple\n`filter_elements_by_adjacent_spaces` nodes: connect an `express_ids` output to\nthe `express_ids` input of the next node. An element is kept only when it\nsatisfies **every** chained strategy \u2014 the chain forms the intersection (AND) of\nthe individual strategies:\n\n```\n[ifc_element_filter] \u2192 [Strategy A] \u2192 [Strategy B] \u2192 [Strategy C] \u2192 \u2026\n```\n\nBenefits: no extra logic is needed, each strategy can use its own boundary\nsettings, and every intermediate node shows which elements satisfied which\nstrategy (useful for tracing).\n\n**Important:** the chain is an **intersection**. As soon as you need a **union**\n(\"keep an element if it satisfies *any* strategy\"), chaining is no longer\nsufficient \u2014 the node design would need to be extended.\n\n## Settings\n\n| Setting | Type | Default | Description |\n|---------|------|---------|-------------|\n| Strategy | enum | `no_keyword_used` | How the adjacent spaces are evaluated into a match (see below). |\n| Mode | enum | `include` | `include` keeps elements for which the strategy matches; `exclude` keeps elements for which it does not. |\n| Filter rows | `list` | `[]` | Property conditions evaluated on the adjacent spaces (see below). |\n\n### Strategy\n\nEach strategy evaluates the element's adjacent spaces differently and needs a\ndifferent number of filter rows:\n\n| Strategy | Meaning | Row rule |\n|----------|---------|------------|\n| `no_keyword_used` | Element has at least one adjacent space; with filter rows, at least one space satisfies all rows. | any |\n| `all_elements_must_comply` | Element has at least one adjacent space **and** every adjacent space satisfies all filter rows. | \u2265 1 row |\n| `no_element_may_comply` | Element has at least one adjacent space **and** no adjacent space satisfies the filter rows (\"except \u2026\"). | \u2265 1 row |\n| `same_property_values_for_all_elements` | Element has at least one adjacent space and all adjacent spaces share the same (non-empty) value for every filter row. | \u2265 1 row, *no value* |\n| `different_property_values_for_any_element` | Element has at least one adjacent space and, per filter row, at least one space differs in value (or, with a value, at least one equals **and** at least one differs). | \u2265 1 row, value optional |\n| `different_elements_for_each_property_value` | Every filter row can be matched to a **distinct** adjacent space (system of distinct representatives / bipartite matching). | \u2265 2 rows, each with a value |\n\nAny element with **no** adjacent space (via `IfcRelSpaceBoundary`) is warned\nautomatically and **dropped** from the result \u2013 regardless of `mode` and\n`strategy`. The strategy and mode only apply once an element has at least one\nadjacent space. Use the `warnings` output to detect the vacuous case.\n\n### Filter row\n\nA filter row is a condition on the adjacent spaces (always `IFCSPACE`). It\ncombines, with AND logic, an optional `PredefinedType` gate and an optional\nproperty comparison. Each row reads a value from a direct IFC attribute\n**and/or** a PropertySet property (`property_set` + `property_name`), attribute\nfirst when no `property_set` is given:\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `predefined_type` | `str` | Optional `IFCSPACE` `PredefinedType` value. Empty means any predefined type. When set, only adjacent spaces whose `PredefinedType` equals this value (case-insensitive) satisfy the row. |\n| `property_set` | `str` | Optional IFC PropertySet name (e.g. `Pset_SpaceFireSafety`). Empty tries a direct attribute first, then searches every PropertySet. |\n| `property_name` | `str` | Name of the property or direct IFC attribute (e.g. `FireRisk`, `UnitId`, `PredefinedType`, `Name`). Empty means no value comparison. At least one of `predefined_type` and `property_name` is required. |\n| `operator` | enum | `==`, `!=`, `<`, `>`, `<=`, `>=`, `contains`, `starts_with`, `ends_with`. |\n| `value` | `str` | Expected value to compare against. Required for `different_elements_for_each_property_value`; optional for `different_property_values_for_any_element`; **forbidden** for `same_property_values_for_all_elements`. |\n\n## Inputs\n\n- **Express IDs** (required): a list of fully qualified element references\n  (`<slug>:expr:<id>`). Typically bound to the output of an `ifc_element_filter`.\n  An unbound required input fails validation; an empty bound list returns an\n  empty result.\n\n## Outputs\n\nThe result is a filter list plus a structured per-element breakdown. The\nexecutor wraps every node result in an envelope `{ label, type, result }`,\nwhere the `result` object carries only the fields below:\n\n- `express_ids`: qualified references of the filtered elements (those kept by\n  the mode).\n- `guids`: qualified GUID references (`<slug>:guid:<GlobalId>`) for the same\n  elements, aligned with `express_ids`. Elements without a `GlobalId` are\n  omitted from both lists.\n- `warnings`: non-fatal diagnostics. One entry per dropped element (its\n  qualified reference; see *Strategy* for why such elements are dropped), plus\n  a model-level message when a model has no `IfcRelSpaceBoundary` relationships\n  and the filter is therefore empty.\n- `elements`: ordered list of\n  - `express_id` (qualified reference), `class_name` (IFC class or `unknown`)\n  - `adjacent_spaces`: ordered, de-duplicated list of\n    - `space_reference` (qualified reference of the space)\n    - `space_name` (the space's `Name`, or empty)\n    - `properties`: evaluated property values keyed by `Pset.Property` (or bare\n      `Property`) for the configured filter rows\n\nThe node only resolves `IfcRelSpaceBoundary` relationships \u2014 it does not read or\ntessellate any geometry, so it is cheap to run."
+    }
+  },
+  "properties": {
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "default": "no_keyword_used",
+          "description": "How the adjacent spaces of an element are evaluated into a match: 'no_keyword_used' (element has at least one adjacent space; with filter rows, at least one space satisfies all rows), 'all_elements_must_comply' (every adjacent space satisfies all filter rows), 'no_element_may_comply' (no adjacent space satisfies the filter rows), 'same_property_values_for_all_elements' (all adjacent spaces share the same value), 'different_property_values_for_any_element' (at least one value differs), or 'different_elements_for_each_property_value' (each filter row matches a distinct space). All value comparisons are case-insensitive.",
+          "enum": [
+            "no_keyword_used",
+            "all_elements_must_comply",
+            "no_element_may_comply",
+            "same_property_values_for_all_elements",
+            "different_property_values_for_any_element",
+            "different_elements_for_each_property_value"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        },
+        "mode": {
+          "default": "include",
+          "description": "'include' keeps elements for which the strategy evaluates to a match; 'exclude' keeps elements for which it does not. Only applies to elements with at least one adjacent space; elements without any adjacent space are warned and dropped regardless of the mode.",
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "filters": {
+          "default": [],
+          "description": "Property conditions evaluated on the adjacent spaces.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "predefined_type": {
+                "default": "",
+                "description": "Optional IFCSPACE PredefinedType value. Empty means any predefined type. When set, only adjacent spaces whose PredefinedType equals this value (case-insensitive) satisfy the row.",
+                "title": "Predefined type",
+                "type": "string"
+              },
+              "property_set": {
+                "default": "",
+                "description": "Optional IFC PropertySet name (e.g. Pset_SpaceFireSafety). Empty means a direct IFC attribute is tried first, then every PropertySet is searched.",
+                "title": "Property set",
+                "type": "string"
+              },
+              "property_name": {
+                "default": "",
+                "description": "Name of the property or direct IFC attribute to read on the space (e.g. FireRisk, UnitId, PredefinedType, Name). Empty means no value comparison; at least one of 'predefined_type' and 'property_name' is required.",
+                "title": "Property name",
+                "type": "string"
+              },
+              "operator": {
+                "default": "==",
+                "description": "Comparison operator used for value comparisons. Only '==' is allowed for the 'same_property_values_for_all_elements' and 'different_property_values_for_any_element' strategies, which compare values for equality.",
+                "enum": [
+                  "==",
+                  "!=",
+                  "<",
+                  ">",
+                  "<=",
+                  ">=",
+                  "contains",
+                  "starts_with",
+                  "ends_with"
+                ],
+                "title": "Operator",
+                "type": "string"
+              },
+              "value": {
+                "default": "",
+                "description": "Expected value to compare against. Required for 'different_elements_for_each_property_value'; optional for 'different_property_values_for_any_element'; unused (forbidden) for 'same_property_values_for_all_elements'.",
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "title": "SpacePropertyFilter",
+            "type": "object"
+          },
+          "title": "Filter rows",
+          "type": "array"
+        }
+      },
+      "title": "FilterElementsByAdjacentSpacesSettings",
+      "type": "object"
+    },
+    "result": {
+      "additionalProperties": false,
+      "properties": {
+        "express_ids": {
+          "default": [],
+          "description": "Qualified references of the filtered elements.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Express IDs",
+          "type": "array"
+        },
+        "guids": {
+          "default": [],
+          "description": "Qualified GUID references (`<slug>:guid:<GlobalId>`) aligned with express_ids. Empty string for elements without a GlobalId.",
+          "items": {
+            "type": "string"
+          },
+          "title": "GUIDs",
+          "type": "array"
+        },
+        "elements": {
+          "default": [],
+          "description": "Filtered elements with their discovered adjacent spaces.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "express_id": {
+                "description": "Qualified element reference (`<slug>:expr:<id>`).",
+                "title": "Express ID",
+                "type": "string"
+              },
+              "class_name": {
+                "description": "IFC entity class (e.g. IFCWALL) or 'unknown'.",
+                "title": "Class name",
+                "type": "string"
+              },
+              "adjacent_spaces": {
+                "default": [],
+                "description": "Ordered, de-duplicated list of spaces the element is adjacent to.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "space_reference": {
+                      "description": "Qualified reference (`<slug>:expr:<id>`) of the adjacent space.",
+                      "title": "Space reference",
+                      "type": "string"
+                    },
+                    "space_name": {
+                      "default": "",
+                      "description": "Name of the adjacent space, or empty when unnamed.",
+                      "title": "Space name",
+                      "type": "string"
+                    },
+                    "properties": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "default": {},
+                      "title": "Properties",
+                      "description": "Evaluated property values keyed by 'Pset.Property' (or bare 'Property'), for the filter rows configured in settings. When a row uses 'predefined_type', the reserved key '__PredefinedType__' additionally holds the space's upper-cased PredefinedType."
+                    }
+                  },
+                  "required": [
+                    "space_reference"
+                  ],
+                  "title": "AdjacentSpace",
+                  "type": "object"
+                },
+                "title": "Adjacent spaces",
+                "type": "array"
+              }
+            },
+            "required": [
+              "express_id",
+              "class_name"
+            ],
+            "title": "FilteredElement",
+            "type": "object"
+          },
+          "title": "Elements",
+          "type": "array"
+        },
+        "warnings": {
+          "default": [],
+          "description": "Non-fatal diagnostics. Includes a per-element warning when an element has no adjacent space via IfcRelSpaceBoundary (such elements are dropped from the result regardless of mode/strategy), a per-element warning when a kept element has no GlobalId (its aligned guid entry is left empty), and a model-level warning when a model has no IfcRelSpaceBoundary relationships at all.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "title": "FilterElementsByAdjacentSpacesResult",
+      "type": "object"
+    },
+    "inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "express_ids": {
+          "description": "Qualified element references (`<slug>:expr:<id>`) of the elements to filter (typically IfcWall). Bind an ifc_element_filter output here.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Express IDs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "express_ids"
+      ],
+      "title": "FilterElementsByAdjacentSpacesInputs",
+      "type": "object"
+    }
+  },
+  "required": [
+    "result",
+    "settings",
+    "inputs"
+  ],
+  "additionalProperties": false
+}
