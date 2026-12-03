@@ -8,6 +8,7 @@ import SubworkflowBreadcrumbs from '~/components/nodes/SubworkflowBreadcrumbs.vu
 import WorkflowFileActions from '~/components/nodes/WorkflowFileActions.vue'
 import WorkflowNode from '~/components/nodes/WorkflowNode.vue'
 import { openNodeSettingsKey } from '~/composables/useNodeSettings'
+import GetElementCreationPositionDoorNode from '~/nodes/GetElementCreationPositionDoor/GetElementCreationPositionDoorNode.vue'
 import OpeningSurfaceNode from '~/nodes/OpeningSurface/OpeningSurfaceNode.vue'
 import SubworkflowInput from '~/nodes/SubworkflowInput/SubworkflowInput.vue'
 import SubworkflowNode from '~/nodes/SubworkflowNode/SubworkflowNode.vue'
@@ -55,6 +56,7 @@ for (const nodeName of getAvailableNodeNames())
   nodeTypes[nodeName] = markRaw(WorkflowNode)
 nodeTypes.JsonOutput = markRaw(WorkflowNode)
 nodeTypes.opening_surface = markRaw(OpeningSurfaceNode)
+nodeTypes.get_element_creation_position_door = markRaw(GetElementCreationPositionDoorNode)
 
 const overlay = useOverlay()
 const slideover = overlay.create(SlideOver)
