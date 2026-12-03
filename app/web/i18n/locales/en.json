@@ -547,6 +547,24 @@
       "tolerance": "Absolute tolerance",
       "toleranceHint": "Negative values are treated as their absolute value.",
       "decimalTooltip": "Decimal values: the separator follows your browser locale (e.g. 0.25 or 0,25)."
+    },
+    "filterElementsByAdjacentSpaces": {
+      "title": "Filter Elements by Adjacent Spaces",
+      "description": "Filter IFC elements (e.g. walls) by the properties of the spaces they are adjacent to, discovered through IfcRelSpaceBoundary relationships.",
+      "strategyHeader": "Strategy",
+      "modeHeader": "Mode",
+      "filtersHeader": "Filter rows",
+      "propertyNamePlaceholder": "Property or attribute",
+      "strategy": {
+        "no_keyword_used": "No keyword used",
+        "all_elements_must_comply": "All elements must comply",
+        "no_element_may_comply": "No element may comply (except ...)",
+        "same_property_values_for_all_elements": "Same property values for all elements",
+        "different_property_values_for_any_element": "Different property values for any element",
+        "different_elements_for_each_property_value": "Different elements for each property value"
+      },
+      "valueRequiredHint": "This strategy requires at least two rows, each with a value.",
+      "valueForbiddenHint": "This strategy compares values for equality and ignores the row value."
     }
   }
 }
