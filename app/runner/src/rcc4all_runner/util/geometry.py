@@ -158,6 +158,7 @@ def resolve_side(
         keys.append(key)
     return keys
 
+
 def safe_volume(mesh: trimesh.Trimesh) -> float:
     """Signed volume of a mesh, quieting trimesh's cosmetic divide-by-zero.
 
