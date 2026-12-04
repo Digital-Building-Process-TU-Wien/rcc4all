@@ -133,6 +133,7 @@ function usesPortHandles(node: StoredNode | undefined): boolean {
   return name === 'subworkflow'
     || name === 'subworkflow_input'
     || name === 'subworkflow_output'
+    || name === 'opening_surface'
 }
 
 /**
