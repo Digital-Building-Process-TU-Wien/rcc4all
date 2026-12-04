@@ -148,6 +148,30 @@ def test_real_model_replicates_storeys_and_containment(
     assert all(element.storey_ref is not None for element in result.elements)
 
 
+def test_real_model_has_coordinate_reference_system(
+    real_context: ExecutionContext, real_volumes: list[OpeningSurface]
+) -> None:
+    """GRF003: a model with spatial entities must declare a CRS.
+
+    The exported model replicates an IfcBuilding, so it must carry at least one
+    IfcCoordinateReferenceSystem (here an IfcProjectedCRS) plus a matching
+    IfcMapConversion.
+    """
+    result = _run_real(real_context, real_volumes)
+    model = ifcopenshell.open(result.output_path)
+
+    assert len(model.by_type("IfcBuilding")) >= 1
+    assert len(model.by_type("IfcCoordinateReferenceSystem")) >= 1
+    assert len(model.by_type("IfcProjectedCRS")) == 1
+
+    conversions = model.by_type("IfcMapConversion")
+    assert len(conversions) == 1
+    conversion = conversions[0]
+    assert conversion.SourceCRS.is_a("IfcGeometricRepresentationContext")
+    assert conversion.SourceCRS.ContextType == "Model"
+    assert conversion.TargetCRS.is_a("IfcProjectedCRS")
+
+
 # --- input validation -------------------------------------------------------------
 
 

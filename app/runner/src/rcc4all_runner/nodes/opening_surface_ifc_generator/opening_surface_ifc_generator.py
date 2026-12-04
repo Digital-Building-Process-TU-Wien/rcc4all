@@ -10,19 +10,18 @@ from pydantic import Field
 
 from rcc4all_runner.nodes.base import ExecutionContext, NodeModel, node
 from rcc4all_runner.nodes.opening_surface.opening_surface import OpeningSurface
-from rcc4all_runner.nodes.opening_surface_ifc_generator._ifc_helpers import (
-    _add_area_quantity,  # pyright: ignore[reportPrivateUsage]
-    _body_context,  # pyright: ignore[reportPrivateUsage]
-    _build_polygonal_face_set,  # pyright: ignore[reportPrivateUsage]
-    _create_model_shell,  # pyright: ignore[reportPrivateUsage]
-    _face_normals,  # pyright: ignore[reportPrivateUsage]
-    _local_placement,  # pyright: ignore[reportPrivateUsage]
-    _planar_groups,  # pyright: ignore[reportPrivateUsage]
-    _process_triangles,  # pyright: ignore[reportPrivateUsage]
-    _replicate_spatial_structure,  # pyright: ignore[reportPrivateUsage]
-    _result_storey,  # pyright: ignore[reportPrivateUsage]
-)
 from rcc4all_runner.util.geometry import resolve_mesh
+from rcc4all_runner.util.ifc_export import (
+    add_area_quantity,
+    add_volume_quantity,
+    body_context,
+    build_polygonal_face_set,
+    create_model_shell,
+    local_placement,
+    polygonal_face_pairs,
+    replicate_spatial_structure,
+    result_storey,
+)
 
 
 class OpeningSurfaceIfcGeneratorSettings(NodeModel):
@@ -153,9 +152,9 @@ async def opening_surface_ifc_generator(
             "execution context."
         )
 
-    new_model = _create_model_shell()
-    storey_maps = _replicate_spatial_structure(context, new_model)
-    body_context = _body_context(new_model)
+    new_model = create_model_shell("Opening Surface Result", source_models=context.models)
+    storey_maps = replicate_spatial_structure(context, new_model)
+    body_ctx = body_context(new_model)
 
     elements: list[OpeningSurfaceIfcElementResult] = []
     for index, opening in enumerate(inputs.openings):
@@ -164,7 +163,7 @@ async def opening_surface_ifc_generator(
                 context,
                 new_model,
                 storey_maps,
-                body_context,
+                body_ctx,
                 opening,
                 index,
             )
@@ -190,7 +189,7 @@ def _generate_surface(
     context: ExecutionContext,
     new_model: Any,
     storey_maps: dict[str, dict[int, Any]],
-    body_context: Any,
+    body_ctx: Any,
     opening: OpeningSurface,
     index: int,
 ) -> OpeningSurfaceIfcElementResult:
@@ -230,28 +229,7 @@ def _generate_surface(
             error="empty opening closed-surface mesh",
         )
 
-    normals = _face_normals(vertices, faces)
-    groups = _planar_groups(vertices, faces, normals)
-    solid_hole_pairs: dict[int, dict[str, Any]] = {}
-    counter = 0
-    for group in groups:
-        triangles = vertices[faces[group]]
-        # Drop degenerate (zero-area) triangles: slivers in a lofted side or a
-        # triangulated cap would collapse under the 2D projection.
-        first = triangles[:, 0, :]
-        edge_a = triangles[:, 1, :] - first
-        edge_b = triangles[:, 2, :] - first
-        areas = np.linalg.norm(np.cross(edge_a, edge_b), axis=1)
-        triangles = triangles[areas > 1e-12]
-        if len(triangles) == 0:
-            continue
-        produced = _process_triangles(triangles)
-        if not produced:
-            continue
-        for pair in produced.values():
-            solid_hole_pairs[counter] = pair
-            counter += 1
-
+    solid_hole_pairs = polygonal_face_pairs(vertices, faces)
     if not solid_hole_pairs:
         return OpeningSurfaceIfcElementResult(
             opening_ref=opening.express_id,
@@ -260,19 +238,31 @@ def _generate_surface(
             error="no polygon outline derived from opening closed-surface faces",
         )
 
-    shape = _build_polygonal_face_set(new_model, body_context, solid_hole_pairs)
+    shape = build_polygonal_face_set(new_model, body_ctx, solid_hole_pairs)
     proxy = _create_surface_proxy(new_model, shape, index)
-    _add_area_quantity(new_model, proxy, opening.area)
+    add_area_quantity(
+        new_model,
+        proxy,
+        opening.area,
+        quantity_name="OpeningArea",
+        set_name="OpeningSurfaceQuantities",
+    )
     # Open face sets ('caps'/'ring') enclose (near-)zero volume, so only the
     # closed envelope gets a volume quantity.
     is_envelope = opening.result_type == "envelope"
     volume = float(mesh.volume) if is_envelope else None
-    _add_volume_quantity(new_model, proxy, volume)
+    add_volume_quantity(
+        new_model,
+        proxy,
+        volume,
+        quantity_name="OpeningSurface",
+        set_name="OpeningSurfaceQuantities",
+    )
 
     storey_ref = None
     new_storey = None
     if opening.host_express_id:
-        storey_ref, new_storey = _result_storey(
+        storey_ref, new_storey = result_storey(
             context, storey_maps, opening.host_express_id
         )
     if new_storey is not None:
@@ -298,27 +288,8 @@ def _generate_surface(
     )
 
 
-def _add_volume_quantity(new_model: Any, proxy: Any, volume: float | None) -> None:
-    if volume is None or volume <= 0.0:
-        return
-    quantity_volume = new_model.createIfcQuantityVolume(
-        "OpeningSurface", None, None, volume, None
-    )
-    quantity_set = new_model.createIfcElementQuantity(
-        ifcopenshell.guid.new(),
-        None,
-        "OpeningSurfaceQuantities",
-        None,
-        None,
-        [quantity_volume],
-    )
-    new_model.createIfcRelDefinesByProperties(
-        ifcopenshell.guid.new(), None, None, None, [proxy], quantity_set
-    )
-
-
 def _create_surface_proxy(new_model: Any, shape: Any, index: int) -> Any:
-    placement = _local_placement(new_model, (0.0, 0.0, 0.0))
+    placement = local_placement(new_model, (0.0, 0.0, 0.0))
     return new_model.createIfcBuildingElementProxy(
         ifcopenshell.guid.new(),
         None,

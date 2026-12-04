@@ -1,3 +1,19 @@
+"""Shared helpers for writing IFC geometry-export models.
+
+Used by the ``*_ifc_generator`` nodes (e.g. ``opening_surface_ifc_generator``
+and ``light_exposure_ifc_generator``): they all build a self-contained IFC4X3
+model whose elements mirror geometry the source model produced or the node
+computed. This module centralizes the common machinery — model shell, spatial
+structure replication, polygonal face sets, quantity sets and storey
+containment — so each export node only supplies its own element geometry and
+result model.
+
+The polygon-flattening helpers here mirror ``geometry_projection``'s approach:
+planar face groups of a tessellated mesh are collapsed into Shapely polygons
+that are written back as one ``IfcPolygonalFaceSet`` per planar region
+(preserving any holes).
+"""
+
 from __future__ import annotations
 
 import math
@@ -5,6 +21,7 @@ from typing import Any
 
 import ifcopenshell
 import ifcopenshell.api.context
+import ifcopenshell.api.georeference
 import ifcopenshell.api.root
 import ifcopenshell.api.unit
 import ifcopenshell.guid
@@ -24,11 +41,21 @@ _PLANE_TOLERANCE = 0.01
 # ---------------------------------------------------------------------------
 
 
-def _create_model_shell() -> Any:  # pyright: ignore[reportUnusedFunction]
+def create_model_shell(
+    project_name: str, source_models: dict[str, Any] | None = None
+) -> Any:
+    """Create an empty IFC4X3 model with units, contexts, and georeferencing.
+
+    The returned shell is georeferenced: when a source model already declares a
+    coordinate reference system it is replicated into the shell, otherwise a
+    minimal default ``IfcProjectedCRS`` + ``IfcMapConversion`` is created (see
+    :func:`add_georeferencing`). This keeps exported models GRF003-compliant
+    (CRS presence with spatial entities).
+    """
     model = ifcopenshell.file(schema="IFC4X3")
     model.header.file_description.description = ("ViewDefinition[]",)
     ifcopenshell.api.root.create_entity(
-        model, ifc_class="IfcProject", name="Opening Surface Result"
+        model, ifc_class="IfcProject", name=project_name
     )
     length = ifcopenshell.api.unit.add_si_unit(model, unit_type="LENGTHUNIT")
     area = ifcopenshell.api.unit.add_si_unit(model, unit_type="AREAUNIT")
@@ -42,21 +69,127 @@ def _create_model_shell() -> Any:  # pyright: ignore[reportUnusedFunction]
         target_view="MODEL_VIEW",
         parent=model_context,
     )
+    add_georeferencing(model, source_models=source_models)
     return model
 
 
-def _body_context(model: Any) -> Any:  # pyright: ignore[reportUnusedFunction]
+def body_context(model: Any) -> Any:
+    """The Body geometric representation sub-context of a model shell."""
     return model.by_type("IfcGeometricRepresentationSubContext")[0]
 
 
-def _replicate_spatial_structure(  # pyright: ignore[reportUnusedFunction]
+# ---------------------------------------------------------------------------
+# Georeferencing (coordinate reference system) presence
+# ---------------------------------------------------------------------------
+
+
+def add_georeferencing(
+    new_model: Any, source_models: dict[str, Any] | None = None
+) -> None:
+    """Ensure ``new_model`` declares a coordinate reference system.
+
+    When a source model already georeferences itself, its CRS (and map
+    conversion) is replicated so the result model stays consistent with its
+    source. Otherwise a minimal default ``IfcProjectedCRS`` + ``IfcMapConversion``
+    is created via ifcopenshell (satisfies GRF003 — CRS presence with spatial
+    entities). Idempotent: does nothing when an ``IfcProjectedCRS`` already
+    exists.
+    """
+    if new_model.by_type("IfcProjectedCRS"):
+        return
+    source_model, source_crs = _first_source_crs(source_models)
+    if source_crs is not None and source_crs.is_a("IfcProjectedCRS"):
+        _replicate_georeferencing(new_model, source_model, source_crs)
+    else:
+        ifcopenshell.api.georeference.add_georeferencing(new_model)
+
+
+def _first_source_crs(
+    source_models: dict[str, Any] | None,
+) -> tuple[Any | None, Any | None]:
+    if not source_models:
+        return None, None
+    for model in source_models.values():
+        for crs in model.by_type("IfcCoordinateReferenceSystem"):
+            return model, crs
+    return None, None
+
+
+def _replicate_georeferencing(new_model: Any, source_model: Any, source_crs: Any) -> None:
+    source_context = _model_context(new_model)
+    if source_context is None:
+        ifcopenshell.api.georeference.add_georeferencing(new_model)
+        return
+    projected_crs = new_model.create_entity(
+        "IfcProjectedCRS",
+        Name=getattr(source_crs, "Name", None),
+        Description=getattr(source_crs, "Description", None),
+        GeodeticDatum=getattr(source_crs, "GeodeticDatum", None),
+        VerticalDatum=getattr(source_crs, "VerticalDatum", None),
+        MapProjection=getattr(source_crs, "MapProjection", None),
+        MapZone=getattr(source_crs, "MapZone", None),
+        MapUnit=_clone_named_unit(new_model, getattr(source_crs, "MapUnit", None)),
+    )
+    source_op = _first_source_operation(source_model, source_crs)
+    operation: dict[str, Any] = {
+        "SourceCRS": source_context,
+        "TargetCRS": projected_crs,
+        "Eastings": _source_value(source_op, "Eastings", 0.0),
+        "Northings": _source_value(source_op, "Northings", 0.0),
+        "OrthogonalHeight": _source_value(source_op, "OrthogonalHeight", 0.0),
+    }
+    if source_op is not None:
+        for attr in ("XAxisAbscissa", "XAxisOrdinate", "Scale", "ScaleY", "ScaleZ"):
+            value = getattr(source_op, attr, None)
+            if value is not None:
+                operation[attr] = value
+    new_model.create_entity("IfcMapConversion", **operation)
+
+
+def _model_context(new_model: Any) -> Any | None:
+    for context in new_model.by_type("IfcGeometricRepresentationContext", include_subtypes=False):
+        if context.ContextType == "Model":
+            return context
+    return None
+
+
+def _first_source_operation(source_model: Any, source_crs: Any) -> Any | None:
+    # A CRS is referenced as the TargetCRS of an IfcMapConversion.
+    for operation in source_model.by_type("IfcCoordinateOperation"):
+        if operation.TargetCRS == source_crs:
+            return operation
+    return None
+
+
+def _source_value(entity: Any | None, attr: str, default: float) -> float | None:
+    if entity is None:
+        return default
+    value = getattr(entity, attr, None)
+    return default if value is None else value
+
+
+def _clone_named_unit(new_model: Any, named_unit: Any) -> Any | None:
+    if named_unit is None:
+        return None
+    if named_unit.is_a("IfcSIUnit"):
+        return new_model.create_entity(
+            "IfcSIUnit",
+            Dimensions=None,
+            UnitType=named_unit.UnitType,
+            Prefix=getattr(named_unit, "Prefix", None),
+            Name=named_unit.Name,
+        )
+    return None
+
+
+def replicate_spatial_structure(
     context: ExecutionContext, new_model: Any
 ) -> dict[str, dict[int, Any]]:
     """Replicate the project/site/building/storey skeleton into ``new_model``.
 
     Returns a mapping ``{slug: {source_storey_id: new_storey_entity}}`` so each
-    generated proxy can be contained in the new storey that mirrors the source
-    storey holding its host.
+    generated element can be contained in the new storey that mirrors the
+    source storey holding its host.
     """
     storey_maps: dict[str, dict[int, Any]] = {}
     new_project = new_model.by_type("IfcProject")[0]
@@ -161,7 +294,7 @@ def _replicate_placement(
 ) -> Any:
     source_placement = getattr(source_entity, "ObjectPlacement", None)
     if source_placement is None or not source_placement.is_a("IfcLocalPlacement"):
-        return _local_placement(new_model, (0.0, 0.0, 0.0), new_parent_placement)
+        return local_placement(new_model, (0.0, 0.0, 0.0), relative_to=new_parent_placement)
 
     relative = source_placement.RelativePlacement
     point = _vec3(relative.Location.Coordinates or (0.0, 0.0, 0.0))
@@ -175,7 +308,9 @@ def _replicate_placement(
         if relative.RefDirection is not None
         else (1.0, 0.0, 0.0)
     )
-    return _local_placement(new_model, point, axis, ref_direction, new_parent_placement)
+    return local_placement(
+        new_model, point, axis, ref_direction, relative_to=new_parent_placement
+    )
 
 
 def _vec3(value: Any) -> tuple[float, float, float]:
@@ -185,13 +320,14 @@ def _vec3(value: Any) -> tuple[float, float, float]:
     return (coordinates[0], coordinates[1], coordinates[2])
 
 
-def _local_placement(
+def local_placement(
     new_model: Any,
     point: tuple[float, float, float],
     axis: tuple[float, float, float] = (0.0, 0.0, 1.0),
     ref_direction: tuple[float, float, float] = (1.0, 0.0, 0.0),
     relative_to: Any | None = None,
 ) -> Any:
+    """Create an ``IfcLocalPlacement`` at ``point`` aligned to ``axis``."""
     placement_point = new_model.createIfcCartesianPoint(point)
     axis_direction = new_model.createIfcDirection(axis)
     ref_direction3d = new_model.createIfcDirection(ref_direction)
@@ -206,9 +342,10 @@ def _local_placement(
 # ---------------------------------------------------------------------------
 
 
-def _build_polygonal_face_set(  # pyright: ignore[reportUnusedFunction]
+def build_polygonal_face_set(
     new_model: Any, body_context: Any, solid_hole_pairs: dict[int, dict[str, Any]]
 ) -> Any:
+    """Build an ``IfcProductDefinitionShape`` from flattened polygon outlines."""
     face_set_list = []
     for pair in solid_hole_pairs.values():
         point_list = new_model.createIfcCartesianPointList3d(pair["vertices"])
@@ -230,16 +367,23 @@ def _build_polygonal_face_set(  # pyright: ignore[reportUnusedFunction]
     return new_model.createIfcProductDefinitionShape(None, None, [representation])
 
 
-def _add_area_quantity(new_model: Any, proxy: Any, area: float | None) -> None:  # pyright: ignore[reportUnusedFunction]
+def add_area_quantity(
+    new_model: Any,
+    proxy: Any,
+    area: float | None,
+    quantity_name: str = "Area",
+    set_name: str = "Quantities",
+) -> None:
+    """Attach an ``IfcQuantityArea`` to ``proxy`` in a named quantity set."""
     if area is None:
         return
     quantity_area = new_model.createIfcQuantityArea(
-        "OpeningArea", None, None, area, None
+        quantity_name, None, None, area, None
     )
     quantity_set = new_model.createIfcElementQuantity(
         ifcopenshell.guid.new(),
         None,
-        "OpeningSurfaceQuantities",
+        set_name,
         None,
         None,
         [quantity_area],
@@ -249,11 +393,42 @@ def _add_area_quantity(new_model: Any, proxy: Any, area: float | None) -> None: 
     )
 
 
-def _result_storey(  # pyright: ignore[reportUnusedFunction]
+def add_volume_quantity(
+    new_model: Any,
+    proxy: Any,
+    volume: float | None,
+    quantity_name: str = "Volume",
+    set_name: str = "Quantities",
+) -> None:
+    """Attach an ``IfcQuantityVolume`` to ``proxy`` in a named quantity set."""
+    if volume is None or volume <= 0.0:
+        return
+    quantity_volume = new_model.createIfcQuantityVolume(
+        quantity_name, None, None, volume, None
+    )
+    quantity_set = new_model.createIfcElementQuantity(
+        ifcopenshell.guid.new(),
+        None,
+        set_name,
+        None,
+        None,
+        [quantity_volume],
+    )
+    new_model.createIfcRelDefinesByProperties(
+        ifcopenshell.guid.new(), None, None, None, [proxy], quantity_set
+    )
+
+
+def result_storey(
     context: ExecutionContext,
     storey_maps: dict[str, dict[int, Any]],
     host_express_id: str,
 ) -> tuple[str | None, Any | None]:
+    """Resolve the source storey of ``host_express_id`` and its replica.
+
+    Returns ``(source_storey_ref, new_storey)``; ``(None, None)`` when the host
+    is unresolvable or not contained in a replicated storey.
+    """
     parsed = split_expr_key(host_express_id)
     if parsed is None:
         return None, None
@@ -380,9 +555,14 @@ def _merge_close_polygons(multipoly: Any, distance_threshold: float = 1e-3) -> A
     return merged.simplify(distance_threshold / 10)
 
 
-def _process_triangles(  # pyright: ignore[reportUnusedFunction]
+def process_triangles(
     triangles: np.ndarray,
 ) -> dict[int, dict[str, Any]]:
+    """Flatten coplanar triangles into polygon outlines with holes.
+
+    Returns ``{counter: {"vertices", "outline_indices", "hole_indices"}}`` for
+    writing via :func:`build_polygonal_face_set`.
+    """
     normals = np.array([_compute_triangle_normal(tri) for tri in triangles])
     avg_normal = normals.mean(axis=0)
     if np.linalg.norm(avg_normal) > 1e-10:
@@ -431,11 +611,11 @@ def _closed_ring(ring: Any) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Planar face grouping (shared geometry helpers)
+# Planar face grouping
 # ---------------------------------------------------------------------------
 
 
-def _face_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:  # pyright: ignore[reportUnusedFunction]
+def face_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
     v0 = vertices[faces[:, 0]]
     v1 = vertices[faces[:, 1]]
     v2 = vertices[faces[:, 2]]
@@ -446,9 +626,10 @@ def _face_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:  # pyr
     return normals
 
 
-def _planar_groups(  # pyright: ignore[reportUnusedFunction]
+def planar_groups(
     vertices: np.ndarray, faces: np.ndarray, normals: np.ndarray
 ) -> list[list[int]]:
+    """Group faces into coplanar, aligned clusters (for polygon flattening)."""
     first_points = vertices[faces[:, 0]]
     assigned = np.zeros(len(faces), dtype=bool)
     groups: list[list[int]] = []
@@ -466,3 +647,53 @@ def _planar_groups(  # pyright: ignore[reportUnusedFunction]
         assigned |= same
         groups.append(np.flatnonzero(same).tolist())
     return groups
+
+
+def polygonal_face_pairs(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    min_area: float = 1e-12,
+) -> dict[int, dict[str, Any]]:
+    """Flatten a tessellated mesh's planar groups into polygon outlines.
+
+    Returns ``{counter: {"vertices", "outline_indices", "hole_indices"}}``
+    ready for :func:`build_polygonal_face_set`. Degenerate (zero-area)
+    triangles — slivers in a lofted side or a triangulated cap — are dropped so
+    they do not collapse under the 2D projection.
+    """
+    normals = face_normals(vertices, faces)
+    groups = planar_groups(vertices, faces, normals)
+    solid_hole_pairs: dict[int, dict[str, Any]] = {}
+    counter = 0
+    for group in groups:
+        triangles = vertices[faces[group]]
+        first = triangles[:, 0, :]
+        edge_a = triangles[:, 1, :] - first
+        edge_b = triangles[:, 2, :] - first
+        areas = np.linalg.norm(np.cross(edge_a, edge_b), axis=1)
+        triangles = triangles[areas > min_area]
+        if len(triangles) == 0:
+            continue
+        produced = process_triangles(triangles)
+        for pair in produced.values():
+            solid_hole_pairs[counter] = pair
+            counter += 1
+    return solid_hole_pairs
+
+
+__all__ = [
+    "_merge_close_polygons",
+    "add_area_quantity",
+    "add_georeferencing",
+    "add_volume_quantity",
+    "body_context",
+    "build_polygonal_face_set",
+    "create_model_shell",
+    "face_normals",
+    "local_placement",
+    "planar_groups",
+    "polygonal_face_pairs",
+    "process_triangles",
+    "replicate_spatial_structure",
+    "result_storey",
+]
