@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import math
 from typing import Any, cast
 
@@ -8,6 +9,7 @@ import ifcopenshell
 import numpy as np
 import pytest
 import trimesh
+from shapely.geometry import MultiPoint
 
 from conftest import main_ref as _ref
 from rcc4all_runner.inspect_models import MODELS_ROOT
@@ -19,6 +21,9 @@ from rcc4all_runner.nodes.opening_surface._bore_closure import (
 from rcc4all_runner.nodes.opening_surface._classify import (
     _merge_ring_parts,  # pyright: ignore[reportPrivateUsage]
     _split_closing_caps,  # pyright: ignore[reportPrivateUsage]
+)
+from rcc4all_runner.nodes.opening_surface._host_surface import (
+    _curved_host_reaches,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.opening_surface._loft import (
     _loft_caps_watertight,  # pyright: ignore[reportPrivateUsage]
@@ -32,6 +37,10 @@ from rcc4all_runner.nodes.opening_surface._mesh_topology import (
 )
 from rcc4all_runner.nodes.opening_surface._numeric import (
     _face_normals,  # pyright: ignore[reportPrivateUsage]
+)
+from rcc4all_runner.nodes.opening_surface._planes import (
+    _CONTAINMENT_EPS,  # pyright: ignore[reportPrivateUsage]
+    _footprint_contained,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.opening_surface._tube import (
     _build_ring_closed,  # pyright: ignore[reportPrivateUsage]
@@ -1650,6 +1659,334 @@ def test_split_closing_caps_without_cap_info_is_noop() -> None:
 
     assert caps is caps_mesh
     assert reveal is None
+
+
+# --- host mesh choice: cached mesh first, cgal reveal on curved failures ----------
+
+
+def _sector_wall_mesh(
+    r_min: float = 1.0, r_max: float = 1.2, height: float = 1.0
+) -> trimesh.Trimesh:
+    """A faceted 90° arc wall centred on the +x axis (2° facet step).
+
+    Each side (inner/outer) is one smooth region whose facet normals span ~90°,
+    so ``_region_is_curved`` sees it as curved — a round wall's tessellation.
+    The top/bottom rings and the two end faces stay flat regions.
+    """
+    wall = trimesh.creation.annulus(
+        r_min=r_min, r_max=r_max, height=height, sections=180
+    )
+    cuts = []
+    for angle in (-45.0, 45.0):
+        # cut away the wedge beyond ±45°: {x < y} and {x < -y}
+        cut = trimesh.creation.box(extents=[30.0, 30.0, 30.0])
+        cut.apply_transform(
+            trimesh.transformations.rotation_matrix(
+                math.radians(angle), [0.0, 0.0, 1.0]
+            )
+        )
+        direction = np.array(
+            [math.cos(math.radians(angle)), math.sin(math.radians(angle)), 0.0]
+        )
+        cut.apply_translation(-15.0 * direction)
+        cuts.append(cut)
+    return trimesh.boolean.difference([wall, *cuts])
+
+
+def _arc_wall_cutter() -> trimesh.Trimesh:
+    """A radial through-window cutter at the centre of the arc wall band."""
+    cutter = _box([0.3, 0.5, 0.8])
+    cutter.apply_translation([1.1, 0.0, 0.0])
+    return cutter
+
+
+def _opening_surface_module() -> Any:
+    """The opening_surface node module.
+
+    Imported via importlib because the ``rcc4all_runner.nodes.opening_surface``
+    package attribute is shadowed by the node function of the same name.
+    """
+    return importlib.import_module(
+        "rcc4all_runner.nodes.opening_surface.opening_surface"
+    )
+
+
+def _host_surface_module() -> Any:
+    """The ``_host_surface`` module (for spying on its private helpers)."""
+    return importlib.import_module("rcc4all_runner.nodes.opening_surface._host_surface")
+
+
+def test_curved_host_reaches_only_curved_regions_at_the_cutter() -> None:
+    flat = _box([2.0, 1.4, 0.3])
+    curved = _sector_wall_mesh()
+    at_cutter = _arc_wall_cutter()
+    away = _arc_wall_cutter()
+    away.apply_translation([5.0, 5.0, 5.0])
+    above = _arc_wall_cutter()
+    above.apply_translation([0.0, 0.0, 2.0])
+
+    assert _curved_host_reaches(flat, at_cutter) is False
+    assert _curved_host_reaches(curved, at_cutter) is True
+    assert _curved_host_reaches(curved, away) is False
+    # above the wall only its flat top ring is under the cutter
+    assert _curved_host_reaches(curved, above) is False
+    assert _curved_host_reaches(None, at_cutter) is False
+
+
+def test_curved_host_cache_failure_retries_on_the_revealed_mesh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A curved host whose cached mesh cannot close the bore is re-tessellated.
+
+    The cached mesh lost the bore (no host face lies in a cutter plane, so the
+    cut-surface tube cannot close and the opening lofts its caps instead).
+    The host is then re-tessellated (``_reveal_host_mesh``) and the opening
+    re-classified on the revealed mesh — the same wall with a clean through
+    bore — which closes as a cut surface.
+    """
+    context = _context()
+    opening = _FakeOpening(2, guid="0LhBByOR0VH8aBzIyEdt5G")
+    host = _FakeHost(1, [opening])
+    cutter = _arc_wall_cutter()
+    _add_host_mesh(context, host, _sector_wall_mesh())
+    _add_opening(context, opening, cutter)
+
+    revealed = trimesh.boolean.difference([_sector_wall_mesh(), cutter])
+    revealed_refs: list[str] = []
+
+    def _reveal(context: ExecutionContext, host_ref: str) -> trimesh.Trimesh:
+        revealed_refs.append(host_ref)
+        return revealed
+
+    monkeypatch.setattr(_opening_surface_module(), "_reveal_host_mesh", _reveal)
+
+    result = _run(OpeningSurfaceInputs(express_ids=[_ref(1)]), context)
+
+    assert revealed_refs == ["main:expr:1"]
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.method == "closed_cut_surface"
+    assert entry.watertight is True
+
+
+def test_curved_host_reveal_fallback_keeps_the_cached_classification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A re-tessellation that falls back to the cached mesh re-classifies nothing.
+
+    ``_reveal_host_mesh`` falls back to the cached host mesh when the host
+    cannot be re-tessellated; re-classifying the same mesh would only repeat
+    the failed classification, so the fallback keeps the cached result.
+    """
+    context = _context()
+    opening = _FakeOpening(2, guid="0LhBByOR0VH8aBzIyEdt5G")
+    host = _FakeHost(1, [opening])
+    _add_host_mesh(context, host, _sector_wall_mesh())
+    _add_opening(context, opening, _arc_wall_cutter())
+
+    module = _opening_surface_module()
+    resolved_meshes: list[trimesh.Trimesh | None] = []
+    original = module._resolve_opening
+
+    def _spy(
+        context: ExecutionContext,
+        host_ref: str,
+        host_mesh: trimesh.Trimesh | None,
+        cutter: trimesh.Trimesh,
+        cap_info: Any,
+    ) -> Any:
+        resolved_meshes.append(host_mesh)
+        return original(context, host_ref, host_mesh, cutter, cap_info)
+
+    def _reveal(context: ExecutionContext, host_ref: str) -> trimesh.Trimesh:
+        return context.geometry_cache[_ref(1)]
+
+    monkeypatch.setattr(module, "_reveal_host_mesh", _reveal)
+    monkeypatch.setattr(module, "_resolve_opening", _spy)
+
+    result = _run(OpeningSurfaceInputs(express_ids=[_ref(1)]), context)
+
+    assert len(resolved_meshes) == 1
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.method == "lofted_caps"
+
+
+def test_flat_open_ring_keeps_the_cached_classification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A flat host's open ring needs no re-tessellation: the cached mesh is exact."""
+    context = _context()
+    opening = _FakeOpening(340917, guid="2hS$0Nzmdwc3olqPHoF593")
+    host = _FakeHost(340868, [opening])
+    _add_host_mesh(context, host, _two_surface_host_mesh())
+    _add_opening(context, opening, _two_surface_opening_mesh())
+
+    def _reveal(context: ExecutionContext, host_ref: str) -> trimesh.Trimesh:
+        raise AssertionError("a flat host must not be re-tessellated")
+
+    monkeypatch.setattr(_opening_surface_module(), "_reveal_host_mesh", _reveal)
+
+    result = _run(OpeningSurfaceInputs(express_ids=[_ref(340868)]), context)
+
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.method == "lofted_caps"
+    assert entry.watertight is True
+
+
+def test_curved_host_closed_on_cache_skips_the_reveal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A curved host whose cached mesh already closes the bore needs no reveal.
+
+    A radial through-bore cut into the arc wall by an exact boolean leaves
+    clean reveal faces in the cached mesh, so the tube closes without the cgal
+    re-tessellation.
+    """
+    context = _context()
+    opening = _FakeOpening(2, guid="0LhBByOR0VH8aBzIyEdt5G")
+    host = _FakeHost(1, [opening])
+    cutter = _arc_wall_cutter()
+    _add_host_mesh(
+        context, host, trimesh.boolean.difference([_sector_wall_mesh(), cutter])
+    )
+    _add_opening(context, opening, cutter)
+
+    def _reveal(context: ExecutionContext, host_ref: str) -> trimesh.Trimesh:
+        raise AssertionError("a closed cached tube must not be re-tessellated")
+
+    monkeypatch.setattr(_opening_surface_module(), "_reveal_host_mesh", _reveal)
+
+    result = _run(OpeningSurfaceInputs(express_ids=[_ref(1)]), context)
+
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.method == "closed_cut_surface"
+    assert entry.watertight is True
+
+
+# --- per-mesh host analysis: plane pairs, curved regions, buffered footprints ------
+
+
+def test_host_surface_planes_are_memoized_per_host_mesh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Openings on one host derive its surface planes once.
+
+    ``_host_surface_planes`` depends only on the cached host mesh, so repeated
+    calls — the next opening on the same host, or another context sharing the
+    cached mesh — reuse the memoized pairs instead of re-grouping the whole
+    host; a different mesh is analysed fresh.
+    """
+    module = _host_surface_module()
+    curved = _sector_wall_mesh()
+    flat = _box([2.0, 1.4, 0.3])
+    context = _context()
+    _add_host_mesh(context, _FakeHost(1, []), curved)
+    _add_host_mesh(context, _FakeHost(2, []), flat)
+    analysed: list[trimesh.Trimesh] = []
+    original = module._compute_host_surface_planes
+
+    def _spy(mesh: trimesh.Trimesh) -> list[Any]:
+        analysed.append(mesh)
+        return original(mesh)
+
+    monkeypatch.setattr(module, "_compute_host_surface_planes", _spy)
+
+    first = module._host_surface_planes(context, _ref(1))
+    second = module._host_surface_planes(context, _ref(1))
+    shared_cache = ExecutionContext(
+        ifc_model=cast(Any, _FakeModel()),
+        node_outputs={},
+        geometry_cache=context.geometry_cache,
+    )
+
+    assert first is second
+    assert module._host_surface_planes(shared_cache, _ref(1)) is first
+    assert analysed == [curved]
+
+    assert module._host_surface_planes(context, _ref(2)) is not first
+    assert analysed == [curved, flat]
+
+
+def test_curved_host_regions_are_analysed_once_per_host_mesh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both curved-host consumers share one region decomposition per mesh.
+
+    ``_curved_host_reaches`` (the reveal gate) and ``_curved_host_caps`` (the
+    cap heuristic) analyse the same cached host mesh, so its smooth regions
+    are decomposed once instead of once per opening and consumer.
+    """
+    module = _host_surface_module()
+    curved = _sector_wall_mesh()
+    cutter = _arc_wall_cutter()
+    decompositions: list[np.ndarray] = []
+    original = module._surface_regions
+
+    def _spy(
+        vertices: np.ndarray, faces: np.ndarray, normals: np.ndarray
+    ) -> list[list[int]]:
+        decompositions.append(vertices)
+        return original(vertices, faces, normals)
+
+    monkeypatch.setattr(module, "_surface_regions", _spy)
+
+    assert module._curved_host_reaches(curved, cutter) is True
+    assert module._curved_host_reaches(curved, cutter) is True
+
+    context = _context()
+    _add_host_mesh(context, _FakeHost(1, []), curved)
+    cutter_vertices = np.asarray(cutter.vertices, dtype=np.float64)
+    cutter_faces = np.asarray(cutter.faces, dtype=np.int64)
+    cutter_normals = _face_normals(cutter_vertices, cutter_faces)
+
+    module._curved_host_caps(
+        context, _ref(1), cutter_vertices, cutter_faces, cutter_normals
+    )
+
+    assert len(decompositions) == 1
+
+
+def test_host_regions_are_analysed_per_mesh() -> None:
+    """Each host mesh carries its own curved-region analysis (no cross-mesh reuse)."""
+    module = _host_surface_module()
+    thin = _sector_wall_mesh(r_min=1.0, r_max=1.05)
+    thick = _sector_wall_mesh(r_min=1.0, r_max=1.4)
+
+    thin_analysis = module._host_regions(thin)
+    thick_analysis = module._host_regions(thick)
+
+    assert module._host_regions(thin) is thin_analysis
+    assert thin_analysis is not thick_analysis
+    assert thin_analysis.total_area != thick_analysis.total_area
+
+
+def test_footprint_contained_uses_the_prebuffered_footprint() -> None:
+    """The containment test runs against the caller's pre-buffered footprint.
+
+    A face strictly inside the cutter surface footprint is contained; a face
+    just outside it but within the ``_CONTAINMENT_EPS`` buffer still is
+    (tessellation jitter on shared edges); a face further out is not, and a
+    degenerate (collinear) face never is.
+    """
+    axes = (np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]))
+    footprint = MultiPoint(
+        np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
+    ).convex_hull
+    buffered = footprint.buffer(_CONTAINMENT_EPS)
+    indices = np.array([0, 1, 2])
+
+    inside = np.array([[0.25, 0.25, 0.0], [0.75, 0.25, 0.0], [0.75, 0.75, 0.0]])
+    jittered = np.array([[0.25, 0.25, 0.0], [1.01, 0.25, 0.0], [0.75, 0.75, 0.0]])
+    outside = np.array([[1.05, 0.25, 0.0], [1.5, 0.25, 0.0], [1.5, 0.75, 0.0]])
+    degenerate = np.array([[0.2, 0.2, 0.0], [0.8, 0.8, 0.0], [0.5, 0.5, 0.0]])
+
+    assert _footprint_contained(inside, indices, axes, buffered) is True
+    assert _footprint_contained(jittered, indices, axes, buffered) is True
+    assert _footprint_contained(outside, indices, axes, buffered) is False
+    assert _footprint_contained(degenerate, indices, axes, buffered) is False
 
 
 # --- real model -------------------------------------------------------------------

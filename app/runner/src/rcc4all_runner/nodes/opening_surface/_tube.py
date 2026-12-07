@@ -27,6 +27,7 @@ from rcc4all_runner.nodes.opening_surface._numeric import (
     _report_face_ranges,
 )
 from rcc4all_runner.nodes.opening_surface._planes import (
+    _CONTAINMENT_EPS,
     _PLANE_COS,
     _PLANE_TOLERANCE,
     _footprint_contained,
@@ -95,9 +96,11 @@ def _select_cut_faces(
         )
         if not coplanar.any():
             continue
+        # One buffer per cutter surface, not one per tested host face.
+        buffered_footprint = cutter_footprint.buffer(_CONTAINMENT_EPS)
         for index in np.flatnonzero(coplanar):
             if _footprint_contained(
-                host_vertices, host_faces[index], cutter_axes, cutter_footprint
+                host_vertices, host_faces[index], cutter_axes, buffered_footprint
             ):
                 selected[index] = True
     if not selected.any():
@@ -159,9 +162,11 @@ def _cut_surface_tube(
         if not coplanar.any():
             continue
         coplanar_indices = np.flatnonzero(coplanar)
+        # One buffer per cutter surface, not one per tested host face.
+        buffered_footprint = cutter_footprint.buffer(_CONTAINMENT_EPS)
         for index in coplanar_indices:
             if _footprint_contained(
-                host_vertices, host_faces[index], cutter_axes, cutter_footprint
+                host_vertices, host_faces[index], cutter_axes, buffered_footprint
             ):
                 selected[index] = True
     if not selected.any():

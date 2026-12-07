@@ -572,3 +572,125 @@ mesh) and
 `test_space_selection_both_sides_opposite_marks_both_entries_back`
 (the `opposite` variant, both "back") added, replacing the merged-"both" test;
 full gate suite passes.
+
+## 2026-12-04 — feature: cache-first host classification, cgal reveal only for curved failures
+
+### Change — the cached host mesh classifies first; cgal re-tessellates on demand
+
+**Before.** `_opening_surface` re-tessellated *every* host with openings via
+`_reveal_host_mesh` (`cgal` library, memoized per context) before classifying,
+because the hybrid cache library tessellates a curved host's bore reveal
+degraded (vertical reveal faces fanned to a centroid vertex). That made the
+cgal cost unconditional: on the small model 46.7 s of a ~46 s node pass (the
+folded-rim roof `Dach-005` `#655` alone costs 44–48 s per re-tessellation of
+its concave polygons with voids), on the real model 1.77 s across 13 hosts —
+paid even when the cached mesh classifies exactly like the re-tessellation.
+
+**Measurement** (per opening, cached vs cgal classification across all three
+test models): the real model is **bit-identical** on all 117 openings (42
+path-a volumes exact, 15 path-b lofts on revealed hosts bit-identical, the
+rest sit on hosts where cgal fails and falls back to the cache anyway); the
+small model is path/method-identical on 17/17; the curved model on 23/24 —
+the one degradation is `Wand-004` `#7879`'s opening `#8078` (hybrid matches
+24 bore-reveal faces vs cgal's 53, `closed_cut_surface` degrades to
+`lofted_caps`), and it happens exactly when a curved surface region of the
+host overlaps the cutter. A flat host's cached mesh classifies like the
+re-tessellation.
+
+**Change.** `_opening_surface` now classifies on the **cached** mesh
+(`_host_mesh`) and re-classifies on `_reveal_host_mesh` only when the cached
+classification is not path a **and** the host is a candidate for the
+re-tessellation fixing it: the cached mesh is missing, or a curved surface
+region of the host overlaps the cutter (`_curved_host_reaches`, new in
+`_host_surface.py` — reuses `_surface_regions`/`_region_is_curved` and a
+bbox-overlap test, mirroring `_curved_host_caps`). A re-tessellation that
+falls back to the cached mesh is not re-classified. `cap_info` stays computed
+once before classification (it is reveal-independent). `_reveal_host_mesh`'s
+docstring now documents its on-demand role. Retrying on *every* non-path-a
+result was rejected: on the real model 75/117 openings are path b, so the
+naive retry re-classifies 75 openings and re-runs cgal for 13 hosts — a net
+loss; the curved gate avoids all of them.
+
+**User decision — accepted tessellation-level output differences.** The
+cached-mesh classification is not bit-identical to the cgal one on hosts whose
+hybrid/cgal bore tessellations differ (small: `#1418`, `#655`/Dach-005,
+`#2569`): 11/17 small-model openings carry mesh volume/area noise ≤ 3.8e-4,
+`#817` a different triangle count, and the space-selection passes'
+`_selected_cap_dims` shift by ≤ 2.5e-5 (to *cleaner* values — the hybrid
+tessellation is exact where cgal adds noise, e.g. width 1.50002 → 1.5); the
+curved model has one such opening (`#615`, 3.5e-5). `result_type` / `method`
+/ `watertight` / `error` / `geometry_key` are identical on all 756 entries of
+the 13-pass A/B comparison (envelope/caps/ring + both space selections × three
+models), and the real model is fully bit-identical. Accepted in exchange for
+the speedup.
+
+**Effect** (13-pass A/B, old → new): small model 222.4 → 7.9 s (**28×**;
+per pass 45.1/46.2/47.3/44.1/39.7 → 1.3/1.8/1.6/1.7/1.6 s), real model
+39.0 → 30.1 s (1.3×), curved model 9.4 → 11.8 s (0.8× — `Wand-004`'s
+openings now classify twice: cached attempt, then the cgal retry). Full
+driver 270.7 → 49.8 s (5.4×).
+
+**Validation:** `test_opening_surface.py` —
+`test_curved_host_reaches_only_curved_regions_at_the_cutter` (unit),
+`test_curved_host_cache_failure_retries_on_the_revealed_mesh` (retry fires, result from the revealed mesh),
+`test_curved_host_reveal_fallback_keeps_the_cached_classification` (fallback re-classifies nothing),
+`test_flat_open_ring_keeps_the_cached_classification` (flat host never re-tessellated),
+`test_curved_host_closed_on_cache_skips_the_reveal` (path a on cache → no reveal); full suite passes. `process.md`
+route map + index updated.
+
+## 2026-12-07 — perf: per-mesh host-analysis memoization + footprint buffer hoist
+
+### Change — the host analysis and the containment buffers are reused, not recomputed
+
+**Profiling** (every pass timed, then per-phase instrumented plus cProfile):
+classification is 95–100% of every node pass, and inside it three pure
+recomputations dominate. Real model, 117 openings on 13 hosts, per pass:
+`_host_surface_planes` runs 356 times (~1.2 s cumulative) although it depends
+only on the cached host mesh (13 distinct), `_surface_regions` 192 times
+(~0.35 s, likewise mesh-only), and the containment test re-buffers the cutter
+footprint 9,821 times (~0.4 s) although the buffer depends only on the cutter
+surface (~200 distinct per pass).
+
+**Change.** `_host_surface.py` memoizes the two cutter-independent host
+analyses weakly keyed by the cached mesh: `_HOST_PLANES_MEMO` holds the plane
+pairs (`_host_surface_planes` is now a wrapper around the extracted
+`_compute_host_surface_planes`), `_HOST_REGIONS_MEMO` holds the curved-region
+analysis (`_host_regions` builds a `_HostRegions` record: vertices, faces,
+normals, every curved region's bbox, curved area, total area). Its two
+consumers, `_curved_host_reaches` (the reveal gate) and `_curved_host_caps`,
+read the record instead of re-deriving it; their signatures are unchanged and
+every guard (cutter faces empty, host mesh missing, curved share, no
+overlapping curved region) returns the same result in the same situations.
+Entries die with their mesh, so a rebuilt geometry cache is analysed fresh;
+no consumer mutates the memoized arrays (all verified read-only).
+`_footprint_contained` now takes the pre-buffered footprint
+(`_CONTAINMENT_EPS` is exported from `_planes.py`), and
+`_select_cut_faces`/`_cut_surface_tube` buffer each cutter surface once per
+surface instead of once per tested host face.
+
+**Identity.** Reuse must not change a result: the 13-pass A/B comparison
+against the pre-change code is bit-identical on every entry of every pass
+(0 changed, 0 tessellation-level, worst relative difference 0.00e+00), the
+small model included, which carries the accepted cache-first tessellation
+noise of 2026-12-04. This change adds none of its own.
+
+**Effect** (fresh single call per pass: memos cleared, fresh context, medians
+of 4 interleaved samples per version): small 0.92/0.93/0.94/1.03/0.94 →
+0.52/0.50/0.50/0.51/0.60 s (1.6–2.0×), real 4.21/4.30/3.86/5.39/5.75 →
+3.04/2.84/2.28/3.56/3.43 s (1.4–1.7×), curved 2.27/2.32/2.36 →
+1.42/1.39/1.38 s (1.6–1.7×). The memos are keyed by the mesh, not the
+context, so callers sharing the cached meshes reuse them: in the A/B run (five
+passes over one geometry cache) the real model drops 5.12/5.80/5.55/6.98/6.67
+→ 3.55/2.65/2.20/3.17/4.34 s, and the production executor (one geometry cache
+per workflow, fresh context per node) gets the same cross-call reuse for free.
+
+**Validation:** `test_opening_surface.py` —
+`test_host_surface_planes_are_memoized_per_host_mesh` (same mesh reuses the
+same list, a context sharing the cached mesh reuses it too, a different mesh
+is analysed fresh),
+`test_curved_host_regions_are_analysed_once_per_host_mesh` (reveal gate and
+curved caps share one region decomposition),
+`test_host_regions_are_analysed_per_mesh` (no cross-mesh reuse),
+`test_footprint_contained_uses_the_prebuffered_footprint` (inside, jitter,
+outside, degenerate); full suite passes. `process.md` route map, prose and
+index updated.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import weakref
+from typing import NamedTuple
 
 import ifcopenshell
 import ifcopenshell.geom
@@ -52,9 +53,41 @@ _REVEAL_HOST_MEMO: weakref.WeakKeyDictionary[
 ] = weakref.WeakKeyDictionary()
 
 
+class _HostRegions(NamedTuple):
+    """Cutter-independent curved-region analysis of one host mesh.
+
+    ``curved_bounds`` holds the ``(min, max)`` bounding box of every smooth
+    surface region that counts as curved, ``curved_area`` their combined area
+    and ``total_area`` the area of the whole mesh — everything the curved-host
+    heuristics need to know about the host, so only the cutter comparison
+    stays per opening.
+    """
+
+    vertices: np.ndarray
+    faces: np.ndarray
+    normals: np.ndarray
+    curved_bounds: list[tuple[np.ndarray, np.ndarray]]
+    curved_area: float
+    total_area: float
+
+
+# The plane pairs and the curved-region analysis depend only on the cached host
+# mesh, which is immutable while the node runs, so each is computed once per
+# mesh and memoized weakly keyed by it: the openings on one host share it
+# instead of re-deriving it per opening. An entry dies with its mesh, so a
+# rebuilt geometry cache is analysed fresh.
+_HOST_PLANES_MEMO: weakref.WeakKeyDictionary[
+    trimesh.Trimesh, list[tuple[np.ndarray, float, float, float]]
+] = weakref.WeakKeyDictionary()
+_HOST_REGIONS_MEMO: weakref.WeakKeyDictionary[trimesh.Trimesh, _HostRegions] = (
+    weakref.WeakKeyDictionary()
+)
+
+
 __all__ = [
     "_OPPOSING_COS",
     "_curved_host_caps",
+    "_curved_host_reaches",
     "_host_mesh",
     "_host_surface_planes",
     "_reveal_host_mesh",
@@ -82,6 +115,10 @@ def _reveal_host_mesh(
     host mesh when the host cannot be re-tessellated (e.g. a decomposed parent
     with no own body). Re-tessellated meshes are memoized per context so a host
     with several openings is tessellated once.
+
+    Only a host whose cached mesh fails to close one of its openings' bores
+    pays for this (see ``_opening_surface``); a flat host's cached mesh
+    classifies exactly like this re-tessellation.
     """
     memo: dict[str, trimesh.Trimesh | None] = _REVEAL_HOST_MEMO.setdefault(context, {})
     if host_ref in memo:
@@ -120,6 +157,9 @@ def _host_surface_planes(
     significant pairs (e.g. the secondary pitch of a multi-slope roof) follow, so
     an opening that sits outside the dominant slab can be clipped to its own
     surface. Returns an empty list when the host cannot be analysed.
+
+    The pairs depend only on the cached host mesh, so they are memoized per
+    mesh: the openings on one host derive them once instead of per opening.
     """
     parsed = split_expr_key(host_ref)
     if parsed is None:
@@ -128,6 +168,17 @@ def _host_surface_planes(
     host_mesh = context.geometry_cache.get(expr_key(host_slug, host_id))
     if host_mesh is None:
         return []
+    planes = _HOST_PLANES_MEMO.get(host_mesh)
+    if planes is None:
+        planes = _compute_host_surface_planes(host_mesh)
+        _HOST_PLANES_MEMO[host_mesh] = planes
+    return planes
+
+
+def _compute_host_surface_planes(
+    host_mesh: trimesh.Trimesh,
+) -> list[tuple[np.ndarray, float, float, float]]:
+    """The plane-pair computation behind ``_host_surface_planes`` for one mesh."""
     try:
         vertices = np.asarray(host_mesh.vertices, dtype=np.float64)
         faces = np.asarray(host_mesh.faces, dtype=np.int64)
@@ -245,6 +296,66 @@ def _bbox_overlap(
     return bool(np.all(a_min <= b_max) and np.all(a_max >= b_min))
 
 
+def _host_regions(mesh: trimesh.Trimesh) -> _HostRegions:
+    """The memoized curved-region analysis of one host mesh."""
+    analysis = _HOST_REGIONS_MEMO.get(mesh)
+    if analysis is not None:
+        return analysis
+    vertices = np.asarray(mesh.vertices, dtype=np.float64)
+    faces = np.asarray(mesh.faces, dtype=np.int64)
+    normals = _face_normals(vertices, faces)
+    curved_bounds: list[tuple[np.ndarray, np.ndarray]] = []
+    curved_area = 0.0
+    total_area = 0.0
+    if len(faces) > 0:
+        for region in _surface_regions(vertices, faces, normals):
+            if not _region_is_curved(normals, region):
+                continue
+            curved_area += _group_area(vertices, faces, region)
+            region_vertices = vertices[np.unique(faces[region])]
+            curved_bounds.append(
+                (region_vertices.min(axis=0), region_vertices.max(axis=0))
+            )
+        total_area = _group_area(vertices, faces, list(range(len(faces))))
+    analysis = _HostRegions(
+        vertices=vertices,
+        faces=faces,
+        normals=normals,
+        curved_bounds=curved_bounds,
+        curved_area=curved_area,
+        total_area=total_area,
+    )
+    _HOST_REGIONS_MEMO[mesh] = analysis
+    return analysis
+
+
+def _curved_host_reaches(
+    host_mesh: trimesh.Trimesh | None, cutter: trimesh.Trimesh
+) -> bool:
+    """Whether a curved surface region of the host reaches the cutter.
+
+    The default cache library tessellates a curved host's bore reveal degraded
+    (the vertical reveal faces are fanned to a centroid vertex), so a tube that
+    fails to close on the cached mesh may still close on the cgal
+    re-tessellation. A flat host tessellates the same in both libraries, so
+    only a curved surface region overlapping the cutter makes the host a
+    candidate for that re-tessellation. The host's curved regions are
+    analysed once per mesh (``_host_regions``), not once per opening.
+    """
+    if host_mesh is None:
+        return False
+    analysis = _host_regions(host_mesh)
+    if not analysis.curved_bounds:
+        return False
+    cutter_vertices = np.asarray(cutter.vertices, dtype=np.float64)
+    cutter_min = cutter_vertices.min(axis=0)
+    cutter_max = cutter_vertices.max(axis=0)
+    return any(
+        _bbox_overlap(cutter_min, cutter_max, region_min, region_max)
+        for region_min, region_max in analysis.curved_bounds
+    )
+
+
 def _curved_host_caps(
     context: ExecutionContext,
     host_ref: str,
@@ -263,40 +374,26 @@ def _curved_host_caps(
     along the hole normal.
 
     Returns ``(caps, depth)`` for a cutter that sits on a curved host surface
-    region, or ``None`` for a flat host (which keeps the clip heuristic).
+    region, or ``None`` for a flat host (which keeps the clip heuristic). The
+    host's curved regions are analysed once per mesh (``_host_regions``), not
+    once per opening.
     """
     if len(faces) == 0:
         return None
     host_mesh = _host_mesh(context, host_ref)
     if host_mesh is None:
         return None
-    host_vertices = np.asarray(host_mesh.vertices, dtype=np.float64)
-    host_faces = np.asarray(host_mesh.faces, dtype=np.int64)
-    if len(host_faces) == 0:
+    analysis = _host_regions(host_mesh)
+    if not analysis.curved_bounds or analysis.total_area <= 0.0:
         return None
-    host_normals = _face_normals(host_vertices, host_faces)
-
+    if analysis.curved_area / analysis.total_area < _CURVED_HOST_MIN_SHARE:
+        return None
     cutter_min = vertices.min(axis=0)
     cutter_max = vertices.max(axis=0)
-    curved: list[list[int]] = []
-    curved_area = 0.0
-    total_faces = list(range(len(host_faces)))
-    total_area = _group_area(host_vertices, host_faces, total_faces)
-    for region in _surface_regions(host_vertices, host_faces, host_normals):
-        if not _region_is_curved(host_normals, region):
-            continue
-        curved_area += _group_area(host_vertices, host_faces, region)
-        region_vertices = host_vertices[np.unique(host_faces[region])]
-        if _bbox_overlap(
-            cutter_min,
-            cutter_max,
-            region_vertices.min(axis=0),
-            region_vertices.max(axis=0),
-        ):
-            curved.append(region)
-    if not curved or total_area <= 0.0:
-        return None
-    if curved_area / total_area < _CURVED_HOST_MIN_SHARE:
+    if not any(
+        _bbox_overlap(cutter_min, cutter_max, region_min, region_max)
+        for region_min, region_max in analysis.curved_bounds
+    ):
         return None
 
     vertical = [
@@ -325,9 +422,9 @@ def _curved_host_caps(
         return None
 
     depth = _host_band_depth(
-        host_vertices,
-        host_faces,
-        host_normals,
+        analysis.vertices,
+        analysis.faces,
+        analysis.normals,
         hole_faces[0],
         normals[hole_faces[0][0]],
         vertices,

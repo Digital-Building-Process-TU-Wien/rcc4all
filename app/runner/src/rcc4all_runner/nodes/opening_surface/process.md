@@ -57,15 +57,19 @@ flowchart TD
     F -- "ValueError" --> D1["_failed 'no cached geometry' (entry L291)"] --> PD["PATH d — failure (error set, no geometry_key)"]
     F --> F2{"len(cutter.faces)==0? (entry L292)"}
     F2 -- "yes" --> D2["_failed 'empty opening mesh' (entry L293)"] --> PD
-    F2 -- "no" --> G["_reveal_host_mesh (host L72)"]
-    G --> H["_cap_info (caps L36)"]
+    F2 -- "no" --> H["_cap_info (caps L36)"]
 
-    H --> RS["_resolve_opening (entry L421)"]
-    RS --> I["_cut_surface_tube (tube L110)"]
+    H --> HM["_host_mesh (host L97): the cached tessellation"]
+    HM --> RS["_resolve_opening (entry L421)"]
+    RS --> I["_cut_surface_tube (tube L113)"]
     I --> J{"tube watertight (geom L206)\nAND volume > _MIN_CLOSED_TUBE_VOLUME (entry L48)?"}
     J -- "yes" --> PA["PATH a — closed_cut_surface (entry L469)"]
 
-    J -- "no" --> K{"cap_info is not None? (entry L493)"}
+    J -- "no" --> RT{"host mesh is None OR\n_curved_host_reaches (host L332)?"}
+    RT -- "yes" --> RV["_reveal_host_mesh (host L106): cgal re-tessellation"]
+    RV -- "revealed differs from the cached mesh" --> RS
+    RT -- "no" --> K{"cap_info is not None? (entry L493)"}
+    RV -- "falls back to the cached mesh" --> K
     K -- "no" --> PC["PATH c — degenerate (entry L518)"]
     K -- "yes" --> L["_loft_open_ring (loft L53)"]
     L --> M{"watertight volume returned? (entry L508)"}
@@ -81,6 +85,22 @@ flowchart TD
 - **PATH b — `lofted_caps`** → [Per-path diagram](#path-b--lofted_caps)
 - **PATH c — `caps_only`** → [Per-path diagram](#path-c--caps_only)
 - **PATH d — failure** → [Per-path diagram](#path-d--failure-no-geometry_key)
+
+Classification runs on the **cached** host mesh; only a host whose cached mesh
+leaves the opening off path a — and that is either missing from the cache or
+curved at the cutter (`_curved_host_reaches`) — pays for the `cgal`
+re-tessellation (`_reveal_host_mesh`), after which the opening is
+re-classified on the revealed mesh. A flat host's cached tessellation
+classifies exactly like the re-tessellation, and a re-tessellation that falls
+back to the cached mesh is not re-classified.
+
+The host analysis that drives classification is pure reuse: the surface-plane
+pairs (`_host_surface_planes`) and the curved-region analysis behind the reveal
+gate and the curved-host caps (`_host_regions`) depend only on the cached host
+mesh, so each is memoized weakly keyed by that mesh — the openings on one host
+share one analysis instead of re-deriving it per opening, and passes that
+classify the same cached meshes (the `space_surface` bound variants) reuse it
+too. An entry dies with its mesh, so a rebuilt geometry cache is analysed fresh.
 
 ### Where each split happens (in `_resolve_opening`, entry L421)
 
@@ -151,12 +171,12 @@ and the closing builder's report supplies the `caps` / `ring` sub-meshes.
 
 ```mermaid
 flowchart TD
-    P["_opening_surface (entry L254)"] --> M["_cut_surface_tube (tube L110)"]
+    P["_opening_surface (entry L254)"] --> M["_cut_surface_tube (tube L113)"]
     M --> N["_face_normals (numeric L36)"]
-    M --> O["_planar_groups (planes L44)"]
-    O --> P1["_planar_surface (planes L83)"]
-    P1 --> P2["_mean_normal (planes L74)"] & P3["_in_plane_axes (numeric L62)"] & P4["_project_footprint (planes L108)"]
-    M --> Q["_footprint_contained (planes L120)"]
+    M --> O["_planar_groups (planes L48)"]
+    O --> P1["_planar_surface (planes L87)"]
+    P1 --> P2["_mean_normal (planes L78)"] & P3["_in_plane_axes (numeric L62)"] & P4["_project_footprint (planes L112)"]
+    M --> Q["_footprint_contained (planes L124)"]
     M --> R["_close_bore (bore L36)"]
 
     R --> R1["_weld_rim (topo L95)"] --> R1a["_weld_positions (topo L121)"]
@@ -167,7 +187,7 @@ flowchart TD
     R4 --> R4a["_build_closed (bore L172)"]
     R4a --> R4b["_loop_cap_groups (ringcaps L98)"]
     R4b --> R4c["_loop_is_planar (ringcaps L38)"]
-    R4b --> R4d["_host_surface_planes (host L111)"]
+    R4b --> R4d["_host_surface_planes (host L149)"]
     R4b --> R4e["_plane_is_reveal (ringcaps L78)"]
     R4b --> R4f["_order_loop_group (ringcaps L55)"] --> R4g["_polygon_area (ringcaps L48)"]
     R4a --> R4h["_add_cap_fan (bore L252)"] & R4i["_edge_key (topo L37)"]
@@ -176,16 +196,16 @@ flowchart TD
 
     M --> G1{"tube watertight (geom L206)\nAND volume > _MIN_CLOSED_TUBE_VOLUME (entry L48)?"}
     G1 -- "no" --> PATHB["-> Path b"]
-    G1 -- "yes" --> S["_close_tube_rings (tube L182)"]
+    G1 -- "yes" --> S["_close_tube_rings (tube L186)"]
 
-    S --> S0["_select_cut_faces (tube L59)"]
+    S --> S0["_select_cut_faces (tube L60)"]
     S --> S1["_weld_rim (topo L95)"] & S2["_prune_flaps (topo L167)"]
     S --> S2a["_collapse_rim_slivers (topo L220)"]
     S --> S3["_boundary_loops (topo L51)"]
-    S --> S4["_build_ring_closed (tube L252)"]
-    S4 --> S5["_ring_cap_groups (tube L311)"]
-    S5 --> S5a["_ring_has_axial_edge (tube L335)"]
-    S5 --> S5b["_jogged_ring_groups (tube L348)"]
+    S --> S4["_build_ring_closed (tube L255)"]
+    S4 --> S5["_ring_cap_groups (tube L307)"]
+    S5 --> S5a["_ring_has_axial_edge (tube L331)"]
+    S5 --> S5b["_jogged_ring_groups (tube L344)"]
     S5 --> S5c["_loop_cap_groups (ringcaps L98)"]
     S4 --> S6["_add_cap_fan (bore L252)"] & S7["_edge_key (topo L37)"]
 
@@ -213,23 +233,24 @@ flowchart TD
     P["_opening_surface (entry L254)"] --> CI["_cap_info (caps L36)"]
 
     CI --> CI0["_cap_groups (caps L73)"]
-    CI0 --> CI0a["_planar_groups (planes L44)"] & CI0b["_group_area (numeric L48)"]
+    CI0 --> CI0a["_planar_groups (planes L48)"] & CI0b["_group_area (numeric L48)"]
 
     CI --> CI1{"curved host?"}
-    CI1 -- "yes" --> CV["_curved_host_caps (host L247)"]
-    CV --> CVa["_host_mesh (host L63)"]
-    CV --> CVb["_surface_regions (host L179)"]
-    CVb --> CVc["_region_is_curved (host L229)"]
-    CV --> CVd["_bbox_overlap (host L240)"]
-    CV --> CVe["_planar_groups (planes L44)"]
-    CV --> CVf["_host_band_depth (host L338)"]
+    CI1 -- "yes" --> CV["_curved_host_caps (host L359)"]
+    CV --> CVa["_host_mesh (host L97)"]
+    CV --> CVb["_host_regions (host L299):\ncurved-region analysis, memoized per host mesh"]
+    CVb --> CVc["_surface_regions (host L231)"]
+    CVb --> CVd["_region_is_curved (host L281)"]
+    CV --> CVe["_bbox_overlap (host L292)"]
+    CV --> CVf["_planar_groups (planes L48)"]
+    CV --> CVg["_host_band_depth (host L436)"]
 
     CI1 -- "no" --> CL["_clip_parallel_caps (caps L172)"]
-    CL --> CLa["_host_surface_planes (host L111)"]
-    CL --> CLb["_clip_to_slab (planes L140)"]
+    CL --> CLa["_host_surface_planes (host L149)"]
+    CL --> CLb["_clip_to_slab (planes L146)"]
     CLb --> CLb1["ensure_watertight (geom L219)"] & CLb2["_in_plane_axes (numeric L62)"]
     CL --> CLc["_parallel_caps (caps L101)"]
-    CLc --> CLc1["_planar_groups (planes L44)"] & CLc2["_group_area (numeric L48)"]
+    CLc --> CLc1["_planar_groups (planes L48)"] & CLc2["_group_area (numeric L48)"]
 
     CI --> CI2["_cap_depth (caps L156)"]
 
@@ -330,13 +351,13 @@ flowchart TD
 | `_failed` | _emit.py | 90 |
 | `_dims` | _emit.py | 105 |
 | `_selected_cap_dims` | _emit.py | 125 |
-| `_select_cut_faces` | _tube.py | 59 |
-| `_cut_surface_tube` | _tube.py | 110 |
-| `_close_tube_rings` | _tube.py | 181 |
-| `_build_ring_closed` | _tube.py | 250 |
-| `_ring_cap_groups` | _tube.py | 302 |
-| `_ring_has_axial_edge` | _tube.py | 326 |
-| `_jogged_ring_groups` | _tube.py | 339 |
+| `_select_cut_faces` | _tube.py | 60 |
+| `_cut_surface_tube` | _tube.py | 113 |
+| `_close_tube_rings` | _tube.py | 186 |
+| `_build_ring_closed` | _tube.py | 255 |
+| `_ring_cap_groups` | _tube.py | 307 |
+| `_ring_has_axial_edge` | _tube.py | 331 |
+| `_jogged_ring_groups` | _tube.py | 344 |
 | `_cap_info` | _caps.py | 47 |
 | `_cap_groups` | _caps.py | 84 |
 | `_parallel_caps` | _caps.py | 112 |
@@ -360,20 +381,23 @@ flowchart TD
 | `_ring_shift` | _rings.py | 111 |
 | `_align_rings` | _rings.py | 124 |
 | `_resample_closed` | _rings.py | 139 |
-| `_reveal_host_mesh` | _host_surface.py | 73 |
-| `_host_mesh` | _host_surface.py | 64 |
-| `_host_surface_planes` | _host_surface.py | 112 |
-| `_surface_regions` | _host_surface.py | 180 |
-| `_region_is_curved` | _host_surface.py | 230 |
-| `_bbox_overlap` | _host_surface.py | 241 |
-| `_curved_host_caps` | _host_surface.py | 248 |
-| `_host_band_depth` | _host_surface.py | 339 |
-| `_planar_groups` | _planes.py | 46 |
-| `_mean_normal` | _planes.py | 76 |
-| `_planar_surface` | _planes.py | 85 |
-| `_project_footprint` | _planes.py | 110 |
-| `_footprint_contained` | _planes.py | 122 |
-| `_clip_to_slab` | _planes.py | 142 |
+| `_host_mesh` | _host_surface.py | 97 |
+| `_reveal_host_mesh` | _host_surface.py | 106 |
+| `_host_surface_planes` | _host_surface.py | 149 |
+| `_compute_host_surface_planes` | _host_surface.py | 178 |
+| `_surface_regions` | _host_surface.py | 231 |
+| `_region_is_curved` | _host_surface.py | 281 |
+| `_bbox_overlap` | _host_surface.py | 292 |
+| `_host_regions` | _host_surface.py | 299 |
+| `_curved_host_reaches` | _host_surface.py | 332 |
+| `_curved_host_caps` | _host_surface.py | 359 |
+| `_host_band_depth` | _host_surface.py | 436 |
+| `_planar_groups` | _planes.py | 48 |
+| `_mean_normal` | _planes.py | 78 |
+| `_planar_surface` | _planes.py | 87 |
+| `_project_footprint` | _planes.py | 112 |
+| `_footprint_contained` | _planes.py | 124 |
+| `_clip_to_slab` | _planes.py | 146 |
 | `_resolve_entity` | _numeric.py | 20 |
 | `_iter_openings` | _numeric.py | 28 |
 | `_face_normals` | _numeric.py | 38 |
