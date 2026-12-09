@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import math
+import sys
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 import numpy as np
 import trimesh
-from pydantic import Field
+from pydantic import Field, FiniteFloat
 from shapely.geometry import Polygon
 
 from rcc4all_runner.nodes.base import ExecutionContext, NodeModel, node
@@ -69,28 +71,33 @@ class TiltOfComponentsSettings(NodeModel):
             "limit; 'inside_interval' / 'outside_interval' use the interval barriers."
         ),
     )
-    lower_limit: float = Field(
+    lower_limit: FiniteFloat = Field(
         default=0.0,
+        ge=0,
         title="Lower limit (°)",
         description="Tilt is flagged when it exceeds this value (comparison_method = greater_than_lower).",
     )
-    upper_limit: float = Field(
+    upper_limit: FiniteFloat = Field(
         default=90.0,
+        ge=0,
         title="Upper limit (°)",
         description="Tilt is flagged when it is below this value (comparison_method = less_than_upper).",
     )
-    interval_lower: float = Field(
+    interval_lower: FiniteFloat = Field(
         default=0.0,
+        ge=0,
         title="Interval lower (°)",
         description="Lower barrier used for inside_interval / outside_interval.",
     )
-    interval_upper: float = Field(
+    interval_upper: FiniteFloat = Field(
         default=90.0,
+        ge=0,
         title="Interval upper (°)",
         description="Upper barrier used for inside_interval / outside_interval.",
     )
-    horizontal_separation_angle: float = Field(
+    horizontal_separation_angle: FiniteFloat = Field(
         default=5.0,
+        ge=0,
         title="Horizontal separation angle (°)",
         description=(
             "Maximum horizontal angle deviation between two triangles to still count "
@@ -98,16 +105,18 @@ class TiltOfComponentsSettings(NodeModel):
             "Only used by the 2d category."
         ),
     )
-    sag_tolerance: float = Field(
+    sag_tolerance: FiniteFloat = Field(
         default=0.001,
+        ge=0,
         title="Sag tolerance (m)",
         description=(
             "Maximum depth of a local dip (sag) along a traced fitting path "
             "before it is flagged. Only used by the pipe_fittings category."
         ),
     )
-    tolerance: float = Field(
+    tolerance: FiniteFloat = Field(
         default=0.1,
+        ge=0,
         title="Tolerance (°)",
         description="Shared tolerance added/subtracted to the limits when flagging.",
     )
@@ -173,9 +182,6 @@ async def tilt_of_components(
 ) -> TiltOfComponentsResult:
     _validate_settings(settings)
 
-    if settings.horizontal_separation_angle < 0:
-        raise ValueError("horizontal_separation_angle must not be negative.")
-
     elements: list[TiltsElement] = []
 
     for element in parse_element_refs(inputs.express_ids, node="tilt_of_components"):
@@ -184,14 +190,24 @@ async def tilt_of_components(
         mesh = _resolve_composed_mesh(context, element)
 
         if mesh is None or len(mesh.faces) == 0:
-            elements.append(
-                TiltsElement(
-                    express_ids=[reference],
-                    class_name=class_name,
-                    failed=False,
-                    checks=[],
+            if settings.element_category == "pipe_fittings":
+                elements.append(
+                    TiltsElement(
+                        express_ids=[reference],
+                        class_name=class_name,
+                        failed=True,
+                        checks=[_unmeasurable_check(settings)],
+                    )
                 )
-            )
+            else:
+                elements.append(
+                    TiltsElement(
+                        express_ids=[reference],
+                        class_name=class_name,
+                        failed=False,
+                        checks=[],
+                    )
+                )
             continue
 
         checks = _compute_checks(
@@ -236,12 +252,6 @@ def _validate_settings(settings: TiltOfComponentsSettings) -> None:
         and settings.interval_lower > settings.interval_upper
     ):
         raise ValueError("interval_lower must be less than or equal to interval_upper.")
-    if settings.comparison_method == "greater_than_lower" and settings.lower_limit < 0:
-        raise ValueError("lower_limit must not be negative for this comparison method.")
-    if settings.comparison_method == "less_than_upper" and settings.upper_limit < 0:
-        raise ValueError("upper_limit must not be negative for this comparison method.")
-    if settings.sag_tolerance < 0:
-        raise ValueError("sag_tolerance must not be negative.")
 
 
 def _resolve_class_name(context: ExecutionContext, element: ElementRef) -> str:
@@ -480,27 +490,49 @@ def _checks_1d(
 # --- pipe fittings: traced paths (slope + sag) --------------------------------
 
 
-@dataclass
+@dataclass(frozen=True)
 class _Socket:
     """An opening of a fitting: boundary loops clustered around one pipe end."""
 
+    index: int
     centroid: np.ndarray
     radius: float
     normal: np.ndarray
 
 
-@dataclass
-class _TracedPath:
-    """A traced pipe path between two sockets, or a socket and a junction.
+@dataclass(frozen=True)
+class _Loop:
+    """A closed boundary loop of the open fitting mesh."""
 
-    ``usable`` marks the points that form the sag profile: socket centroids and
-    junction snap points are excluded (their height is a clustering artifact,
-    not a measured profile point), and so are slices contaminated by a junction
-    or miter corner.
+    points: np.ndarray
+    centroid: np.ndarray
+    radius: float
+    normal: np.ndarray
+    planarity: float
+    area: float
+
+
+@dataclass(frozen=True)
+class _TracedPath:
+    """A traced pipe path between two sockets, or from a socket to a junction.
+
+    ``end_socket`` is ``None`` when the trace stopped at a junction (a slice
+    contaminated by a branch) instead of reaching another socket.
     """
 
-    points: np.ndarray  # (n, 3)
-    usable: np.ndarray  # (n,)
+    points: np.ndarray
+    contaminated: np.ndarray
+    start_socket: _Socket
+    end_socket: _Socket | None
+
+
+@dataclass(frozen=True)
+class _ArmPath:
+    """One arm of a fitting: from a socket to a junction, or between two sockets."""
+
+    points: np.ndarray
+    contaminated: np.ndarray
+    socket: _Socket
 
 
 def _checks_fittings(
@@ -515,34 +547,42 @@ def _checks_fittings(
     Sockets are found from the mesh's boundary loops; the pipe axis between
     them is traced by slicing the mesh with planes perpendicular to the local
     direction (no flow direction is read — the check is direction-agnostic).
-    Each traced path yields two checks: the slope between its endpoints and
-    the depth of any interior dip (sag), which an endpoint-based slope cannot
-    see. Fittings without boundary loops (e.g. capped meshes) or whose paths
-    cannot be traced are flagged with ``actual_value="unmeasurable"``.
+    Two-socket fittings yield one socket-to-socket path. Fittings with more
+    sockets yield one socket-to-junction arm per socket. Every socket must be
+    covered by a completed trace; otherwise the fitting is flagged with
+    ``actual_value="unmeasurable"``.
     """
-    paths = _trace_fitting_paths(mesh)
-    if not paths:
-        return [
-            TiltCheck(
-                key="path",
-                check_parameter="angle",
-                expected_value=_expected_text(settings),
-                actual_value="unmeasurable",
-                unit="deg",
-                passed=False,
-            )
-        ]
+    try:
+        sockets = _detect_sockets(mesh)
+        if sockets is None or len(sockets) < 2:
+            return [_unmeasurable_check(settings)]
+
+        if len(sockets) == 2:
+            arms = _trace_two_socket_path(mesh, sockets)
+        else:
+            arms = _trace_junction_arms(mesh, sockets)
+        if arms is None:
+            return [_unmeasurable_check(settings)]
+    except Exception as exc:
+        print(
+            f"tilt_of_components: fitting trace failed for {reference!r} "
+            f"({type(exc).__name__}): {exc}",
+            file=sys.stderr,
+        )
+        return [_unmeasurable_check(settings)]
 
     checks: list[TiltCheck] = []
-    for index, path in enumerate(paths):
-        slope = _path_slope(path.points)
-        dip = _dip_depth(path.points, path.usable)
+    for index, arm in enumerate(arms):
+        slope = _path_slope(arm.points)
+        anchors, candidates = _path_masks(arm.contaminated)
+        dip = _dip_depth(arm.points, anchors, candidates)
+
         slope_passed = not _is_flagged(settings, slope)
-        sag_passed = dip <= settings.sag_tolerance
+        sag_passed = dip is not None and dip <= settings.sag_tolerance + 1e-9
         if not (slope_passed and sag_passed):
             cache_mesh(
                 context=context,
-                mesh=_build_path_tube(path.points),
+                mesh=_build_path_tube(arm.points),
                 key=f"inter:tilt_path_{reference}_{index}",
             )
         checks.append(
@@ -560,7 +600,7 @@ def _checks_fittings(
                 key=f"path_{index}_sag",
                 check_parameter="dip depth",
                 expected_value=f"less than or equal to {settings.sag_tolerance:g} m",
-                actual_value=str(round(dip, 4)),
+                actual_value=_format_dip(dip),
                 unit="m",
                 passed=sag_passed,
             )
@@ -568,129 +608,354 @@ def _checks_fittings(
     return checks
 
 
-def _trace_fitting_paths(mesh: trimesh.Trimesh) -> list[_TracedPath]:
-    """Trace the pipe path from every socket of a fitting mesh.
+def _unmeasurable_check(settings: TiltOfComponentsSettings) -> TiltCheck:
+    return TiltCheck(
+        key="path",
+        check_parameter="angle",
+        expected_value=_expected_text(settings),
+        actual_value="unmeasurable",
+        unit="deg",
+        passed=False,
+    )
 
-    Sockets are traced sequentially; a trace stops when it reaches another
-    socket, touches a previously traced path (junction), or leaves the mesh.
-    A socket already covered by a recorded path is skipped, so a two-socket
-    fitting yields one path (not a duplicate reverse trace).
-    """
-    loops = _boundary_loops(mesh)
-    if not loops:
-        return []
-    sockets = _cluster_sockets(loops)
 
-    paths: list[_TracedPath] = []
+def _trace_two_socket_path(
+    mesh: trimesh.Trimesh, sockets: list[_Socket]
+) -> list[_ArmPath] | None:
+    """Trace the single path between the two sockets of a simple fitting."""
+    paths_by_pair: dict[tuple[int, int], _TracedPath] = {}
     for socket in sockets:
-        traced = _trace_from_socket(
-            mesh, socket, sockets, [path.points for path in paths]
+        path = _trace_from_socket(mesh, socket, sockets, stop_at_contamination=False)
+        end = path.end_socket if path is not None else None
+        if path is None or end is None:
+            return None
+        start = path.start_socket
+        if start.index > end.index:
+            path = _reverse_path(path)
+        pair = (min(start.index, end.index), max(start.index, end.index))
+        existing = paths_by_pair.get(pair)
+        if existing is None or len(path.points) > len(existing.points):
+            paths_by_pair[pair] = path
+
+    if len(paths_by_pair) != 1:
+        return None
+    path = next(iter(paths_by_pair.values()))
+    return [
+        _ArmPath(
+            points=path.points,
+            contaminated=path.contaminated,
+            socket=path.start_socket,
         )
-        if traced is not None:
-            paths.append(traced)
-    return paths
+    ]
+
+
+def _trace_junction_arms(
+    mesh: trimesh.Trimesh, sockets: list[_Socket]
+) -> list[_ArmPath] | None:
+    """Trace one arm per socket and stop at the first junction-contaminated slice."""
+    traces: list[_TracedPath] = []
+    for socket in sockets:
+        trace = _trace_from_socket(mesh, socket, sockets, stop_at_contamination=True)
+        if trace is None or trace.end_socket is not None or len(trace.points) < 2:
+            return None
+        traces.append(trace)
+
+    junction = _junction_from_axes(traces)
+    if junction is None:
+        return None
+
+    arms: list[_ArmPath] = []
+    for trace in traces:
+        points = np.vstack([trace.points, junction[None, :]])
+        contaminated = np.concatenate([trace.contaminated, [False]])
+        arms.append(
+            _ArmPath(
+                points=points,
+                contaminated=contaminated,
+                socket=trace.start_socket,
+            )
+        )
+    return arms
+
+
+def _reverse_path(path: _TracedPath) -> _TracedPath:
+    return _TracedPath(
+        points=path.points[::-1],
+        contaminated=path.contaminated[::-1],
+        start_socket=path.end_socket or path.start_socket,
+        end_socket=path.start_socket,
+    )
 
 
 def _boundary_loops(mesh: trimesh.Trimesh) -> list[np.ndarray]:
     """Closed boundary loops (edges of the open mesh) as point arrays."""
     outline = mesh.outline()
-    return [outline.vertices[entity.points] for entity in outline.entities]
+
+    loops: list[np.ndarray] = []
+    for entity in outline.entities:
+        raw = np.asarray(outline.vertices[entity.points], dtype=np.float64)
+        if len(raw) == 0:
+            continue
+
+        local_scale = float(np.max(np.ptp(raw, axis=0)))
+        tolerance = max(1e-12, 1e-7 * local_scale)
+        deduped = [raw[0]]
+        for point in raw[1:]:
+            if float(np.linalg.norm(point - deduped[-1])) > tolerance:
+                deduped.append(point)
+        if len(deduped) > 1 and (
+            float(np.linalg.norm(deduped[0] - deduped[-1])) <= tolerance
+        ):
+            deduped.pop()
+        loops.append(np.asarray(deduped, dtype=np.float64))
+    return loops
 
 
-def _cluster_sockets(loops: list[np.ndarray]) -> list[_Socket]:
-    """Group boundary loops into sockets by centroid proximity."""
-    clusters: list[list[np.ndarray]] = []
+def _loop_info(points: np.ndarray) -> _Loop | None:
+    """Validate a boundary loop and compute its centroid, radius, and normal."""
+    if len(points) < 3 or not bool(np.isfinite(points).all()):
+        return None
+
+    center = points.mean(axis=0)
+    centered = points - center
+    try:
+        _, _, vh = np.linalg.svd(centered, full_matrices=False)
+    except np.linalg.LinAlgError:
+        return None
+
+    normal = vh[-1]
+    if not bool(np.isfinite(normal).all()) or float(np.linalg.norm(normal)) <= 1e-12:
+        return None
+
+    basis_u, basis_v = vh[0], vh[1]
+    xy = np.column_stack([centered @ basis_u, centered @ basis_v])
+
+    x = xy[:, 0]
+    y = xy[:, 1]
+    x_closed = np.concatenate([x, x[:1]])
+    y_closed = np.concatenate([y, y[:1]])
+    cross = x_closed[:-1] * y_closed[1:] - x_closed[1:] * y_closed[:-1]
+    area2 = float(cross.sum())
+    if abs(area2) <= 1e-12:
+        centroid_2d = xy.mean(axis=0)
+    else:
+        centroid_x = float(
+            ((x_closed[:-1] + x_closed[1:]) * cross).sum() / (3.0 * area2)
+        )
+        centroid_y = float(
+            ((y_closed[:-1] + y_closed[1:]) * cross).sum() / (3.0 * area2)
+        )
+        centroid_2d = np.asarray([centroid_x, centroid_y])
+
+    centroid = center + centroid_2d[0] * basis_u + centroid_2d[1] * basis_v
+    radius = float(np.max(np.linalg.norm(points - centroid, axis=1)))
+    if radius <= 1e-12:
+        return None
+
+    distances_to_plane = centered @ normal
+    planarity = float(np.sqrt(np.mean(distances_to_plane**2)) / radius)
+    if planarity > 0.2:
+        return None
+
+    area = abs(area2) / 2.0
+    if area < 1e-6 * radius * radius:
+        return None
+
+    return _Loop(
+        points=points,
+        centroid=centroid,
+        radius=radius,
+        normal=normal,
+        planarity=planarity,
+        area=area,
+    )
+
+
+def _same_socket(
+    loop: _Loop,
+    cluster_centroid: np.ndarray,
+    cluster_radius: float,
+    cluster_normal: np.ndarray,
+) -> bool:
+    """Whether a boundary loop belongs to the same socket as a loop cluster."""
+    max_radius = max(cluster_radius, loop.radius)
+    centroid_distance = float(np.linalg.norm(loop.centroid - cluster_centroid))
+    if centroid_distance > 1.5 * max_radius:
+        return False
+    if float(abs(np.dot(loop.normal, cluster_normal))) < math.cos(math.radians(20.0)):
+        return False
+    plane_distance = float(
+        abs(np.dot(loop.centroid - cluster_centroid, cluster_normal))
+    )
+    if plane_distance > 0.25 * max_radius:
+        return False
+
+    nested = centroid_distance + min(cluster_radius, loop.radius) <= (
+        max_radius + 0.25 * max_radius
+    )
+    coincident = centroid_distance <= 0.1 * max_radius
+    return nested or coincident
+
+
+def _detect_sockets(mesh: trimesh.Trimesh) -> list[_Socket] | None:
+    """Cluster boundary loops into sockets.
+
+    Inner and outer rings of the same socket are coplanar, coaxial, and nested;
+    loops that merely have close centroids (e.g. the two mouths of a very short
+    fitting) are deliberately kept apart.
+    """
+    loops = _boundary_loops(mesh)
+    if not loops:
+        return None
+
+    infos: list[_Loop] = []
     for points in loops:
-        centroid = points.mean(axis=0)
-        radius = float(np.max(np.linalg.norm(points - centroid, axis=1)))
+        info = _loop_info(points)
+        if info is None:
+            return None
+        infos.append(info)
+    infos.sort(key=lambda item: tuple(float(v) for v in item.centroid))
+
+    clusters: list[list[_Loop]] = []
+    for info in infos:
+        best_cluster: list[_Loop] | None = None
+        best_distance = float("inf")
         for cluster in clusters:
-            cluster_points = np.vstack(cluster)
-            cluster_centroid = cluster_points.mean(axis=0)
-            cluster_radius = float(
-                np.max(np.linalg.norm(cluster_points - cluster_centroid, axis=1))
+            cluster_centroid = np.asarray([loop.centroid for loop in cluster]).mean(
+                axis=0
             )
-            if float(np.linalg.norm(cluster_centroid - centroid)) < (
-                _FITTING_SOCKET_CLUSTER_FACTOR * max(cluster_radius, radius)
-            ):
-                cluster.append(points)
-                break
+            cluster_radius = max(loop.radius for loop in cluster)
+            cluster_normal = np.asarray(
+                [loop.normal * loop.area for loop in cluster]
+            ).sum(axis=0)
+            cluster_normal /= max(float(np.linalg.norm(cluster_normal)), 1e-12)
+            if _same_socket(info, cluster_centroid, cluster_radius, cluster_normal):
+                distance = float(np.linalg.norm(info.centroid - cluster_centroid))
+                if distance < best_distance:
+                    best_distance = distance
+                    best_cluster = cluster
+        if best_cluster is None:
+            clusters.append([info])
         else:
-            clusters.append([points])
+            best_cluster.append(info)
 
     sockets: list[_Socket] = []
     for cluster in clusters:
-        points = np.vstack(cluster)
-        centroid = points.mean(axis=0)
-        radius = float(np.max(np.linalg.norm(points - centroid, axis=1)))
-        # smallest singular vector = normal of the socket plane
-        _, _, vh = np.linalg.svd(points - centroid, full_matrices=False)
-        sockets.append(_Socket(centroid=centroid, radius=radius, normal=vh[-1]))
-    return sockets
+        areas = np.asarray([loop.area for loop in cluster], dtype=np.float64)
+        if float(areas.sum()) <= 0:
+            return None
+        centroid = np.average(
+            np.asarray([loop.centroid for loop in cluster]), axis=0, weights=areas
+        )
+        radius = max(loop.radius for loop in cluster)
+        normal = np.asarray([loop.normal * loop.area for loop in cluster]).sum(axis=0)
+        normal_norm = float(np.linalg.norm(normal))
+        if normal_norm <= 1e-12:
+            return None
+        sockets.append(
+            _Socket(
+                index=0,
+                centroid=centroid,
+                radius=radius,
+                normal=normal / normal_norm,
+            )
+        )
+
+    sockets.sort(key=lambda socket: tuple(float(v) for v in socket.centroid))
+    return [
+        _Socket(
+            index=index,
+            centroid=socket.centroid,
+            radius=socket.radius,
+            normal=socket.normal,
+        )
+        for index, socket in enumerate(sockets)
+    ]
 
 
 def _trace_from_socket(
     mesh: trimesh.Trimesh,
     socket: _Socket,
     sockets: list[_Socket],
-    recorded: list[np.ndarray],
+    *,
+    stop_at_contamination: bool = False,
 ) -> _TracedPath | None:
     """Trace the tube axis from one socket inward.
 
     The trace advances by plane cuts perpendicular to the local direction; the
-    direction is re-estimated from the last chord, so bends are followed. Stops
-    at another socket (snap), at a recorded path (junction), or when the mesh
-    ends. Returns ``None`` when the socket is already covered or nothing usable
-    is traced.
+    direction is re-estimated from the last chord, so bends are followed. A
+    two-socket trace only completes when it reaches the other socket. A
+    junction trace stops at the first slice contaminated by a branch and
+    returns ``end_socket=None``.
     """
     head = socket.centroid.copy()
     radius = socket.radius
+    nearest_distance = min(
+        float(np.linalg.norm(other.centroid - socket.centroid))
+        for other in sockets
+        if other.index != socket.index
+    )
+    step = min(0.5 * radius, 0.5 * nearest_distance)
 
-    for polyline in recorded:
-        if _point_polyline_distance(head, polyline) < radius:
-            return None
-
-    step = _FITTING_STEP_RADIUS_FACTOR * radius
     direction = _initial_direction(mesh, socket, step)
     if direction is None:
         return None
 
     points: list[np.ndarray] = [head.copy()]
     contaminated: list[bool] = [False]
-    radii: list[float] = []
+    radii_baseline: deque[float] = deque([socket.radius], maxlen=8)
 
     for _ in range(_FITTING_MAX_TRACE_STEPS):
         group = _slice_group(mesh, head + step * direction, direction, head, radius)
         if group is None:
-            break
+            return None
         new_head, new_radius = group
-        contaminated.append(
-            bool(radii)
-            and new_radius > _FITTING_CONTAMINATION_RATIO * float(np.median(radii))
-        )
-        radii.append(new_radius)
+        if new_radius <= 1e-12:
+            return None
+
+        baseline_median = float(np.median(radii_baseline))
+        slice_contaminated = new_radius > _FITTING_CONTAMINATION_RATIO * baseline_median
+        if stop_at_contamination and slice_contaminated:
+            if len(points) < 2:
+                return None
+            return _TracedPath(
+                points=np.asarray(points),
+                contaminated=np.asarray(contaminated),
+                start_socket=socket,
+                end_socket=None,
+            )
+
+        contaminated.append(slice_contaminated)
+        if not slice_contaminated:
+            radii_baseline.append(new_radius)
 
         chord = new_head - head
-        if float(np.linalg.norm(chord)) < 1e-9:
-            break
-        direction = chord / np.linalg.norm(chord)
+        chord_norm = float(np.linalg.norm(chord))
+        if chord_norm <= max(1e-12, 1e-9 * step):
+            return None
+        direction = chord / chord_norm
         head, radius = new_head, new_radius
+        nearest_distance = min(
+            float(np.linalg.norm(other.centroid - head))
+            for other in sockets
+            if other.index != socket.index
+        )
+        step = min(0.5 * socket.radius, 0.5 * radius, 0.5 * nearest_distance)
         points.append(head.copy())
 
-        reached = _reached_socket(head, socket, sockets, step)
-        if reached is not None:
-            points.append(reached)
-            contaminated.append(False)
-            return _finish_path(points, contaminated, endpoint_snap=True)
-
-        contact = _polyline_contact(head, radius, recorded)
-        if contact is not None:
-            points.append(contact)
-            contaminated.append(True)
-            return _finish_path(points, contaminated, endpoint_snap=True)
-
-    if len(points) < 2:
-        return None
-    return _finish_path(points, contaminated, endpoint_snap=False)
+        reached = _reached_socket(head, direction, radius, socket, sockets, step)
+        if reached is None:
+            continue
+        end_socket, end_point = reached
+        points.append(end_point)
+        contaminated.append(False)
+        return _TracedPath(
+            points=np.asarray(points),
+            contaminated=np.asarray(contaminated),
+            start_socket=socket,
+            end_socket=end_socket,
+        )
+    return None
 
 
 def _initial_direction(
@@ -712,25 +977,128 @@ def _initial_direction(
     return None
 
 
-def _finish_path(
-    points: list[np.ndarray],
-    contaminated: list[bool],
-    *,
-    endpoint_snap: bool,
-) -> _TracedPath | None:
-    """Assemble a traced path and its sag-usable point mask."""
-    if len(points) < 2:
+def _reached_socket(
+    head: np.ndarray,
+    direction: np.ndarray,
+    radius: float,
+    start: _Socket,
+    sockets: list[_Socket],
+    step: float,
+) -> tuple[_Socket, np.ndarray] | None:
+    """Another socket once the trace head reaches its mouth from the inside."""
+    for socket in sockets:
+        if socket.index == start.index:
+            continue
+        vector = socket.centroid - head
+        distance = float(np.linalg.norm(vector))
+        if distance > max(1.5 * step, socket.radius):
+            continue
+        if float(np.dot(direction, vector)) <= 0.0:
+            continue
+        if max(radius, socket.radius) / min(radius, socket.radius) > 4.0:
+            continue
+        return socket, socket.centroid.copy()
+    return None
+
+
+def _group_centroid(
+    group: list[np.ndarray], normal: np.ndarray
+) -> tuple[np.ndarray, float]:
+    """Area centroid and radius of a cross-section given its plane-cut segments.
+
+    The area centroid is used instead of the point mean because mesh
+    tessellation is rarely uniform around a section: a dense patch of vertices
+    on one side biases a plain mean by a noticeable fraction of the radius,
+    which would fake dips at the sag-tolerance scale.
+    """
+    points = np.vstack(group)
+    loop = _chain_loop(np.asarray(group, dtype=np.float64))
+    centroid = (
+        _polygon_centroid(loop, normal) if loop is not None and len(loop) >= 3 else None
+    )
+    if centroid is None:
+        centroid = points.mean(axis=0)
+    radius = float(np.max(np.linalg.norm(points - centroid, axis=1)))
+    return centroid, radius
+
+
+def _chain_loop(segments: np.ndarray) -> np.ndarray | None:
+    """Order plane-cut segments into a single closed loop by shared endpoints."""
+    if len(segments) == 0:
         return None
-    raw = np.asarray(contaminated, dtype=bool)
-    # junction / corner contamination also taints the neighbouring points
-    dilated = raw.copy()
-    dilated[1:] |= raw[:-1]
-    dilated[:-1] |= raw[1:]
-    usable = ~dilated
-    usable[0] = False  # socket centroid: snap reference, not a profile point
-    if endpoint_snap:
-        usable[-1] = False
-    return _TracedPath(points=np.asarray(points), usable=usable)
+    lengths = np.linalg.norm(segments[:, 1] - segments[:, 0], axis=1)
+    positive_lengths = lengths[lengths > 0]
+    if len(positive_lengths) == 0:
+        return None
+    tolerance = max(1e-12, 1e-7 * float(np.median(positive_lengths)))
+
+    def key(point: np.ndarray) -> tuple[int, int, int]:
+        return (
+            round(float(point[0]) / tolerance),
+            round(float(point[1]) / tolerance),
+            round(float(point[2]) / tolerance),
+        )
+
+    adjacency: dict[tuple[int, int, int], list[tuple[int, int]]] = {}
+    for index, segment in enumerate(segments):
+        for end, point in enumerate(segment):
+            adjacency.setdefault(key(point), []).append((index, end))
+
+    order: list[np.ndarray] = [segments[0][0], segments[0][1]]
+    used = {0}
+    current = key(segments[0][1])
+    start = key(segments[0][0])
+    for _ in range(len(segments)):
+        if current == start:
+            return np.asarray(order, dtype=np.float64)
+        candidates = [
+            (index, end)
+            for index, end in adjacency.get(current, [])
+            if index not in used
+        ]
+        if not candidates:
+            return None
+        index, end = candidates[0]
+        used.add(index)
+        other = segments[index][1 - end]
+        order.append(other)
+        current = key(other)
+    return None
+
+
+def _polygon_centroid(points: np.ndarray, normal: np.ndarray) -> np.ndarray | None:
+    """Area centroid of a closed planar polygon (shoelace in its own plane)."""
+    center = points.mean(axis=0)
+    seed = np.zeros(3)
+    seed[int(np.argmin(np.abs(normal)))] = 1.0
+    basis_u = np.cross(normal, seed)
+    basis_u = basis_u / np.linalg.norm(basis_u)
+    basis_v = np.cross(normal, basis_u)
+
+    xy = np.column_stack([(points - center) @ basis_u, (points - center) @ basis_v])
+    scale = float(np.max(np.abs(xy)))
+    x = xy[:, 0]
+    y = xy[:, 1]
+    x_closed = np.concatenate([x, x[:1]])
+    y_closed = np.concatenate([y, y[:1]])
+    cross = x_closed[:-1] * y_closed[1:] - x_closed[1:] * y_closed[:-1]
+    area2 = float(cross.sum())
+    if abs(area2) <= max(1e-12, 1e-9 * scale * scale):
+        return None
+    centroid_x = float(((x_closed[:-1] + x_closed[1:]) * cross).sum() / (3.0 * area2))
+    centroid_y = float(((y_closed[:-1] + y_closed[1:]) * cross).sum() / (3.0 * area2))
+    return center + centroid_x * basis_u + centroid_y * basis_v
+
+
+def _min_outline_distance(segments: np.ndarray, point: np.ndarray) -> float:
+    """Distance from ``point`` to the closest point on any cut segment."""
+    starts = segments[:, 0]
+    vectors = segments[:, 1] - segments[:, 0]
+    lengths_sq = np.einsum("ij,ij->i", vectors, vectors)
+    safe = np.where(lengths_sq > 0.0, lengths_sq, 1.0)
+    t = np.clip(np.einsum("ij,ij->i", point - starts, vectors) / safe, 0.0, 1.0)
+    closest = starts + t[:, None] * vectors
+    return float(np.min(np.linalg.norm(closest - point, axis=1)))
 
 
 def _slice_group(
@@ -746,7 +1114,9 @@ def _slice_group(
     Returns ``None`` when the plane misses the mesh or the nearest group is too
     far from the head (the trace has left the tube). Grouping by shared
     endpoints isolates the traced tube's cross-section from other branches cut
-    by the same plane.
+    by the same plane. Groups are ranked by how close their outline passes to
+    the head, so a junction blob (main section merged with a branch cut) is
+    still selected and flagged by its radius instead of aborting the trace.
     """
     segments = cast(
         np.ndarray,
@@ -760,15 +1130,10 @@ def _slice_group(
     best: tuple[np.ndarray, float] | None = None
     best_distance = float("inf")
     for group in _cluster_segments(segments):
-        points = np.vstack(group)
-        centroid = points.mean(axis=0)
-        distance = float(np.linalg.norm(centroid - head))
+        distance = _min_outline_distance(np.asarray(group, dtype=np.float64), head)
         if distance < best_distance:
             best_distance = distance
-            best = (
-                centroid,
-                float(np.max(np.linalg.norm(points - centroid, axis=1))),
-            )
+            best = _group_centroid(group, normal)
     if best is None or best_distance > (
         _FITTING_SLICE_MAX_GROUP_DISTANCE_FACTOR * head_radius + 1e-9
     ):
@@ -778,58 +1143,91 @@ def _slice_group(
 
 def _cluster_segments(segments: np.ndarray) -> list[list[np.ndarray]]:
     """Group plane-cut segments into connected components by shared endpoints."""
-    groups: list[list[np.ndarray]] = []
-    for segment in segments:
-        merged: list[np.ndarray] | None = None
-        remaining: list[list[np.ndarray]] = []
-        for group in groups:
-            points = np.vstack(group)
-            touches = (
-                float(np.min(np.linalg.norm(points - segment[0], axis=1))) < 1e-6
-                or float(np.min(np.linalg.norm(points - segment[1], axis=1))) < 1e-6
+    if len(segments) == 0:
+        return []
+
+    lengths = np.linalg.norm(segments[:, 1] - segments[:, 0], axis=1)
+    positive_lengths = lengths[lengths > 0]
+    if len(positive_lengths) == 0:
+        return [[segment] for segment in segments]
+    tolerance = max(1e-12, 1e-7 * float(np.median(positive_lengths)))
+
+    parent = list(range(len(segments)))
+
+    def find(item: int) -> int:
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    def union(a: int, b: int) -> None:
+        root_a, root_b = find(a), find(b)
+        if root_a != root_b:
+            parent[root_b] = root_a
+
+    endpoint_map: dict[tuple[int, int, int], list[int]] = {}
+    for index, segment in enumerate(segments):
+        for endpoint in segment:
+            key: tuple[int, int, int] = (
+                round(float(endpoint[0]) / tolerance),
+                round(float(endpoint[1]) / tolerance),
+                round(float(endpoint[2]) / tolerance),
             )
-            if not touches:
-                remaining.append(group)
-            elif merged is None:
-                group.append(segment)
-                merged = group
-                remaining.append(group)
-            else:
-                merged.extend(group)
-        groups = remaining
-        if merged is None:
-            groups.append([segment])
-    return groups
+            endpoint_map.setdefault(key, []).append(index)
+    for indices in endpoint_map.values():
+        for other in indices[1:]:
+            union(indices[0], other)
+
+    groups: dict[int, list[np.ndarray]] = {}
+    for index, segment in enumerate(segments):
+        groups.setdefault(find(index), []).append(segment)
+    return list(groups.values())
 
 
-def _reached_socket(
-    head: np.ndarray, start: _Socket, sockets: list[_Socket], step: float
-) -> np.ndarray | None:
-    """Centroid of another socket once the trace head reaches its mouth."""
-    for socket in sockets:
-        if socket is start:
-            continue
-        if float(np.linalg.norm(head - socket.centroid)) < max(
-            1.5 * step, socket.radius
-        ):
-            return socket.centroid.copy()
-    return None
+def _fit_axis(points: np.ndarray) -> np.ndarray | None:
+    """Principal direction of a traced arm (oriented from first to last point)."""
+    centered = points - points.mean(axis=0)
+    try:
+        _, singular_values, vh = np.linalg.svd(centered, full_matrices=False)
+    except np.linalg.LinAlgError:
+        return None
+
+    if singular_values[1] > 0.0:
+        ratio = singular_values[0] / singular_values[1]
+    elif singular_values[0] > 0.0:
+        ratio = math.inf
+    else:
+        return None
+    if ratio < _AXIS_MIN_EIGENVALUE_RATIO:
+        return None
+
+    direction = vh[0]
+    if float(np.dot(points[-1] - points[0], direction)) < 0.0:
+        direction = -direction
+    return direction
 
 
-def _point_polyline_distance(point: np.ndarray, polyline: np.ndarray) -> float:
-    return float(np.min(np.linalg.norm(polyline - point, axis=1)))
+def _junction_from_axes(traces: list[_TracedPath]) -> np.ndarray | None:
+    """Least-squares intersection point of the traced arm axes."""
+    matrix_a = np.zeros((3, 3), dtype=np.float64)
+    vector_b = np.zeros(3, dtype=np.float64)
 
+    for trace in traces:
+        direction = _fit_axis(trace.points)
+        if direction is None:
+            return None
+        point = trace.start_socket.centroid
+        projector = np.eye(3) - np.outer(direction, direction)
+        matrix_a += projector
+        vector_b += projector @ point
 
-def _polyline_contact(
-    head: np.ndarray, radius: float, polylines: list[np.ndarray]
-) -> np.ndarray | None:
-    """Nearest vertex of a recorded path within one radius of the head."""
-    for polyline in polylines:
-        distances = np.linalg.norm(polyline - head, axis=1)
-        index = int(np.argmin(distances))
-        if float(distances[index]) < radius:
-            return polyline[index].copy()
-    return None
+    try:
+        junction = np.linalg.solve(matrix_a, vector_b)
+    except np.linalg.LinAlgError:
+        return None
+    if not bool(np.isfinite(junction).all()):
+        return None
+    return junction
 
 
 def _path_slope(points: np.ndarray) -> float:
@@ -837,24 +1235,52 @@ def _path_slope(points: np.ndarray) -> float:
     start, end = points[0], points[-1]
     run = float(np.hypot(end[0] - start[0], end[1] - start[1]))
     rise = abs(float(end[2] - start[2]))
-    return round(math.degrees(math.atan2(rise, run)), 2)
+    return math.degrees(math.atan2(rise, run))
 
 
-def _dip_depth(points: np.ndarray, usable: np.ndarray) -> float:
+def _path_masks(contaminated: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Anchor and dip-candidate masks for a traced path.
+
+    Socket and junction endpoints anchor the sag envelope but cannot themselves
+    be dip candidates; contaminated slices and their neighbours are excluded
+    from both.
+    """
+    raw = np.asarray(contaminated, dtype=bool)
+    dilated = raw.copy()
+    dilated[1:] |= raw[:-1]
+    dilated[:-1] |= raw[1:]
+
+    anchors = ~dilated
+    anchors[0] = True
+    anchors[-1] = True
+    candidates = anchors.copy()
+    candidates[0] = False
+    candidates[-1] = False
+    return anchors, candidates
+
+
+def _dip_depth(
+    points: np.ndarray, anchors: np.ndarray, candidates: np.ndarray
+) -> float | None:
     """Depth (m) of the deepest interior local minimum below both-side maxima.
 
-    Only usable (uncontaminated, non-snap) points form the profile; a dip needs
-    at least one usable point on each side. Tessellation noise below the sag
-    tolerance is absorbed by the comparison in the caller.
+    Returns ``None`` when the path does not contain enough trustworthy samples
+    to evaluate a dip.
     """
-    indices = np.flatnonzero(usable)
-    if len(indices) < 3:
-        return 0.0
-    z = points[indices, 2]
-    left_max = np.maximum.accumulate(z)
-    right_max = np.maximum.accumulate(z[::-1])[::-1]
-    depth = np.minimum(left_max, right_max) - z
-    return round(max(0.0, float(depth[1:-1].max())), 4)
+    anchor_indices = np.flatnonzero(anchors)
+    candidate_indices = np.flatnonzero(candidates)
+    if len(anchor_indices) < 2 or len(candidate_indices) < 1:
+        return None
+
+    z_anchors = points[anchor_indices, 2]
+    left_max = np.maximum.accumulate(z_anchors)
+    right_max = np.maximum.accumulate(z_anchors[::-1])[::-1]
+    envelope = np.minimum(left_max, right_max)
+    depths = envelope - z_anchors
+
+    positions = np.searchsorted(anchor_indices, candidate_indices)
+    candidate_depths = depths[positions]
+    return max(0.0, float(candidate_depths.max()))
 
 
 def _build_path_tube(points: np.ndarray) -> trimesh.Trimesh:
@@ -946,8 +1372,15 @@ def _angle_3d(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _format_tilt(tilt: float) -> str:
-    """Render a tilt angle (already rounded to 2 dp) as a string."""
-    return str(tilt)
+    """Render a tilt angle, rounded to two decimals, as a string."""
+    return str(round(tilt, 2))
+
+
+def _format_dip(dip: float | None) -> str:
+    """Render a dip depth in metres, rounded to four decimals, as a string."""
+    if dip is None:
+        return "unmeasurable"
+    return str(round(dip, 4))
 
 
 def _expected_text(settings: TiltOfComponentsSettings) -> str:

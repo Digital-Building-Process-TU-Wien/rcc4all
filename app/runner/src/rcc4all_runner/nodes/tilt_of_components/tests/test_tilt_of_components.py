@@ -17,6 +17,9 @@ from rcc4all_runner.nodes.tilt_of_components.tilt_of_components import (
     TiltOfComponentsSettings,
     tilt_of_components,
 )
+from rcc4all_runner.nodes.tilt_of_components.tilt_of_components import (
+    _dip_depth as dip_depth,
+)
 from rcc4all_runner.util.geometry import cache_mesh, resolve_mesh
 
 
@@ -584,14 +587,108 @@ def test_fittings_sag_tolerance_setting_relaxes_dip_check() -> None:
     assert sag.passed is True
 
 
+def _cylinder_between(
+    p0: list[float], p1: list[float], radius: float, sections: int = 24
+) -> trimesh.Trimesh:
+    """A closed cylinder between two points."""
+    start = np.asarray(p0, dtype=np.float64)
+    end = np.asarray(p1, dtype=np.float64)
+    direction = end - start
+    length = float(np.linalg.norm(direction))
+
+    cylinder = trimesh.creation.cylinder(
+        radius=radius, height=length, sections=sections
+    )
+    z_axis = np.array([0.0, 0.0, 1.0])
+    axis = np.cross(z_axis, direction)
+    axis_norm = float(np.linalg.norm(axis))
+    if axis_norm > 1e-12:
+        axis = axis / axis_norm
+        angle = math.acos(float(np.clip(np.dot(z_axis, direction / length), -1.0, 1.0)))
+        cylinder.apply_transform(trimesh.transformations.rotation_matrix(angle, axis))
+    elif float(np.dot(z_axis, direction)) < 0:
+        cylinder.apply_translation([0.0, 0.0, length])
+    cylinder.apply_translation((start + end) / 2.0)
+    return cylinder
+
+
+def _open_boolean_fitting(
+    cylinders: list[trimesh.Trimesh],
+    mouths: list[tuple[list[float], list[float]]],
+) -> trimesh.Trimesh:
+    """Union closed cylinders and remove the caps at the given mouths."""
+    union = trimesh.boolean.union(cylinders, engine="manifold")
+
+    keep = np.ones(len(union.faces), dtype=bool)
+    centroids = union.triangles.mean(axis=1)
+    normals = union.face_normals
+    for point, direction in mouths:
+        mouth_point = np.asarray(point, dtype=np.float64)
+        mouth_normal = np.asarray(direction, dtype=np.float64)
+        mouth_normal /= np.linalg.norm(mouth_normal)
+        distance = np.abs((centroids - mouth_point) @ mouth_normal)
+        alignment = np.abs(normals @ mouth_normal)
+        keep &= ~((distance < 0.01) & (alignment > 0.8))
+
+    mesh = union.copy()
+    mesh.update_faces(keep)
+    mesh.merge_vertices()
+    return mesh
+
+
 def _tee_mesh(radius: float = 0.05) -> trimesh.Trimesh:
-    """Tee from interpenetrating open tubes (main run + branch), rising ~3 deg."""
-    main = _open_swept_tube(radius, [[0, 0, 0], [0.5, 0, 0.025]])
-    branch = _open_swept_tube(radius, [[0.25, 0, 0.0125], [0.25, -0.25, 0.05]])
-    return trimesh.util.concatenate([main, branch])
+    """A clean tee with exactly three external sockets, each arm rising ~5°."""
+    main = _cylinder_between((-0.25, 0, 0), (0.25, 0, 0.0438), radius)
+    branch = _cylinder_between((0, -0.05, 0.0176), (0, 0.25, 0.0438), radius)
+    return _open_boolean_fitting(
+        [main, branch],
+        [
+            ((-0.25, 0, 0), (-1, 0, 0)),
+            ((0.25, 0, 0.0438), (1, 0, 0)),
+            ((0, 0.25, 0.0438), (0, 1, 0)),
+        ],
+    )
 
 
-def test_fittings_tee_traces_main_run_and_branch_paths() -> None:
+def _horizontal_tee_mesh(radius: float = 0.05) -> trimesh.Trimesh:
+    """A tee with a horizontal main run and a rising branch."""
+    main = _cylinder_between((-0.25, 0, 0), (0.25, 0, 0), radius)
+    branch = _cylinder_between((0, -0.05, -0.0042), (0, 0.25, 0.025), radius)
+    return _open_boolean_fitting(
+        [main, branch],
+        [
+            ((-0.25, 0, 0), (-1, 0, 0)),
+            ((0.25, 0, 0), (1, 0, 0)),
+            ((0, 0.25, 0.025), (0, 1, 0)),
+        ],
+    )
+
+
+def _cross_mesh(radius: float = 0.05) -> trimesh.Trimesh:
+    """A clean cross with four external sockets, each arm rising ~5°."""
+    main = _cylinder_between((-0.25, 0, 0), (0.25, 0, 0.0438), radius)
+    branch = _cylinder_between((0, -0.25, 0), (0, 0.25, 0.0438), radius)
+    return _open_boolean_fitting(
+        [main, branch],
+        [
+            ((-0.25, 0, 0), (-1, 0, 0)),
+            ((0.25, 0, 0.0438), (1, 0, 0)),
+            ((0, -0.25, 0), (0, -1, 0)),
+            ((0, 0.25, 0.0438), (0, 1, 0)),
+        ],
+    )
+
+
+def _one_cap_removed_tube(radius: float = 0.05, height: float = 0.6) -> trimesh.Trimesh:
+    """A closed cylinder with only the top cap removed — a single-socket stub."""
+    mesh = trimesh.creation.cylinder(radius=radius, height=height, sections=24)
+    centroids = mesh.triangles.mean(axis=1)
+    keep = ~((centroids[:, 2] > height / 2 - 1e-3) & (mesh.face_normals[:, 2] > 0.8))
+    mesh.update_faces(keep)
+    return mesh
+
+
+def test_fittings_tee_traces_one_path_per_arm() -> None:
     context = _context()
     _add_element(context, 46, _tee_mesh())
 
@@ -607,19 +704,210 @@ def test_fittings_tee_traces_main_run_and_branch_paths() -> None:
 
     element = result.elements[0]
     assert element.failed is False
-    # main run (cut at the junction) + branch: >= 2 paths, slope + sag each
-    assert len(element.checks) >= 4
-    assert len(element.checks) % 2 == 0
-    keys = {check.key for check in element.checks}
-    path_count = len(element.checks) // 2
-    assert keys == {
-        f"path_{i}_{kind}" for i in range(path_count) for kind in ("slope", "sag")
-    }
+    assert len(element.checks) == 6  # three arms: slope + sag each
+    keys = [check.key for check in element.checks]
+    assert keys == [
+        "path_0_slope",
+        "path_0_sag",
+        "path_1_slope",
+        "path_1_sag",
+        "path_2_slope",
+        "path_2_sag",
+    ]
     for check in element.checks:
         assert check.passed is True
     slopes = [float(c.actual_value) for c in element.checks if c.key.endswith("_slope")]
     assert all(slope > 1.0 for slope in slopes)
-    assert result.summary_check_count == len(element.checks)
+    assert result.summary_check_count == 6
+
+
+def test_fittings_horizontal_tee_fails_only_horizontal_arms() -> None:
+    context = _context()
+    _add_element(context, 53, _horizontal_tee_mesh())
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(53)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is True
+    assert len(element.checks) == 6
+    slope_checks = {
+        check.key: check for check in element.checks if check.key.endswith("_slope")
+    }
+    assert slope_checks["path_0_slope"].passed is False
+    assert slope_checks["path_1_slope"].passed is True
+    assert slope_checks["path_2_slope"].passed is False
+    for check in element.checks:
+        if check.key.endswith("_sag"):
+            assert check.passed is True
+    assert context.geometry_cache is not None
+    assert "inter:tilt_path_main:expr:53_0" in context.geometry_cache
+    assert "inter:tilt_path_main:expr:53_1" not in context.geometry_cache
+    assert "inter:tilt_path_main:expr:53_2" in context.geometry_cache
+
+
+def test_fittings_cross_traces_four_rising_arms() -> None:
+    context = _context()
+    _add_element(context, 54, _cross_mesh())
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(54)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is False
+    assert len(element.checks) == 8  # four arms: slope + sag each
+    for check in element.checks:
+        assert check.passed is True
+    slopes = [float(c.actual_value) for c in element.checks if c.key.endswith("_slope")]
+    assert all(slope > 1.0 for slope in slopes)
+
+
+def test_fittings_single_socket_stub_is_unmeasurable_and_failed() -> None:
+    context = _context()
+    _add_element(context, 55, _one_cap_removed_tube())
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(55)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is True
+    assert len(element.checks) == 1
+    check = element.checks[0]
+    assert check.key == "path"
+    assert check.actual_value == "unmeasurable"
+    assert check.passed is False
+    assert result.failed_express_ids == [_ref(55)]
+
+
+def test_fittings_missing_geometry_is_unmeasurable_and_failed() -> None:
+    context = _context()
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(999)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is True
+    assert len(element.checks) == 1
+    check = element.checks[0]
+    assert check.key == "path"
+    assert check.actual_value == "unmeasurable"
+    assert check.passed is False
+    assert result.failed_express_ids == [_ref(999)]
+
+
+def test_fittings_short_two_socket_fitting_keeps_sockets_apart() -> None:
+    context = _context()
+    _add_element(
+        context,
+        56,
+        _open_swept_tube(0.05, [[0, 0, 0], [0.07, 0, 0.0061]]),
+    )
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(56)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is False
+    assert len(element.checks) == 2
+    slope, sag = element.checks
+    assert float(slope.actual_value) == pytest.approx(5.0, abs=1.0)
+    assert slope.passed is True
+    assert sag.passed is True
+
+
+def test_fittings_dip_next_to_socket_is_detected() -> None:
+    context = _context()
+    _add_element(
+        context,
+        57,
+        _open_swept_tube(0.05, [[0, 0, 0], [0.1, 0, -0.05], [0.5, 0, 0.05]]),
+    )
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(57)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is True
+    slope, sag = element.checks
+    assert slope.passed is True
+    assert float(sag.actual_value) == pytest.approx(0.05, abs=0.01)
+    assert sag.passed is False
+
+
+def test_fittings_dip_depth_is_unmeasurable_without_candidates() -> None:
+    points = np.asarray([[0.0, 0.0, 0.0], [0.5, 0.0, 0.05]], dtype=np.float64)
+    anchors = np.asarray([True, True], dtype=bool)
+    candidates = np.asarray([False, False], dtype=bool)
+    assert dip_depth(points, anchors, candidates) is None
+
+
+def test_fittings_tee_result_is_independent_of_mesh_face_order() -> None:
+    context = _context()
+    tee = _tee_mesh()
+    reversed_faces = trimesh.Trimesh(
+        vertices=tee.vertices, faces=tee.faces[::-1], process=False
+    )
+    _add_element(context, 59, tee)
+    _add_element(context, 60, reversed_faces)
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(59), _ref(60)]),
+        context,
+    )
+
+    slopes_by_element = [
+        [check.actual_value for check in element.checks if check.key.endswith("_slope")]
+        for element in result.elements
+    ]
+    assert slopes_by_element[0] == slopes_by_element[1]
+    assert all(len(slopes) == 3 for slopes in slopes_by_element)
 
 
 def test_fittings_watertight_mesh_is_unmeasurable_and_failed() -> None:

@@ -26,18 +26,22 @@ Eingabe-Element verwendet wird:
   Endkappen. Hat ein Bauteil keine ausgeprägte Längsrichtung (z. B. ein Rohrstück
   kürzer als sein Durchmesser), ist die Achse nicht messbar: das
   Bauteil wird mit `actual_value="unmeasurable"` **gekennzeichnet**.
-- **Rohrformstücke (Bögen, T-Stücke, Reduzierungen):** Die Stutzen des
-  Formstücks werden aus den Randlinien des Netzes erkannt, und der
-  Rohrverlauf dazwischen wird durch Schnittebenen senkrecht zur lokalen
+- **Rohrformstücke (Bögen, T-Stücke, Reduzierungen):** Die Stutzen (die offenen
+  Mündungen) des Formstücks werden durch Clustern der Randlinien des Netzes
+  erkannt, und der Rohrverlauf wird durch Schnittebenen senkrecht zur lokalen
   Richtung nachvollzogen (es wird keine Strömungsrichtung gelesen — die
-  Prüfung ist richtungsagnostisch). Jeder nachvollzogene Verlauf liefert zwei
-  Prüfungen: das **Gefälle** zwischen seinen Endpunkten (z. B. verlangt
-  TRVB H 105 für Abgasrohre ein durchgehendes Gefälle von mindestens `1°`,
-  damit Kondensat abläuft) und den **Durchhang** — die Tiefe einer lokalen
-  Senke entlang des Verlaufs, die ein endpunktbasiertes Gefälle nicht sehen
-  kann. Formstücke ohne Randlinien (z. B. mit Kappen verschlossene Netze)
-  oder ohne nachvollziehbaren Verlauf werden mit
-  `actual_value="unmeasurable"` **gekennzeichnet**.
+  Prüfung ist richtungsagnostisch). Ein Formstück mit zwei Stutzen liefert
+  einen Stutzen-zu-Stutzen-Verlauf; Formstücke mit mehr Stutzen (T-Stücke,
+  Kreuze) liefern je Stutzen einen Arm bis zum Knotenpunkt. Jeder nachvollzogene
+  Verlauf liefert zwei Prüfungen: das **Gefälle** zwischen seinen Endpunkten
+  (z. B. verlangt TRVB H 105 für Abgasrohre ein durchgehendes Gefälle von
+  mindestens `1°`, damit Kondensat abläuft) und den **Durchhang** — die Tiefe
+  einer lokalen Senke entlang des Verlaufs, die ein endpunktbasiertes Gefälle
+  nicht sehen kann. Die Prüfung ist fail-closed: Ein Formstück mit weniger als
+  zwei Stutzen, einem unvollständigen Verlauf oder einem von keinem vollständigen
+  Verlauf abgedeckten Stutzen — ebenso wie fehlende oder leere Geometrie — wird
+  mit `actual_value="unmeasurable"` **gekennzeichnet** und zählt als
+  fehlgeschlagen.
 
 ## Anwendungsbeispiel
 
@@ -115,13 +119,15 @@ das `result`-Objekt der Node selbst enthält nur die folgenden Felder:
 
 Ein 2D-Element liefert bis zu zwei Prüfungen (Vorder-/Rückseite); ein
 1D-Element eine Prüfung (seine Achse); ein Rohrformstück zwei Prüfungen je
-nachvollzogenem Verlauf (Gefälle + Durchhang). `summary_check_count` zählt
+nachvollzogenem Verlauf (Gefälle + Durchhang) — ein Verlauf bei zwei Stutzen,
+einer je Stutzen bei T-Stücken und Kreuzen. `summary_check_count` zählt
 einzelne Prüfungen, nicht Elemente.
 
 Ein 1D-`actual_value` ist entweder der gemessene Winkel oder `"unmeasurable"`
 (keine ausgeprägte Längsrichtung); nicht messbare Bauteile zählen stets als
-fehlgeschlagen. Dasselbe gilt für Rohrformstücke ohne Randlinien oder ohne
-nachvollziehbaren Verlauf.
+fehlgeschlagen. Dasselbe gilt für Rohrformstücke, deren Stutzen oder Verläufe
+sich nicht vollständig nachvollziehen lassen, sowie für Rohrformstücke ohne
+jede Geometrie.
 
 ### Gefälle- und Durchhangprüfung von Rohrformstücken
 

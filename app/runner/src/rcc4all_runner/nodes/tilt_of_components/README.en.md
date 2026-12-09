@@ -25,16 +25,19 @@ element:
   meshes without end caps. If the element has no dominant elongation direction
   (e.g. a stub shorter than its diameter), the axis is not measurable: the
   element is **flagged** with `actual_value="unmeasurable"`.
-- **Pipe fittings (bends, tees, reducers):** the fitting's sockets are found
-  from the mesh's boundary loops and the pipe path between them is traced by
-  slicing the mesh with planes perpendicular to the local direction (no flow
-  direction is read — the check is direction-agnostic). Each traced path yields
-  two checks: the **slope** between its endpoints (e.g. TRVB H 105 requires
-  flue-gas pipes to rise continuously by at least `1°` so condensate drains)
-  and the **sag** — the depth of any interior dip along the path, which an
-  endpoint-based slope cannot see. Fittings without boundary loops (e.g.
-  capped meshes) or whose paths cannot be traced are flagged with
-  `actual_value="unmeasurable"`.
+- **Pipe fittings (bends, tees, reducers):** the fitting's sockets (its open
+  mouths) are found by clustering the mesh's boundary loops, and the pipe path
+  is traced by slicing the mesh with planes perpendicular to the local
+  direction (no flow direction is read — the check is direction-agnostic). A
+  fitting with two sockets yields one socket-to-socket path; fittings with more
+  sockets (tees, crosses) yield one socket-to-junction arm per socket. Each
+  traced path yields two checks: the **slope** between its endpoints (e.g. TRVB
+  H 105 requires flue-gas pipes to rise continuously by at least `1°` so
+  condensate drains) and the **sag** — the depth of any interior dip along the
+  path, which an endpoint-based slope cannot see. The check is fail-closed: a
+  fitting with fewer than two sockets, an incomplete path, or any socket not
+  covered by a completed trace — as well as missing or empty geometry — is
+  flagged with `actual_value="unmeasurable"` and counts as failed.
 
 ## Use case example
 
@@ -111,18 +114,22 @@ envelope — the node's `result` object itself carries only the fields below:
 
 A 2D element yields up to two checks (front/back surfaces); a 1D element yields
 one check (its axis); a pipe fitting yields two checks per traced path (slope +
-sag). `summary_check_count` counts individual checks, not elements.
+sag) — two paths for a two-socket fitting, one per socket for tees and crosses.
+`summary_check_count` counts individual checks, not elements.
 
 A 1D `actual_value` is either the measured angle or `"unmeasurable"` (no dominant
 elongation direction); unmeasurable elements always count as failed. The same
-applies to pipe fittings without boundary loops or with no traceable path.
+applies to pipe fittings whose sockets or paths cannot be fully traced, and to
+pipe fittings without any geometry at all.
 
 ### Pipe-fitting path checks
 
 The **slope** of a traced path is the direction-agnostic angle between its
 endpoints (`atan(rise / horizontal run)`), compared with the configured
 comparison method — e.g. "less than upper limit" with upper limit `1°` fails
-paths that rise by less than `1°`. The **sag** check measures the deepest
+paths that rise by less than `1°`. For tees and crosses each arm is measured
+from its socket to the estimated junction point, so a horizontal main run is
+flagged independently of a rising branch. The **sag** check measures the deepest
 interior local minimum of the traced profile below the maxima on both sides; a
 dip deeper than the sag tolerance is flagged even when the overall slope is
 sufficient (an S-bend with an interior dip would pass the slope check alone).
