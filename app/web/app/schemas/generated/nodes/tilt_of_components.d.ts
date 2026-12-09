@@ -1,14 +1,14 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Measures the tilt of building components (walls/slabs as 2D surfaces, columns/beams as 1D axes) and flags components whose tilt violates the configured comparison threshold.
+ * Measures the tilt of building components (walls/slabs as 2D surfaces, elongated elements as 1D axes, pipe fittings as traced paths with slope and sag checks) and flags components whose tilt violates the configured comparison threshold.
  */
 export interface TiltOfComponentsNodeSchema {
   settings: {
     /**
-     * '2d' measures the two largest flat surfaces (walls & slabs); '1d' measures the longitudinal axis of the element (columns & beams).
+     * '2d' measures the two largest flat surfaces (walls & slabs); '1d' measures the longitudinal axis of elongated elements (beams, columns, pipes, ducts); 'pipe_fittings' traces the pipe path of fittings (bends, tees, reducers) between their sockets and checks slope and sag per traced path.
      */
-    element_category?: ('2d' | '1d')
+    element_category?: ('2d' | '1d' | 'pipe_fittings')
     /**
      * How the measured tilt is checked against the limits. 'greater_than_lower' / 'less_than_upper' use the single lower / upper limit; 'inside_interval' / 'outside_interval' use the interval barriers.
      */
@@ -30,9 +30,13 @@ export interface TiltOfComponentsNodeSchema {
      */
     interval_upper?: number
     /**
-     * Maximum horizontal angle deviation between two triangles to still count as the same surface. Used to merge the facets of curved / round objects.
+     * Maximum horizontal angle deviation between two triangles to still count as the same surface. Used to merge the facets of curved / round objects. Only used by the 2d category.
      */
     horizontal_separation_angle?: number
+    /**
+     * Maximum depth of a local dip (sag) along a traced fitting path before it is flagged. Only used by the pipe_fittings category.
+     */
+    sag_tolerance?: number
     /**
      * Shared tolerance added/subtracted to the limits when flagging.
      */

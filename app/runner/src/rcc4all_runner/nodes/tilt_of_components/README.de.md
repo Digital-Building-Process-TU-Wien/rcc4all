@@ -1,6 +1,6 @@
 ---
 title: Neigung von Bauteilen
-description: Misst die Neigung von Bauteilen (Wände/Decken als 2D-Flächen, Stützen/Träger als 1D-Achsen) und kennzeichnet Bauteile, deren Neigung den konfigurierten Vergleichsgrenzwert verletzt.
+description: Misst die Neigung von Bauteilen (Wände/Decken als 2D-Flächen, längliche Bauteile als 1D-Achsen, Rohrformstücke als nachvollzogene Verläufe mit Gefälle- und Durchhangprüfung) und kennzeichnet Bauteile, deren Neigung den konfigurierten Vergleichsgrenzwert verletzt.
 categories: geometry
 ---
 
@@ -8,7 +8,7 @@ Der `tilt_of_components`-Node misst die Neigung von IFC-Bauteilen relativ zur
 horizontalen Ebene und kennzeichnet Bauteile, die außerhalb eines konfigurierten
 Grenzwerts liegen. Der Neigungswert entspricht stets dem **kleineren Winkel zwischen
 der dominanten Fläche/Achse des Bauteils und der horizontalen Ebene**: eine vertikale
-Wand oder Stütze misst `90°`, eine horizontale Decke oder ein Träger `0°`.
+Wand oder Stütze misst `90°`, eine horizontale Decke, ein Träger oder ein Rohr `0°`.
 
 Ein **Element-Kategorie**-Auswahlfeld entscheidet, welcher Algorithmus für jedes
 Eingabe-Element verwendet wird:
@@ -18,10 +18,26 @@ Eingabe-Element verwendet wird:
   Rückseite) werden gemessen. Die Neigung jeder Fläche ist der Durchschnittswinkel
   ihrer Dreiecks-Normalen zur horizontalen Ebene (komplementiert, um unter `90°`
   zu bleiben).
-- **1D (Stützen & Träger):** Die Dreiecke des Netzes werden zu Flächen gruppiert.
-  Der flächengewichtete Schwerpunkt jeder Fläche wird berechnet; die beiden am
-  weitesten voneinander entfernten Schwerpunkte definieren die Längsachse des
-  Bauteils, und die Abweichung der Achse von der horizontalen Ebene wird gemessen.
+- **1D (längliche Bauteile):** Die Längsachse wird als Hauptkomponente der
+  Netzpunkte bestimmt (PCA — Richtung der größten Streuung), und ihre
+  Abweichung von der horizontalen Ebene wird gemessen. Das funktioniert für
+  Träger, Stützen, Rohre, Leitungen und andere längliche Bauteile unabhängig
+  davon, wie die Oberfläche vermoscht ist — auch bei offenen Hüllflächen ohne
+  Endkappen. Hat ein Bauteil keine ausgeprägte Längsrichtung (z. B. ein Rohrstück
+  kürzer als sein Durchmesser), ist die Achse nicht messbar: das
+  Bauteil wird mit `actual_value="unmeasurable"` **gekennzeichnet**.
+- **Rohrformstücke (Bögen, T-Stücke, Reduzierungen):** Die Stutzen des
+  Formstücks werden aus den Randlinien des Netzes erkannt, und der
+  Rohrverlauf dazwischen wird durch Schnittebenen senkrecht zur lokalen
+  Richtung nachvollzogen (es wird keine Strömungsrichtung gelesen — die
+  Prüfung ist richtungsagnostisch). Jeder nachvollzogene Verlauf liefert zwei
+  Prüfungen: das **Gefälle** zwischen seinen Endpunkten (z. B. verlangt
+  TRVB H 105 für Abgasrohre ein durchgehendes Gefälle von mindestens `1°`,
+  damit Kondensat abläuft) und den **Durchhang** — die Tiefe einer lokalen
+  Senke entlang des Verlaufs, die ein endpunktbasiertes Gefälle nicht sehen
+  kann. Formstücke ohne Randlinien (z. B. mit Kappen verschlossene Netze)
+  oder ohne nachvollziehbaren Verlauf werden mit
+  `actual_value="unmeasurable"` **gekennzeichnet**.
 
 ## Anwendungsbeispiel
 
@@ -29,18 +45,23 @@ Eingabe-Element verwendet wird:
   Untergrenze" mit Untergrenze `89°`).
 - Prüfen, ob alle Stützen lotrecht sind (1D-Kategorie).
 - Prüfen, ob Träger horizontal und nicht durchhängend sind.
+- Prüfen, ob Gefälleleitungen das vorgesehene Gefälle einhalten (1D-Kategorie).
+- Prüfen, ob Rohrformstücke von Abgasleitungen durchgehend um mindestens `1°`
+  steigen, ohne innere Senken (TRVB H 105; Kategorie Rohrformstücke,
+  "kleiner als Obergrenze" mit Obergrenze `1°`).
 
 ## Einstellungen
 
 | Einstellung | Typ | Standard | Beschreibung |
 |-------------|-----|----------|--------------|
-| Element-Kategorie | `2d` / `1d` | `2d` | `2d` misst Wände & Decken (zwei größte Flächen); `1d` misst Stützen & Träger (Längsachse). |
+| Element-Kategorie | `2d` / `1d` / `pipe_fittings` | `2d` | `2d` misst Wände & Decken (zwei größte Flächen); `1d` misst längliche Bauteile (Längsachse); `pipe_fittings` vollzieht den Rohrverlauf von Formstücken (Bögen, T-Stücke, Reduzierungen) zwischen ihren Stutzen nach. |
 | Vergleichsmethode | Auswahl | `greater_than_lower` | Wie die gemessene Neigung mit den Grenzwerten verglichen wird (siehe unten). |
 | Untergrenze (°) | Zahl | `0` | Bauteil wird gekennzeichnet, wenn die Neigung größer als dieser Wert ist (Methode `greater_than_lower`). |
 | Obergrenze (°) | Zahl | `90` | Bauteil wird gekennzeichnet, wenn die Neigung unter diesem Wert liegt (Methode `less_than_upper`). |
 | Intervall-Untergrenze (°) | Zahl | `0` | Untere Grenze für die Intervallmethoden. |
 | Intervall-Obergrenze (°) | Zahl | `90` | Obere Grenze für die Intervallmethoden. |
-| Horizontaler Trennungswinkel (°) | Zahl | `5` | Maximale horizontale Winkelabweichung zwischen zwei Dreiecken, um noch als dieselbe Fläche zu gelten (fasst Facetten gekrümmter/runder Objekte zusammen). |
+| Horizontaler Trennungswinkel (°) | Zahl | `5` | Maximale horizontale Winkelabweichung zwischen zwei Dreiecken, um noch als dieselbe Fläche zu gelten (fasst Facetten gekrümmter/runder Objekte zusammen). Wird nur von der 2D-Kategorie verwendet. |
+| Durchhangtoleranz (m) | Zahl | `0.001` | Maximale Tiefe einer lokalen Senke entlang eines nachvollzogenen Formstückverlaufs, bevor sie gekennzeichnet wird. Wird nur von der Kategorie `pipe_fittings` verwendet. |
 | Toleranz (°) | Zahl | `0.1` | Gemeinsame Toleranz, die beim Kennzeichnen zu den Grenzwerten addiert bzw. subtrahiert wird. |
 
 ### Vergleichsmethoden
@@ -81,18 +102,40 @@ das `result`-Objekt der Node selbst enthält nur die folgenden Felder:
     `<slug>:expr:<id>`), `class_name` (IFC-Klasse oder `unknown`)
   - `failed`: true, wenn mindestens eine Prüfung gekennzeichnet wurde
   - `checks`: Liste von `TiltCheck`:
-    - `key`: `"surface_0"` / `"surface_1"` (2D) oder `"axis"` (1D)
-    - `check_parameter`: `"angle"`
+    - `key`: `"surface_0"` / `"surface_1"` (2D), `"axis"` (1D) oder
+      `"path_{i}_slope"` / `"path_{i}_sag"` je nachvollzogenem Verlauf
+      (Rohrformstücke)
+    - `check_parameter`: `"angle"` (Gefälle) oder `"dip depth"` (Durchhang)
     - `expected_value`: lesbare Soll-Bedingung, aus Vergleichsmethode und
       Grenzwerten kombiniert (z. B. „kleiner oder gleich X")
-    - `actual_value` (°, als String), `unit` (`"deg"`), `missing` (immer
-      `false`), `passed`
+    - `actual_value` (° bzw. m, als String), `unit` (`"deg"` bzw. `"m"`),
+      `missing` (immer `false`), `passed`
     - `expected_value_condition`, `expected_value_min`, `expected_value_max`:
       immer `""` (die gesamte Erwartung steckt in `expected_value`)
 
 Ein 2D-Element liefert bis zu zwei Prüfungen (Vorder-/Rückseite); ein
-1D-Element eine Prüfung (seine Achse). `summary_check_count` zählt einzelne
-Prüfungen, nicht Elemente.
+1D-Element eine Prüfung (seine Achse); ein Rohrformstück zwei Prüfungen je
+nachvollzogenem Verlauf (Gefälle + Durchhang). `summary_check_count` zählt
+einzelne Prüfungen, nicht Elemente.
+
+Ein 1D-`actual_value` ist entweder der gemessene Winkel oder `"unmeasurable"`
+(keine ausgeprägte Längsrichtung); nicht messbare Bauteile zählen stets als
+fehlgeschlagen. Dasselbe gilt für Rohrformstücke ohne Randlinien oder ohne
+nachvollziehbaren Verlauf.
+
+### Gefälle- und Durchhangprüfung von Rohrformstücken
+
+Das **Gefälle** eines nachvollzogenen Verlaufs ist der richtungsagnostische
+Winkel zwischen seinen Endpunkten (`atan(Steigung / horizontaler Verlauf)`),
+verglichen mit der konfigurierten Vergleichsmethode — z. B. fällt „kleiner als
+Obergrenze" mit Obergrenze `1°` Verläufe durch, die um weniger als `1°`
+steigen. Die **Durchhangprüfung** misst die tiefste innere lokale Senke des
+nachvollzogenen Verlaufs unterhalb der Maxima auf beiden Seiten; eine Senke,
+die tiefer als die Durchhangtoleranz ist, wird gekennzeichnet, selbst wenn das
+Gesamtgefälle ausreicht (ein S-Bogen mit innerer Senke würde die reine
+Gefälleprüfung bestehen). Von Abzweigen oder Knickecken beeinflusste Schnitte
+werden aus dem Durchhangprofil ausgeklammert, und die Durchhangtoleranz
+(standardmäßig `1 mm`) nimmt Verrauschung der Vermalung auf.
 
 ## Hilfsgeometrie
 
@@ -101,10 +144,15 @@ Visualisierung:
 
 - 2D: die gekennzeichneten Flächen-Dreiecke unter `inter:tilt_surface_<ref>_<index>`
 - 1D: einen dünnen Achszylinder unter `inter:tilt_axis_<ref>`
+- Rohrformstücke: eine dünne Röhre entlang jedes fehlgeschlagenen Verlaufs
+  unter `inter:tilt_path_<ref>_<index>`
 
 Dabei ist `<ref>` die voll qualifizierte Element-Referenz des betreffenden
 Bauteils. Dies sind `inter:`-Schlüssel — gültige Geometrie-Cache-Keys, aber
 keine Element-Referenzen und nie zu einer Entität aufgelöst.
+
+Nicht messbare 1D-Bauteile und Rohrformstücke hinterlegen keine Hilfsgeometrie
+(es gibt keine sinnvolle Achse bzw. keinen sinnvollen Verlauf zum Zeichnen).
 
 ## Hinweise zu Öffnungen
 

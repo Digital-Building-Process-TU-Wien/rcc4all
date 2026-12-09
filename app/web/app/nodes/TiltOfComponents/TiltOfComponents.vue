@@ -19,8 +19,9 @@ interface Props {
 
 const props = defineProps<Props>()
 const node = useScopedNode<TiltOfComponentsNode>(props.node.id)
+const { t } = useI18n()
 
-const decimalTooltip = 'Decimal values use a point: e.g. 0.25. A comma is not accepted.'
+const decimalTooltip = computed(() => t('node.tiltOfComponents.decimalTooltip'))
 
 if (!node.value.data.settings) {
   node.value.data.settings = {
@@ -31,6 +32,7 @@ if (!node.value.data.settings) {
     interval_lower: 0,
     interval_upper: 90,
     horizontal_separation_angle: 5,
+    sag_tolerance: 0.001,
     tolerance: 0.1,
   }
 }
@@ -56,6 +58,9 @@ if (node.value.data.settings.interval_upper === undefined)
 if (node.value.data.settings.horizontal_separation_angle === undefined)
   node.value.data.settings.horizontal_separation_angle = 5
 
+if (node.value.data.settings.sag_tolerance === undefined)
+  node.value.data.settings.sag_tolerance = 0.001
+
 if (node.value.data.settings.tolerance === undefined)
   node.value.data.settings.tolerance = 0.1
 
@@ -70,22 +75,30 @@ const elementCategory = computed<ElementCategory | undefined>(
 const angleLabel = computed<string>(() =>
   elementCategory.value === '2d' ? 'α₁ or α₂' : 'α',
 )
+
+const measuredTerm = computed<string>(() => {
+  if (elementCategory.value === '1d')
+    return t('node.tiltOfComponents.termAxis')
+  if (elementCategory.value === 'pipe_fittings')
+    return t('node.tiltOfComponents.termPath')
+  return t('node.tiltOfComponents.termSurface')
+})
 </script>
 
 <template>
   <div class="flex flex-col gap-3 px-2">
     <div>
       <div class="text-sm font-bold text-slate-800 uppercase tracking-wide">
-        Tilt of Components
+        {{ t('node.tiltOfComponents.title') }}
       </div>
       <p class="mt-1 text-xs text-slate-500">
-        Measure the tilt of building components relative to the horizontal plane and flag components outside the configured limits.
+        {{ t('node.tiltOfComponents.description') }}
       </p>
     </div>
 
     <div class="flex flex-col gap-2">
-      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">Element category</label>
-      <UTooltip text="'2D' measures the two largest flat surfaces (walls & slabs). '1D' measures the longitudinal axis (columns & beams).">
+      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.elementCategory') }}</label>
+      <UTooltip :text="t('node.tiltOfComponents.elementCategoryHelp')">
         <select
           v-model="node.data.settings!.element_category"
           class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800"
@@ -95,7 +108,7 @@ const angleLabel = computed<string>(() =>
             :key="category.value"
             :value="category.value"
           >
-            {{ category.label }}
+            {{ t(category.labelKey) }}
           </option>
         </select>
       </UTooltip>
@@ -108,7 +121,7 @@ const angleLabel = computed<string>(() =>
         class="h-56 w-full"
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Tilt diagram for walls and slabs: two walls shown. Left: parallel faces, alpha-1 equals alpha-2. Right: tapered wall thicker at the base, alpha-1 differs from alpha-2."
+        :aria-label="t('node.tiltOfComponents.diagram2dAria')"
       >
         <line
           x1="12"
@@ -243,7 +256,7 @@ const angleLabel = computed<string>(() =>
         class="h-44 w-full"
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Tilt diagram for columns and beams: longitudinal axis measured, alpha angle shown"
+        :aria-label="t('node.tiltOfComponents.diagram1dAria')"
       >
         <line
           x1="18"
@@ -297,13 +310,13 @@ const angleLabel = computed<string>(() =>
 
       <p class="text-[10px] text-slate-400">
         {{ elementCategory === '2d'
-          ? 'Blue = front & back surfaces (measured). Left: parallel faces, so α₁ ≈ α₂. Right: wall thicker at the base than at the top, so α₁ ≠ α₂.'
-          : 'Blue = longitudinal axis (measured). α = tilt of the axis to the horizontal.' }}
+          ? t('node.tiltOfComponents.diagram2dCaption')
+          : t('node.tiltOfComponents.diagram1dCaption') }}
       </p>
     </div>
 
     <div class="flex flex-col gap-2">
-      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">Comparison method</label>
+      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.comparisonMethod') }}</label>
       <select
         v-model="node.data.settings!.comparison_method"
         class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800"
@@ -313,14 +326,14 @@ const angleLabel = computed<string>(() =>
           :key="method.value"
           :value="method.value"
         >
-          {{ method.label }}
+          {{ t(method.labelKey) }}
         </option>
       </select>
     </div>
 
     <div class="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-2">
       <template v-if="requiresLowerLimit(comparisonMethod)">
-        <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">Lower limit (°)</label>
+        <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.lowerLimit') }}</label>
         <UTooltip :text="decimalTooltip" class="w-full">
           <input
             v-model.number="node.data.settings!.lower_limit"
@@ -330,12 +343,12 @@ const angleLabel = computed<string>(() =>
           >
         </UTooltip>
         <p class="text-[10px] text-slate-400">
-          Flagged when the tilt of a surface ({{ angleLabel }}) exceeds this value.
+          {{ t('node.tiltOfComponents.flaggedAbove', { measured: measuredTerm, angle: angleLabel }) }}
         </p>
       </template>
 
       <template v-else-if="requiresUpperLimit(comparisonMethod)">
-        <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">Upper limit (°)</label>
+        <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.upperLimit') }}</label>
         <UTooltip :text="decimalTooltip" class="w-full">
           <input
             v-model.number="node.data.settings!.upper_limit"
@@ -345,19 +358,19 @@ const angleLabel = computed<string>(() =>
           >
         </UTooltip>
         <p class="text-[10px] text-slate-400">
-          Flagged when the tilt of a surface ({{ angleLabel }}) is below this value.
+          {{ t('node.tiltOfComponents.flaggedBelow', { measured: measuredTerm, angle: angleLabel }) }}
         </p>
       </template>
 
       <template v-else-if="requiresInterval(comparisonMethod)">
-        <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">Interval (°)</label>
+        <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.interval') }}</label>
         <div class="flex items-center gap-2">
           <UTooltip :text="decimalTooltip" class="w-full">
             <input
               v-model.number="node.data.settings!.interval_lower"
               type="number"
               step="any"
-              placeholder="Lower"
+              :placeholder="t('node.tiltOfComponents.lowerPlaceholder')"
               class="w-full rounded border border-slate-200 px-2 py-1 text-sm text-slate-800"
             >
           </UTooltip>
@@ -366,22 +379,22 @@ const angleLabel = computed<string>(() =>
               v-model.number="node.data.settings!.interval_upper"
               type="number"
               step="any"
-              placeholder="Upper"
+              :placeholder="t('node.tiltOfComponents.upperPlaceholder')"
               class="w-full rounded border border-slate-200 px-2 py-1 text-sm text-slate-800"
             >
           </UTooltip>
         </div>
         <p v-if="comparisonMethod === 'inside_interval'" class="text-[10px] text-slate-400">
-          Flagged when the tilt of a surface ({{ angleLabel }}) is inside the interval.
+          {{ t('node.tiltOfComponents.flaggedInside', { measured: measuredTerm, angle: angleLabel }) }}
         </p>
         <p v-else class="text-[10px] text-slate-400">
-          Flagged when the tilt of a surface ({{ angleLabel }}) is outside the interval.
+          {{ t('node.tiltOfComponents.flaggedOutside', { measured: measuredTerm, angle: angleLabel }) }}
         </p>
       </template>
     </div>
 
-    <div class="flex flex-col gap-2">
-      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">Horizontal separation angle (°)</label>
+    <div v-if="elementCategory === '2d'" class="flex flex-col gap-2">
+      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.separationAngle') }}</label>
       <UTooltip :text="decimalTooltip" class="w-full">
         <input
           v-model.number="node.data.settings!.horizontal_separation_angle"
@@ -391,19 +404,20 @@ const angleLabel = computed<string>(() =>
         >
       </UTooltip>
       <p class="text-[10px] text-slate-400">
-        Defines the maximum deviation of the horizontal angle (x,y-plane) between two surfaces to be considered as one surface.<br>
-        Necessary for curved surfaces, since they are divided in small even surfaces.<br>
-        Must be at least 1° to avoid rounding errors.
+        {{ t('node.tiltOfComponents.separationAngleHelp1') }}<br>
+        {{ t('node.tiltOfComponents.separationAngleHelp2') }}<br>
+        {{ t('node.tiltOfComponents.separationAngleHelp3') }}<br>
+        {{ t('node.tiltOfComponents.separationAngleHelp4') }}
       </p>
     </div>
 
-    <div class="flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-2">
+    <div v-if="elementCategory === '2d'" class="flex flex-col gap-1 rounded-lg border border-slate-200 bg-white p-2">
       <svg
         viewBox="0 0 700 165"
         class="h-40 w-full"
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="Top view of a bent strip; the strip facets within the horizontal separation angle are merged into one surface"
+        :aria-label="t('node.tiltOfComponents.separationDiagramAria')"
       >
         <polyline
           points="40,150 125,110 280,90 420,90 575,110 660,150"
@@ -435,16 +449,16 @@ const angleLabel = computed<string>(() =>
           fill="#475569"
           font-family="sans-serif"
         >
-          Top view
+          {{ t('node.tiltOfComponents.topView') }}
         </text>
       </svg>
       <p class="text-[10px] text-slate-400">
-        Facets within the horizontal angle of the bend are merged into one surface.
+        {{ t('node.tiltOfComponents.separationDiagramCaption') }}
       </p>
     </div>
 
     <div class="flex flex-col gap-2">
-      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">Tolerance (°)</label>
+      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.tolerance') }}</label>
       <UTooltip :text="decimalTooltip" class="w-full">
         <input
           v-model.number="node.data.settings!.tolerance"
@@ -453,6 +467,22 @@ const angleLabel = computed<string>(() =>
           class="w-full rounded border border-slate-200 px-2 py-1 text-sm text-slate-800"
         >
       </UTooltip>
+    </div>
+
+    <div v-if="elementCategory === 'pipe_fittings'" class="flex flex-col gap-2">
+      <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">{{ t('node.tiltOfComponents.sagTolerance') }}</label>
+      <UTooltip :text="decimalTooltip" class="w-full">
+        <input
+          v-model.number="node.data.settings!.sag_tolerance"
+          type="number"
+          step="any"
+          class="w-full rounded border border-slate-200 px-2 py-1 text-sm text-slate-800"
+        >
+      </UTooltip>
+      <p class="text-[10px] text-slate-400">
+        {{ t('node.tiltOfComponents.sagToleranceHelp1') }}<br>
+        {{ t('node.tiltOfComponents.sagToleranceHelp2') }}
+      </p>
     </div>
   </div>
 </template>
