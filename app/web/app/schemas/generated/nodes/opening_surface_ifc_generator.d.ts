@@ -56,7 +56,7 @@ export interface OpeningSurfaceIfcGeneratorNodeSchema {
        */
       host_ref?: (string | null)
       /**
-       * Qualified reference of the source building storey the proxy was contained in, or None when the host is not inside a storey.
+       * Qualified reference of the source building storey replicated in the result and containing the proxy, or None when the host is not inside a storey or its storey was not replicated.
        */
       storey_ref?: (string | null)
       /**
