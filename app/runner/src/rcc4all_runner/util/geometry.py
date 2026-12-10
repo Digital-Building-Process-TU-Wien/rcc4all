@@ -251,10 +251,6 @@ def resolve_keys(
     return results
 
 
-def _is_watertight(mesh: trimesh.Trimesh) -> bool:
-    return bool(mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0)
-
-
 def ensure_watertight(
     mesh: trimesh.Trimesh,
 ) -> tuple[trimesh.Trimesh | None, str | None]:
