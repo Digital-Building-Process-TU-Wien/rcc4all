@@ -23,8 +23,10 @@ import ifcopenshell
 import ifcopenshell.api.context
 import ifcopenshell.api.georeference
 import ifcopenshell.api.root
+import ifcopenshell.api.style
 import ifcopenshell.api.unit
 import ifcopenshell.guid
+import ifcopenshell.util.unit
 import numpy as np
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
@@ -110,12 +112,21 @@ def _first_source_crs(
     if not source_models:
         return None, None
     for model in source_models.values():
-        for crs in model.by_type("IfcCoordinateReferenceSystem"):
+        try:
+            crs_list = model.by_type("IfcCoordinateReferenceSystem")
+        except RuntimeError:
+            # IfcCoordinateReferenceSystem only exists from IFC4 onward, so
+            # IFC2X3 source models cannot be queried for it. Those models fall
+            # through and get a default IfcProjectedCRS instead.
+            continue
+        for crs in crs_list:
             return model, crs
     return None, None
 
 
-def _replicate_georeferencing(new_model: Any, source_model: Any, source_crs: Any) -> None:
+def _replicate_georeferencing(
+    new_model: Any, source_model: Any, source_crs: Any
+) -> None:
     source_context = _model_context(new_model)
     if source_context is None:
         ifcopenshell.api.georeference.add_georeferencing(new_model)
@@ -139,7 +150,7 @@ def _replicate_georeferencing(new_model: Any, source_model: Any, source_crs: Any
         "OrthogonalHeight": _source_value(source_op, "OrthogonalHeight", 0.0),
     }
     if source_op is not None:
-        for attr in ("XAxisAbscissa", "XAxisOrdinate", "Scale", "ScaleY", "ScaleZ"):
+        for attr in ("XAxisAbscissa", "XAxisOrdinate", "Scale"):
             value = getattr(source_op, attr, None)
             if value is not None:
                 operation[attr] = value
@@ -147,7 +158,9 @@ def _replicate_georeferencing(new_model: Any, source_model: Any, source_crs: Any
 
 
 def _model_context(new_model: Any) -> Any | None:
-    for context in new_model.by_type("IfcGeometricRepresentationContext", include_subtypes=False):
+    for context in new_model.by_type(
+        "IfcGeometricRepresentationContext", include_subtypes=False
+    ):
         if context.ContextType == "Model":
             return context
     return None
@@ -190,6 +203,10 @@ def replicate_spatial_structure(
     Returns a mapping ``{slug: {source_storey_id: new_storey_entity}}`` so each
     generated element can be contained in the new storey that mirrors the
     source storey holding its host.
+
+    Spatial placements are re-expressed in the exported model's SI metres, so
+    source models whose length unit is not metres (e.g. mm or cm) are scaled
+    by :func:`_source_length_scale`.
     """
     storey_maps: dict[str, dict[int, Any]] = {}
     new_project = new_model.by_type("IfcProject")[0]
@@ -199,11 +216,22 @@ def replicate_spatial_structure(
         if source_project is None:
             continue
         storey_map: dict[int, Any] = {}
-        _replicate_level(new_model, new_project, source_project, None, storey_map)
+        scale = _source_length_scale(model)
+        _replicate_level(
+            new_model, new_project, source_project, None, storey_map, scale
+        )
         if storey_map:
             storey_maps[slug] = storey_map
 
     return storey_maps
+
+
+def _source_length_scale(model: Any) -> float:
+    """The factor converting a source model's length unit into metres."""
+    try:
+        return ifcopenshell.util.unit.calculate_unit_scale(model)
+    except Exception:
+        return 1.0
 
 
 def _first_project(model: Any) -> Any | None:
@@ -217,6 +245,7 @@ def _replicate_level(
     source_parent: Any,
     new_parent_placement: Any,
     storey_map: dict[int, Any],
+    scale: float,
 ) -> None:
     for relationship in getattr(source_parent, "IsDecomposedBy", None) or []:
         for source_child in relationship.RelatedObjects or []:
@@ -225,7 +254,7 @@ def _replicate_level(
             if source_child.is_a("IfcSpace"):
                 continue
             new_placement = _replicate_placement(
-                new_model, source_child, new_parent_placement
+                new_model, source_child, new_parent_placement, scale
             )
             new_child = _new_spatial_entity(new_model, source_child, new_placement)
             if new_child is None:
@@ -241,7 +270,7 @@ def _replicate_level(
             if source_child.is_a("IfcBuildingStorey"):
                 storey_map[source_child.id()] = new_child
             _replicate_level(
-                new_model, new_child, source_child, new_placement, storey_map
+                new_model, new_child, source_child, new_placement, storey_map, scale
             )
 
 
@@ -290,14 +319,17 @@ def _new_spatial_entity(
 
 
 def _replicate_placement(
-    new_model: Any, source_entity: Any, new_parent_placement: Any
+    new_model: Any, source_entity: Any, new_parent_placement: Any, scale: float
 ) -> Any:
     source_placement = getattr(source_entity, "ObjectPlacement", None)
     if source_placement is None or not source_placement.is_a("IfcLocalPlacement"):
-        return local_placement(new_model, (0.0, 0.0, 0.0), relative_to=new_parent_placement)
+        return local_placement(
+            new_model, (0.0, 0.0, 0.0), relative_to=new_parent_placement
+        )
 
     relative = source_placement.RelativePlacement
     point = _vec3(relative.Location.Coordinates or (0.0, 0.0, 0.0))
+    point = (point[0] * scale, point[1] * scale, point[2] * scale)
     axis = (
         _vec3(relative.Axis.DirectionRatios)
         if relative.Axis is not None
@@ -348,6 +380,9 @@ def build_polygonal_face_set(
     """Build an ``IfcProductDefinitionShape`` from flattened polygon outlines."""
     face_set_list = []
     for pair in solid_hole_pairs.values():
+        if len(pair["outline_indices"]) < 3:
+            # Degenerate outlines (fewer than 3 vertices) are invalid in IFC.
+            continue
         point_list = new_model.createIfcCartesianPointList3d(pair["vertices"])
         if pair["hole_indices"]:
             indexed_face = new_model.createIfcIndexedPolygonalFaceWithVoids(
@@ -367,6 +402,64 @@ def build_polygonal_face_set(
     return new_model.createIfcProductDefinitionShape(None, None, [representation])
 
 
+def area_quantity(new_model: Any, quantity_name: str, area: float | None) -> Any | None:
+    """An ``IfcQuantityArea`` of ``area`` in m², or None when not available."""
+    if area is None:
+        return None
+    return new_model.createIfcQuantityArea(quantity_name, None, None, area, None)
+
+
+def length_quantity(
+    new_model: Any, quantity_name: str, length: float | None
+) -> Any | None:
+    """An ``IfcQuantityLength`` of ``length`` in m, or None when not available."""
+    if length is None:
+        return None
+    return new_model.createIfcQuantityLength(quantity_name, None, None, length, None)
+
+
+def attach_quantities(
+    new_model: Any, element: Any, set_name: str, quantities: list[Any]
+) -> None:
+    """Attach pre-built quantities to ``element`` in a named quantity set.
+
+    When ``element`` already carries an ``IfcElementQuantity`` with the same
+    ``set_name`` the quantities are appended to it instead of creating a second
+    same-named set (readers keying by set name would otherwise not merge them).
+    """
+    quantities = [quantity for quantity in quantities if quantity is not None]
+    if not quantities:
+        return
+    existing_set = _element_quantity_set(element, set_name)
+    if existing_set is not None:
+        existing_set.Quantities = list(existing_set.Quantities) + quantities
+        return
+    quantity_set = new_model.createIfcElementQuantity(
+        ifcopenshell.guid.new(),
+        None,
+        set_name,
+        None,
+        None,
+        quantities,
+    )
+    new_model.createIfcRelDefinesByProperties(
+        ifcopenshell.guid.new(), None, None, None, [element], quantity_set
+    )
+
+
+def _element_quantity_set(element: Any, set_name: str) -> Any | None:
+    """The ``IfcElementQuantity`` named ``set_name`` already on ``element``."""
+    for relationship in getattr(element, "IsDefinedBy", None) or []:
+        definition = getattr(relationship, "RelatingPropertyDefinition", None)
+        if (
+            definition is not None
+            and definition.is_a("IfcElementQuantity")
+            and definition.Name == set_name
+        ):
+            return definition
+    return None
+
+
 def add_area_quantity(
     new_model: Any,
     proxy: Any,
@@ -375,22 +468,20 @@ def add_area_quantity(
     set_name: str = "Quantities",
 ) -> None:
     """Attach an ``IfcQuantityArea`` to ``proxy`` in a named quantity set."""
-    if area is None:
-        return
-    quantity_area = new_model.createIfcQuantityArea(
-        quantity_name, None, None, area, None
-    )
-    quantity_set = new_model.createIfcElementQuantity(
-        ifcopenshell.guid.new(),
-        None,
-        set_name,
-        None,
-        None,
-        [quantity_area],
-    )
-    new_model.createIfcRelDefinesByProperties(
-        ifcopenshell.guid.new(), None, None, None, [proxy], quantity_set
-    )
+    quantity = area_quantity(new_model, quantity_name, area)
+    attach_quantities(new_model, proxy, set_name, [quantity])
+
+
+def add_length_quantity(
+    new_model: Any,
+    proxy: Any,
+    length: float | None,
+    quantity_name: str = "Length",
+    set_name: str = "Quantities",
+) -> None:
+    """Attach an ``IfcQuantityLength`` to ``proxy`` in a named quantity set."""
+    quantity = length_quantity(new_model, quantity_name, length)
+    attach_quantities(new_model, proxy, set_name, [quantity])
 
 
 def add_volume_quantity(
@@ -406,16 +497,115 @@ def add_volume_quantity(
     quantity_volume = new_model.createIfcQuantityVolume(
         quantity_name, None, None, volume, None
     )
-    quantity_set = new_model.createIfcElementQuantity(
-        ifcopenshell.guid.new(),
-        None,
-        set_name,
-        None,
-        None,
-        [quantity_volume],
+    attach_quantities(new_model, proxy, set_name, [quantity_volume])
+
+
+def length_property(
+    new_model: Any, name: str, description: str, value: float | None
+) -> Any | None:
+    """An ``IfcPropertySingleValue`` wrapping a length in m, or None."""
+    if value is None:
+        return None
+    return new_model.createIfcPropertySingleValue(
+        name, description, new_model.createIfcLengthMeasure(value), None
+    )
+
+
+def real_property(
+    new_model: Any, name: str, description: str, value: float | None
+) -> Any | None:
+    """An ``IfcPropertySingleValue`` wrapping a plain real, or None."""
+    if value is None:
+        return None
+    return new_model.createIfcPropertySingleValue(
+        name, description, new_model.createIfcReal(value), None
+    )
+
+
+def ratio_property(
+    new_model: Any, name: str, description: str, value: float | None
+) -> Any | None:
+    """An ``IfcPropertySingleValue`` wrapping a positive ratio, or None."""
+    if value is None:
+        return None
+    return new_model.createIfcPropertySingleValue(
+        name, description, new_model.createIfcPositiveRatioMeasure(value), None
+    )
+
+
+def area_property(
+    new_model: Any, name: str, description: str, value: float | None
+) -> Any | None:
+    """An ``IfcPropertySingleValue`` wrapping an area in m², or None."""
+    if value is None:
+        return None
+    return new_model.createIfcPropertySingleValue(
+        name, description, new_model.createIfcAreaMeasure(value), None
+    )
+
+
+def label_property(
+    new_model: Any, name: str, description: str, value: str | None
+) -> Any | None:
+    """An ``IfcPropertySingleValue`` wrapping a text label, or None."""
+    if not value:
+        return None
+    return new_model.createIfcPropertySingleValue(
+        name, description, new_model.createIfcLabel(value), None
+    )
+
+
+def boolean_property(
+    new_model: Any, name: str, description: str, value: bool | None
+) -> Any | None:
+    """An ``IfcPropertySingleValue`` wrapping a boolean, or None."""
+    if value is None:
+        return None
+    return new_model.createIfcPropertySingleValue(
+        name, description, new_model.createIfcBoolean(value), None
+    )
+
+
+def attach_properties(
+    new_model: Any, element: Any, set_name: str, properties: list[Any]
+) -> None:
+    """Attach pre-built properties to ``element`` in a named property set."""
+    properties = [prop for prop in properties if prop is not None]
+    if not properties:
+        return
+    property_set = new_model.createIfcPropertySet(
+        ifcopenshell.guid.new(), None, set_name, None, properties
     )
     new_model.createIfcRelDefinesByProperties(
-        ifcopenshell.guid.new(), None, None, None, [proxy], quantity_set
+        ifcopenshell.guid.new(), None, None, None, [element], property_set
+    )
+
+
+def surface_style(new_model: Any, name: str, rgb: tuple[float, float, float]) -> Any:
+    """An opaque ``IfcSurfaceStyle`` with a flat shading of ``rgb``."""
+    style = ifcopenshell.api.style.add_style(new_model, name=name)
+    ifcopenshell.api.style.add_surface_style(
+        new_model,
+        style=style,
+        ifc_class="IfcSurfaceStyleShading",
+        attributes={
+            "SurfaceColour": {
+                "Name": None,
+                "Red": rgb[0],
+                "Green": rgb[1],
+                "Blue": rgb[2],
+            },
+            "Transparency": 0.0,
+        },
+    )
+    return style
+
+
+def assign_surface_style(new_model: Any, element: Any, style: Any) -> None:
+    """Style every body representation item of ``element`` with ``style``."""
+    representation = element.Representation.Representations[0]
+    ifcopenshell.api.style.assign_representation_styles(
+        new_model, shape_representation=representation, styles=[style]
     )
 
 
@@ -427,7 +617,9 @@ def result_storey(
     """Resolve the source storey of ``host_express_id`` and its replica.
 
     Returns ``(source_storey_ref, new_storey)``; ``(None, None)`` when the host
-    is unresolvable or not contained in a replicated storey.
+    is unresolvable, not contained in a source storey, or its storey was not
+    replicated into the new model (so the proxy would have no spatial
+    containment to report).
     """
     parsed = split_expr_key(host_express_id)
     if parsed is None:
@@ -446,6 +638,8 @@ def result_storey(
     if source_storey is None:
         return None, None
     new_storey = (storey_maps.get(slug) or {}).get(source_storey.id())
+    if new_storey is None:
+        return None, None
     return f"{slug}:expr:{source_storey.id()}", new_storey
 
 
@@ -579,11 +773,17 @@ def process_triangles(
     def extract(shape: Any) -> None:
         nonlocal counter
         outline_2d = _closed_ring(shape.exterior)
+        if len(outline_2d) < 3:
+            # An eroded sliver or empty result must not emit a face with fewer
+            # than 3 vertices (IFC requires >= 3).
+            return
         vertices = _transform_2d_to_3d(outline_2d, u, v, origin).tolist()
         outline_indices = [i + 1 for i in range(len(vertices))]
         hole_indices = []
         for interior in shape.interiors:
             hole_2d = _closed_ring(interior)
+            if len(hole_2d) < 3:
+                continue
             hole_vertices = _transform_2d_to_3d(hole_2d, u, v, origin).tolist()
             start_index = len(vertices) + 1
             vertices.extend(hole_vertices)
@@ -685,15 +885,28 @@ __all__ = [
     "_merge_close_polygons",
     "add_area_quantity",
     "add_georeferencing",
+    "add_length_quantity",
     "add_volume_quantity",
+    "area_property",
+    "area_quantity",
+    "assign_surface_style",
+    "attach_properties",
+    "attach_quantities",
     "body_context",
+    "boolean_property",
     "build_polygonal_face_set",
     "create_model_shell",
     "face_normals",
+    "label_property",
+    "length_property",
+    "length_quantity",
     "local_placement",
     "planar_groups",
     "polygonal_face_pairs",
     "process_triangles",
+    "ratio_property",
+    "real_property",
     "replicate_spatial_structure",
     "result_storey",
+    "surface_style",
 ]

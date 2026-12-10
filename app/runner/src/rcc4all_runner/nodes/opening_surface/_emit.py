@@ -65,11 +65,12 @@ def _emit_opening(
     emits several entries (spaces on both sides), each with its own mesh.
     """
     area, width, height, depth = _dims(cap_info, mesh) if dims is None else dims
-    geometry_key = cache_mesh(
-        context,
-        mesh,
-        object_id=object_id or f"opening_surface_{refs.slug}_{refs.entity.id()}",
-    )
+    object_id = object_id or f"opening_surface_{refs.slug}_{refs.entity.id()}"
+    if context.node_id:
+        # Different node instances touching the same opening must not collide in
+        # the shared cache, so the owning workflow-node id disambiguates the key.
+        object_id = f"{object_id}_{context.node_id}"
+    geometry_key = cache_mesh(context, mesh, object_id=object_id)
     return OpeningSurface(
         express_id=refs.opening_ref,
         guid=refs.guid,

@@ -143,7 +143,10 @@ def _loft_open_ring(
 
     # Genuine open ring (a floor-reaching door / non-planar rim): keep the tube
     # reveal-band clip, which bounds the synthesized far cap to the wall opening.
-    far_ring = near_ring + depth * cap_normal
+    # ``-depth`` crosses INTO the host (the wall lies along ``-cap_normal``),
+    # matching the wedge fallback and ``_wall_faces_along``; ``+depth`` would
+    # extrude the far cap into empty air beyond the outward-facing cap.
+    far_ring = near_ring - depth * cap_normal
     if tube is not None:
         far_ring = _cut_ring_by_tube(near_ring, far_ring, tube, cap_normal)
     return _loft_polygons(near_ring, far_ring, report=report)

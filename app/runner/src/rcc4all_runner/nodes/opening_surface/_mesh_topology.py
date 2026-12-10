@@ -130,7 +130,11 @@ def _weld_positions(
     """
     tol = _COINCIDENT_VERTS_EPS
     cell = tol
-    grid: dict[tuple[int, int, int], int] = {}
+    # Each cell stores every representative it has ever been assigned, so a
+    # second point in the same cell (within ``√3·tol``) no longer overwrites the
+    # first. Without that a third point coincident with the first can miss the
+    # weld and leave a seam/hole.
+    grid: dict[tuple[int, int, int], list[int]] = {}
     representative: dict[int, int] = {}
     for v in referenced:
         iv = int(v)
@@ -144,12 +148,16 @@ def _weld_positions(
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
                 for dz in (-1, 0, 1):
-                    found = grid.get((key[0] + dx, key[1] + dy, key[2] + dz))
-                    if (
-                        found is not None
-                        and np.linalg.norm(vertices[found] - vertices[iv]) < tol
-                    ):
-                        rep = found
+                    cell_reps = grid.get((key[0] + dx, key[1] + dy, key[2] + dz))
+                    if not cell_reps:
+                        continue
+                    for found in cell_reps:
+                        if (
+                            np.linalg.norm(vertices[found] - vertices[iv]) < tol
+                        ):
+                            rep = found
+                            break
+                    if rep is not None:
                         break
                 if rep is not None:
                     break
@@ -157,7 +165,7 @@ def _weld_positions(
                 break
         if rep is None:
             rep = iv
-            grid[key] = rep
+            grid.setdefault(key, []).append(rep)
         representative[iv] = rep
     order = np.sort(np.unique([representative[v] for v in referenced]))
     remap = {rep: new for new, rep in enumerate(order)}

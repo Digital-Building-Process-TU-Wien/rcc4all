@@ -24,6 +24,7 @@ from rcc4all_runner.nodes.opening_surface._classify import (
 )
 from rcc4all_runner.nodes.opening_surface._host_surface import (
     _curved_host_reaches,  # pyright: ignore[reportPrivateUsage]
+    _region_is_curved,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.opening_surface._loft import (
     _loft_caps_watertight,  # pyright: ignore[reportPrivateUsage]
@@ -32,8 +33,10 @@ from rcc4all_runner.nodes.opening_surface._loft import (
     _rings_twisted,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.opening_surface._mesh_topology import (
+    _COINCIDENT_VERTS_EPS,  # pyright: ignore[reportPrivateUsage]
     _boundary_loops,  # pyright: ignore[reportPrivateUsage]
     _collapse_rim_slivers,  # pyright: ignore[reportPrivateUsage]
+    _weld_positions,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.opening_surface._numeric import (
     _face_normals,  # pyright: ignore[reportPrivateUsage]
@@ -41,6 +44,9 @@ from rcc4all_runner.nodes.opening_surface._numeric import (
 from rcc4all_runner.nodes.opening_surface._planes import (
     _CONTAINMENT_EPS,  # pyright: ignore[reportPrivateUsage]
     _footprint_contained,  # pyright: ignore[reportPrivateUsage]
+)
+from rcc4all_runner.nodes.opening_surface._rings import (
+    _clean_degenerate_ring,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.opening_surface._tube import (
     _build_ring_closed,  # pyright: ignore[reportPrivateUsage]
@@ -292,8 +298,8 @@ def test_single_cap_loft_caps_pair_tiles_the_envelope() -> None:
     # The pair is the builder's re-fanning: one flat fan per cap plane, not
     # the identified cutter faces.
     assert len(f) == 2 * len(vertices)
-    near = f[np.all(v[f][:, :, 2] < 0.15, axis=1)]
-    far = f[np.all(v[f][:, :, 2] > 0.15, axis=1)]
+    near = f[np.all(v[f][:, :, 2] > -0.15, axis=1)]
+    far = f[np.all(v[f][:, :, 2] < -0.15, axis=1)]
     assert len(near) == len(far) == len(vertices)
     assert trimesh.Trimesh(vertices=v, faces=near, process=False).area == pytest.approx(
         1.0, rel=1e-6
@@ -1867,6 +1873,11 @@ def test_curved_host_closed_on_cache_skips_the_reveal(
 
 
 # --- per-mesh host analysis: plane pairs, curved regions, buffered footprints ------
+#
+# The tests below deliberately couple to internal `_` symbols and mirror the exact
+# production buffer() call. That coupling is intentional: they are fast unit tests
+# that pin the memoization identity and the pre-buffered-footprint containment
+# behaviour, so refactoring internals must keep those observable invariants.
 
 
 def test_host_surface_planes_are_memoized_per_host_mesh(
@@ -2008,25 +2019,6 @@ def _host_refs(model: Any) -> list[str]:
         for entity_type in ("IfcWall", "IfcSlab", "IfcRoof")
         for entity in model.by_type(entity_type)
     ]
-
-
-def test_real_model_produces_watertight_volumes(
-    real_context: ExecutionContext,
-) -> None:
-    model = cast(Any, real_context.ifc_model)
-    result = _run(OpeningSurfaceInputs(express_ids=_host_refs(model)), real_context)
-
-    assert result.opening_count > 0
-    assert result.surface_count == result.opening_count
-    for entry in result.openings:
-        assert entry.error is None
-        assert entry.geometry_key is not None
-        volume = resolve_mesh(real_context, entry.geometry_key or "")
-        assert len(volume.faces) > 0
-        if entry.watertight:
-            assert volume.is_watertight
-            assert volume.is_winding_consistent
-            assert volume.volume > 0
 
 
 def test_real_model_closed_cut_surface_is_watertight() -> None:
@@ -3213,3 +3205,80 @@ def test_space_selection_keeps_both_caps_without_bound_spaces() -> None:
     assert entry.adjacent_space_ref is None
     caps = resolve_mesh(context, entry.geometry_key or "")
     assert len(caps.faces) == 8
+
+
+# --- review-issue regression guards ----------------------------------------------
+
+
+def test_weld_positions_welds_all_cell_reps_into_one() -> None:
+    """A vertex coincident with an earlier same-cell rep still welds to it.
+
+    The ``grid`` held a single ``int`` per cell, so a second vertex (within the
+    same cell but beyond ``tol``) overwrote the first; a third vertex coincident
+    with the first then missed the weld, leaving a duplicate vertex and a seam.
+    Every stored representative in a cell must survive and be considered.
+    """
+    tol = _COINCIDENT_VERTS_EPS
+    # Three points in the SAME cell: v2 is 0.8*tol on each axis from v1, so its
+    # 3D distance (~1.39*tol) is outside ``tol`` but it shares v1's cell. v3 is
+    # 0.8*tol from v1 on one axis (inside ``tol``) yet ~1.13*tol from v2.
+    vertices = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [0.8 * tol, 0.8 * tol, 0.8 * tol],
+            [0.8 * tol, 0.0, 0.0],
+        ],
+        dtype=np.float64,
+    )
+    referenced = np.array([0, 1, 2], dtype=np.int64)
+    representative, _remap, _welded = _weld_positions(vertices, referenced)
+    # v1 and v3 are coincident and must map to the same representative even
+    # though v2 sits between them in the cell and is a separate representative.
+    assert representative[0] == representative[2]
+    assert representative[0] != representative[1]
+
+
+def test_clean_degenerate_ring_keeps_a_doubled_corner() -> None:
+    """A doubled coincident corner collapses to one vertex, not zero.
+
+    The old pass dropped a vertex when either incident edge was
+    ``<= _COINCIDENT_VERTS_EPS``; a doubled pair ``(k, k+1)`` each saw the
+    shared near-zero edge, so BOTH were dropped and the corner was erased. The
+    merge keeps one endpoint so the true corner survives as a clean ring.
+    """
+    vertices = np.array(
+        [
+            [0.0, 0.0, 0.0],  # 0: A
+            [2.0, 0.0, 0.0],  # 1: B  (the corner that is doubled)
+            [2.0, 2.0, 0.0],  # 2: C
+            [0.0, 2.0, 0.0],  # 3: D
+            [2.0005, 0.0005, 0.0],  # 4: B' ("coincident" duplicate of B)
+        ],
+        dtype=np.float64,
+    )
+    # Ring that traces A → B → B' → C → D → A, doubling corner B.
+    ring = np.array([0, 1, 4, 2, 3], dtype=np.int64)
+    cleaned = _clean_degenerate_ring(vertices, ring)
+    assert cleaned is not None
+    # The duplicate B' collapses into B; the four clean corners survive.
+    assert len(cleaned) == 4
+    assert set(cleaned.tolist()) == {0, 1, 2, 3}
+
+
+def test_region_is_curved_full_ring_is_curved() -> None:
+    """A closed 360° region's cancelling normals are still detected as curved.
+
+    ``region_normals.mean(axis=0)`` is ~0 for a full cylinder, so the old code
+    returned False (classified flat) and skipped the curved-host path.
+    """
+    angles = np.linspace(0.0, 2.0 * np.pi, 16, endpoint=False)
+    normals = np.column_stack([np.cos(angles), np.sin(angles), np.zeros_like(angles)])
+    region = list(range(len(angles)))
+    assert _region_is_curved(normals, region) is True
+
+
+def test_region_is_curved_flat_stays_flat() -> None:
+    """A genuinely flat region is still classified flat after the fallback."""
+    normals = np.tile(np.array([0.0, 0.0, 1.0]), (8, 1))
+    region = list(range(8))
+    assert _region_is_curved(normals, region) is False

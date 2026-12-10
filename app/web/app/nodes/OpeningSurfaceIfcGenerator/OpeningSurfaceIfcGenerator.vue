@@ -16,6 +16,11 @@ const { t } = useI18n()
 if (!node.value.data.settings) {
   node.value.data.settings = { output_filename: 'opening_surface_model.ifc' }
 }
+else {
+  // A newly hydrated node (or one saved with an empty/partial settings object)
+  // may omit the field; pad it so the filename input is never blank.
+  node.value.data.settings.output_filename ??= 'opening_surface_model.ifc'
+}
 
 const result = computed(() => node.value.data.result)
 const elementCount = computed(() => result.value?.element_count)

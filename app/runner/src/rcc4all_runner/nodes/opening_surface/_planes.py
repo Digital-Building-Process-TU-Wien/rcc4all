@@ -164,9 +164,14 @@ def _clip_to_slab(
     dt = t_max - t_min
     if dt <= 0.0:
         return None
+    # Centre the slab on the footprint's bounding-box midpoint, not its vertex
+    # mean: an asymmetric vertex distribution shifts ``np.mean`` past the
+    # ``_CLIP_EPSILON`` margin and silently clips valid geometry on one side.
+    u_min, u_max = float((vertices @ axis_u).min()), float((vertices @ axis_u).max())
+    v_min, v_max = float((vertices @ axis_v).min()), float((vertices @ axis_v).max())
     origin = (
-        float(np.mean(vertices @ axis_u)) * axis_u
-        + float(np.mean(vertices @ axis_v)) * axis_v
+        0.5 * (u_min + u_max) * axis_u
+        + 0.5 * (v_min + v_max) * axis_v
         + (t_min + t_max) * 0.5 * host_normal
     )
     transform = np.eye(4)

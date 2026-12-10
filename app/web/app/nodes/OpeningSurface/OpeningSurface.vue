@@ -5,19 +5,47 @@ import { useScopedNode } from '~/composables/useScopedNode'
 
 type OpeningSurfaceNode = SchemaNodeType<'opening_surface'>
 
+// The schema data omits the editor-only binding bookkeeping; add it so the
+// component can read and clear the Spaces input binding.
+type OpeningSurfaceNodeData = OpeningSurfaceNode['data'] & {
+  input_bindings?: Record<string, string>
+}
+type OpeningSurfaceScopedNode = Omit<OpeningSurfaceNode, 'data'> & { data: OpeningSurfaceNodeData }
+
 interface Props {
   node: OpeningSurfaceNode
 }
 
 const props = defineProps<Props>()
 
-const node = useScopedNode<OpeningSurfaceNode>(props.node.id)
+const node = useScopedNode<OpeningSurfaceScopedNode>(props.node.id)
 
 const { t } = useI18n()
 
 if (!node.value.data.settings) {
   node.value.data.settings = { output_type: 'envelope', space_surface: 'facing_space' }
 }
+else {
+  // A newly hydrated node (or one saved with an empty/partial settings object)
+  // may carry only some of the fields; pad the missing ones so the selects are
+  // never blank.
+  node.value.data.settings.output_type ??= 'envelope'
+  node.value.data.settings.space_surface ??= 'facing_space'
+}
+
+// Space selection is only allowed for the "caps" output type
+// (app/runner .../opening_surface/opening_surface.py). Switching away from
+// "caps" disables the space-binding row, so drop any stale binding rather than
+// leaving the workflow to fail on a still-bound input.
+watch(() => node.value.data.settings?.output_type, (outputType) => {
+  if (outputType !== 'caps') {
+    const bindings = { ...node.value.data.input_bindings }
+    if (bindings.space_express_ids) {
+      delete bindings.space_express_ids
+      node.value.data.input_bindings = bindings
+    }
+  }
+})
 
 const outputTypes = [
   { value: 'envelope', labelKey: 'node.openingSurface.typeEnvelope' },

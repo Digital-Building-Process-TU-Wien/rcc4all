@@ -39,6 +39,7 @@ packages = ["src/rcc4all_runner"]
 
 [tool.pytest.ini_options]
 testpaths = [
+    "src/rcc4all_runner/util",
     "src/rcc4all_runner/nodes",
     "tests",
 ]

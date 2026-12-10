@@ -140,6 +140,11 @@ def _reveal_host_mesh(
             mesh = reshape_flat(geometry.verts, geometry.faces)  # pyright: ignore[reportAttributeAccessIssue]
         except Exception:
             mesh = None
+        if mesh is not None and len(mesh.faces) == 0:
+            # An empty re-tessellation (a host with no tessellatable body)
+            # yields an empty non-``None`` Trimesh; memoizing it would shadow a
+            # valid cached host mesh. Fall back to the cached host instead.
+            mesh = None
         memo[host_ref] = mesh if mesh is not None else _host_mesh(context, host_ref)
         return memo[host_ref]
     memo[host_ref] = _host_mesh(context, host_ref)
@@ -284,8 +289,17 @@ def _region_is_curved(normals: np.ndarray, region: list[int]) -> bool:
     mean_normal = region_normals.mean(axis=0)
     length = float(np.linalg.norm(mean_normal))
     if length <= 1e-10:
-        return False
-    mean_normal = mean_normal / length
+        # A full 360° region's radial normals cancel, so the mean is ~0. Fall
+        # back to a single face normal as the reference and still test the
+        # deviation, so a closed cylinder is curved and a flat region stays
+        # flat rather than being misclassified as flat.
+        ref = region_normals[0]
+        ref_len = float(np.linalg.norm(ref))
+        if ref_len <= 1e-10:
+            return False
+        mean_normal = ref / ref_len
+    else:
+        mean_normal = mean_normal / length
     return bool((np.abs(region_normals @ mean_normal) < _CURVED_REGION_COS).any())
 
 

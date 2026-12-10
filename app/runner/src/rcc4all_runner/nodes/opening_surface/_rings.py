@@ -63,18 +63,37 @@ def _clean_degenerate_ring(vertices: np.ndarray, ring: np.ndarray) -> np.ndarray
     it and the point lies on a short stub. Dropping such a vertex merges the two
     edges and recovers the true polygon without changing its shape.
 
-    A vertex is removed only when BOTH hold: its two incident edges are
-    near-collinear (same direction, ``cos >= _COLLINEAR_COS``) AND one of them is
-    a short stub (``<= _SLIVER_EDGE_LEN``), so a genuine corner with an angle is
-    never simplified. This keeps at least three vertices; returns ``None`` when a
-    valid ring cannot be produced (the caller then keeps the resampling loft).
+    Coincident consecutive vertices are first collapsed to one representative
+    (so a doubled corner keeps its position instead of dropping both ends of the
+    shared near-zero edge). Then a vertex is removed only when BOTH hold: its two
+    incident edges are near-collinear (same direction, ``cos >= _COLLINEAR_COS``)
+    AND one of them is a short stub (``<= _SLIVER_EDGE_LEN``), so a genuine corner
+    with an angle is never simplified. This keeps at least three vertices; returns
+    ``None`` when a valid ring cannot be produced (the caller then keeps the
+    resampling loft).
     """
     ring = np.asarray(ring, int)
     pts = np.asarray(vertices[ring], dtype=np.float64)
     n = len(pts)
     if n < 4:
         return ring
-    kept = list(range(n))
+    # First collapse coincident consecutive vertices into one representative.
+    # A doubled corner (k, k+1) shares a near-zero edge: dropping BOTH (as the
+    # old per-vertex test did, since each sees the shared tiny edge) erased the
+    # corner. Keeping one endpoint recovers the true polygon unchanged.
+    kept: list[int] = []
+    for i in range(n):
+        if kept and np.linalg.norm(pts[i] - pts[kept[-1]]) <= _COINCIDENT_VERTS_EPS:
+            continue
+        kept.append(i)
+    # Close the loop: drop a trailing vertex that duplicates the first.
+    if (
+        len(kept) > 1
+        and np.linalg.norm(pts[kept[-1]] - pts[kept[0]]) <= _COINCIDENT_VERTS_EPS
+    ):
+        kept.pop()
+    if len(kept) < 3:
+        return None
     changed = True
     while changed and len(kept) >= 3:
         changed = False
@@ -88,12 +107,8 @@ def _clean_degenerate_ring(vertices: np.ndarray, ring: np.ndarray) -> np.ndarray
             backward = pts[following] - pts[index]
             forward_len = float(np.linalg.norm(forward))
             backward_len = float(np.linalg.norm(backward))
-            if (
-                forward_len <= _COINCIDENT_VERTS_EPS
-                or backward_len <= _COINCIDENT_VERTS_EPS
-            ):
-                changed = True
-                continue
+            # After the merge every consecutive edge exceeds eps; only the
+            # near-collinear short stub remains to drop.
             collinear = float((forward / forward_len) @ (backward / backward_len))
             if (
                 collinear >= _COLLINEAR_COS

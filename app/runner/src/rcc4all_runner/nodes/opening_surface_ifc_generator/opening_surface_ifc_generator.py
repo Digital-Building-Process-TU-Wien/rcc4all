@@ -22,6 +22,7 @@ from rcc4all_runner.util.ifc_export import (
     replicate_spatial_structure,
     result_storey,
 )
+from rcc4all_runner.util.paths import output_file_path
 
 
 class OpeningSurfaceIfcGeneratorSettings(NodeModel):
@@ -99,8 +100,9 @@ class OpeningSurfaceIfcElementResult(NodeModel):
         default=None,
         title="Storey reference",
         description=(
-            "Qualified reference of the source building storey the proxy was "
-            "contained in, or None when the host is not inside a storey."
+            "Qualified reference of the source building storey replicated in "
+            "the result and containing the proxy, or None when the host is not "
+            "inside a storey or its storey was not replicated."
         ),
     )
     area: float | None = Field(
@@ -152,7 +154,9 @@ async def opening_surface_ifc_generator(
             "execution context."
         )
 
-    new_model = create_model_shell("Opening Surface Result", source_models=context.models)
+    new_model = create_model_shell(
+        "Opening Surface Result", source_models=context.models
+    )
     storey_maps = replicate_spatial_structure(context, new_model)
     body_ctx = body_context(new_model)
 
@@ -171,7 +175,9 @@ async def opening_surface_ifc_generator(
 
     output_dir = Path(context.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / settings.output_filename
+    output_path = output_file_path(
+        output_dir, settings.output_filename, default="opening_surface_model.ifc"
+    )
     new_model.write(str(output_path))
 
     storey_count = len(
