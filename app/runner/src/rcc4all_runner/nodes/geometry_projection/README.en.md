@@ -24,6 +24,11 @@ retained.
   input to a collision or measurement check.
 - Project an intersection mesh (from the `collision` node) onto a plane for further analysis.
 
+**Footprint overlap checks**: to detect overlap between projected footprints with the
+`collision` node, set its `collision_domain` setting to `planar` — flat footprints are
+non-watertight, so the default `solid` domain can only decide them via the FCL fallback
+and cannot produce intersection meshes.
+
 ## Settings
 
 ### Projection normal

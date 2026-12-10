@@ -26,6 +26,11 @@ und kleine Zwischenräume zwischen Regionen erhalten bleiben.
   einen Kollisions- oder Messungs-Check verwenden.
 - Eine Schnittmenge (aus dem `collision`-Node) für weitere Analysen auf eine Ebene projizieren.
 
+**Grundriss-Überlappungsprüfung**: Um Überlappungen zwischen projizierten Grundrissen mit dem
+`collision`-Node zu erkennen, setzen Sie dessen Einstellung `collision_domain` auf `planar` —
+flache Grundrisse sind nicht wasserdicht, daher kann die Standard-Domäne `solid` sie nur über
+den FCL-Fallback entscheiden und keine Schnittmengennetze erzeugen.
+
 ## Einstellungen
 
 ### Projektionsnormale

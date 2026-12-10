@@ -358,11 +358,15 @@
     },
     "collision": {
       "title": "Kollision",
-      "description": "Kollisionserkennung zwischen Geometrien. Testet jede Referenz A gegen jede Referenz B (kartesisches Produkt). Verbinden Sie list_a / list_b von vorgelagerten Nodes; ein nicht-verbundener Input fällt auf das gesamte Modell zurück.",
+      "description": "Kollisionserkennung zwischen Geometrien. Testet jede Referenz A gegen jede Referenz B (kartesisches Produkt). Verbinden Sie list_a / list_b von vorgelagerten Nodes.",
+      "domain": "Kollisionsdomäne",
+      "domainSolid": "Solid (volumetrische Kollision)",
+      "domainPlanar": "Planar (2D-Grundriss-Überlappung)",
+      "domainHelp": "Solid erkennt volumetrische Kollisionen (Boolesche Schnittmenge, FCL-Fallback). Planar erkennt koplanare 2D-Überlappungen, z. B. zwischen projizierten Grundrissen.",
       "mode": "Modus",
       "modeBoolean": "Boolean (nur Kollisionen melden)",
       "modeIntersectionMesh": "Überlappungsgeometrie speichern",
-      "modeHelp": "Boolean meldet, welche Paare kollidieren. Die Überlappungsgeometrie speichert zusätzlich die Schnittgeometrie unter im Cache."
+      "modeHelp": "Boolean meldet, welche Paare kollidieren. Die Überlappungsgeometrie speichert zusätzlich die Schnittgeometrie im Cache."
     },
     "concatString": {
       "title": "Node Zeichenketten verketten",
