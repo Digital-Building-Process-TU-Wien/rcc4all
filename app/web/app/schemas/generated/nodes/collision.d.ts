@@ -9,10 +9,6 @@ export interface CollisionNodeSchema {
      * 'boolean' reports which pairs collide without storing intersection geometry. 'intersection_mesh' additionally stores each collision's intersection mesh in the geometry cache under a deterministic key (documented in the README).
      */
     mode?: ('boolean' | 'intersection_mesh')
-    /**
-     * 'auto' (default) resolves each pair by its geometry: volumetric pairs run the solid pipeline (watertight repair, boolean intersection, FCL fallback), coplanar flat pairs use 2D footprint overlap, and a volumetric x planar pair is decided by slicing the volumetric mesh on the planar side's plane. 'solid' forces the volumetric pipeline for every pair (flat geometry is FCL-decided, without intersection meshes). 'planar' decides every pair on planes: volumetric partners are sliced, volumetric pairs are reported as errors.
-     */
-    collision_domain?: ('auto' | 'solid' | 'planar')
   }
   result: {
     /**
@@ -22,7 +18,7 @@ export interface CollisionNodeSchema {
       [k: string]: string[]
     }
     /**
-     * Pairs whose collision could not be decided (e.g. non-watertight, boolean failure, non-parallel planes, or both meshes volumetric in the planar domain).
+     * Pairs whose collision could not be decided (e.g. non-watertight, boolean failure, non-parallel planes, or a failed slice with FCL unavailable).
      */
     errors?: {
       /**
@@ -34,12 +30,12 @@ export interface CollisionNodeSchema {
        */
       key_b: string
       /**
-       * Error reason, e.g. 'non-watertight' or 'boolean failed: ...' in the solid pipeline, 'not coplanar' or 'planar intersection failed: ...' between planar meshes, 'slice failed: ...' when a volumetric mesh could not be sliced on a planar partner's plane and FCL could not decide either, or 'both meshes are volumetric' for volumetric pairs in the planar domain.
+       * Error reason, e.g. 'non-watertight' or 'boolean failed: ...' in the solid pipeline, 'not coplanar' or 'planar intersection failed: ...' between planar meshes, or 'slice failed: ...' when a volumetric mesh could not be sliced on a planar partner's plane and FCL could not decide either.
        */
       error: string
     }[]
     /**
-     * Only populated in 'intersection_mesh' mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh was stored: 'inter:intersection_{key_a}_{key_b}' in every domain (a '_n' suffix is appended when the base key is already occupied). A null value signals a collision decided without a storable mesh (FCL-decided, or a failed triangulation). Empty in 'boolean' mode.
+     * Only populated in 'intersection_mesh' mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '_n' suffix is appended when the base key is already occupied). A null value signals a collision decided without a storable mesh (FCL-decided, or a failed triangulation). Empty in 'boolean' mode.
      */
     intersection_meshes?: {
       [k: string]: (string | null)

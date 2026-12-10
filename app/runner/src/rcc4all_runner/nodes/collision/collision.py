@@ -29,8 +29,8 @@ from rcc4all_runner.util.references import EXPR_KIND, split_expr_key, split_refe
 VOLUME_TOLERANCE = 1e-9
 AGGREGATION_REL_TYPES = ("IfcRelAggregates", "IfcRelNests")
 
-# Planar collision domain: coplanarity classification constants (documented in
-# the README and pinned by boundary tests).
+# Planar pipeline: coplanarity classification constants (documented in the
+# README and pinned by boundary tests).
 PLANARITY_TOLERANCE = (
     1e-9  # relative: SVD off-plane spread vs. the mesh's bbox diagonal
 )
@@ -54,19 +54,6 @@ class CollisionSettings(NodeModel):
             "'boolean' reports which pairs collide without storing intersection geometry. "
             "'intersection_mesh' additionally stores each collision's intersection mesh in the "
             "geometry cache under a deterministic key (documented in the README)."
-        ),
-    )
-    collision_domain: Literal["auto", "solid", "planar"] = Field(
-        default="auto",
-        title="Collision Domain",
-        description=(
-            "'auto' (default) resolves each pair by its geometry: volumetric pairs run the "
-            "solid pipeline (watertight repair, boolean intersection, FCL fallback), "
-            "coplanar flat pairs use 2D footprint overlap, and a volumetric x planar pair is "
-            "decided by slicing the volumetric mesh on the planar side's plane. 'solid' "
-            "forces the volumetric pipeline for every pair (flat geometry is FCL-decided, "
-            "without intersection meshes). 'planar' decides every pair on planes: volumetric "
-            "partners are sliced, volumetric pairs are reported as errors."
         ),
     )
 
@@ -106,9 +93,8 @@ class CollisionError(NodeModel):
         description=(
             "Error reason, e.g. 'non-watertight' or 'boolean failed: ...' in the solid "
             "pipeline, 'not coplanar' or 'planar intersection failed: ...' between planar "
-            "meshes, 'slice failed: ...' when a volumetric mesh could not be sliced on a "
-            "planar partner's plane and FCL could not decide either, or 'both meshes are "
-            "volumetric' for volumetric pairs in the planar domain."
+            "meshes, or 'slice failed: ...' when a volumetric mesh could not be sliced on a "
+            "planar partner's plane and FCL could not decide either."
         ),
     )
 
@@ -122,7 +108,7 @@ class CollisionResult(NodeModel):
     errors: list[CollisionError] = Field(
         default=[],
         title="Errors",
-        description="Pairs whose collision could not be decided (e.g. non-watertight, boolean failure, non-parallel planes, or both meshes volumetric in the planar domain).",
+        description="Pairs whose collision could not be decided (e.g. non-watertight, boolean failure, non-parallel planes, or a failed slice with FCL unavailable).",
     )
     intersection_meshes: dict[str, str | None] = Field(
         default={},
@@ -130,8 +116,8 @@ class CollisionResult(NodeModel):
         description=(
             "Only populated in 'intersection_mesh' mode. Maps a pair key "
             "'{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh "
-            "was stored: 'inter:intersection_{key_a}_{key_b}' in every domain (a '_n' suffix "
-            "is appended when the base key is already occupied). A null value signals a "
+            "was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '_n' "
+            "suffix is appended when the base key is already occupied). A null value signals a "
             "collision decided without a storable mesh (FCL-decided, or a failed "
             "triangulation). Empty in 'boolean' mode."
         ),
@@ -321,7 +307,7 @@ def _plane_basis(normal: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _classify_mesh(mesh: trimesh.Trimesh) -> _PlanarMesh | Literal["volumetric"] | None:
-    """Classify one mesh for per-pair collision-domain resolution.
+    """Classify one mesh for automatic per-pair pipeline resolution.
 
     Fits the best-fit plane through the vertex centroid via SVD. Returns the
     mesh's plane frame plus its unioned 2D footprint polygon for planar meshes,
@@ -627,31 +613,29 @@ async def collision(
             _aggregation_exclusions(model) if model is not None else frozenset()
         )
 
-    # Auto/planar domains: classify every unique mesh once, before the pair
-    # loop - planar (with plane frame and footprint polygon), volumetric, or
-    # degenerate (absent from both maps: never colliding, skipped silently).
-    # The solid domain skips classification: every pair runs the solid pipeline.
-    classify = settings.collision_domain != "solid"
+    # Automatic per-pair resolution: classify every unique mesh once, before
+    # the pair loop - planar (with plane frame and footprint polygon),
+    # volumetric, or degenerate (absent from both maps: never colliding,
+    # skipped silently).
     planar_meshes: dict[str, _PlanarMesh] = {}
     volumetric_keys: set[str] = set()
-    if classify:
-        classified: set[str] = set()
-        for key in (*keys_a, *keys_b):
-            if key in classified:
-                continue
-            classified.add(key)
-            info = _classify_mesh(resolve_mesh(context, key))
-            if isinstance(info, _PlanarMesh):
-                planar_meshes[key] = info
-            elif info == VOLUMETRIC:
-                volumetric_keys.add(key)
+    classified: set[str] = set()
+    for key in (*keys_a, *keys_b):
+        if key in classified:
+            continue
+        classified.add(key)
+        info = _classify_mesh(resolve_mesh(context, key))
+        if isinstance(info, _PlanarMesh):
+            planar_meshes[key] = info
+        elif info == VOLUMETRIC:
+            volumetric_keys.add(key)
 
     collisions: dict[str, list[str]] = {}
     errors: list[CollisionError] = []
     intersection_meshes: dict[str, str | None] = {}
 
-    # Slice machinery caches (auto/planar): watertight repair once per
-    # volumetric key, cross-section once per (mesh, plane).
+    # Slice machinery caches: watertight repair once per volumetric key,
+    # cross-section once per (mesh, plane).
     repair_cache: dict[str, trimesh.Trimesh | None] = {}
     slice_cache: dict[tuple[str, PlaneSignature], _CrossSection] = {}
 
@@ -664,9 +648,8 @@ async def collision(
 
             info_a = planar_meshes.get(key_a)
             info_b = planar_meshes.get(key_b)
-            if classify and (
-                (info_a is None and key_a not in volumetric_keys)
-                or (info_b is None and key_b not in volumetric_keys)
+            if (info_a is None and key_a not in volumetric_keys) or (
+                info_b is None and key_b not in volumetric_keys
             ):
                 # Degenerate input (empty, line-like, zero-area footprint):
                 # never colliding, skipped silently in every pipeline.
@@ -678,61 +661,96 @@ async def collision(
             if not aabb_overlap(mesh_a, mesh_b):
                 continue
 
-            if classify:
-                if info_a is not None and info_b is not None:
-                    # Planar x planar: coplanar 2D footprint intersection.
-                    pair_diagonal = float(
-                        np.linalg.norm(
-                            np.maximum(info_a.bounds[1], info_b.bounds[1])
-                            - np.minimum(info_a.bounds[0], info_b.bounds[0])
+            if info_a is not None and info_b is not None:
+                # Planar x planar: coplanar 2D footprint intersection.
+                pair_diagonal = float(
+                    np.linalg.norm(
+                        np.maximum(info_a.bounds[1], info_b.bounds[1])
+                        - np.minimum(info_a.bounds[0], info_b.bounds[0])
+                    )
+                )
+                relation = _plane_relation(
+                    info_a.normal,
+                    info_a.offset,
+                    info_b.normal,
+                    info_b.offset,
+                    pair_diagonal,
+                )
+                if relation == "not_parallel":
+                    errors.append(
+                        CollisionError(key_a=key_a, key_b=key_b, error="not coplanar")
+                    )
+                    continue
+                if relation == "parallel_distinct":
+                    # Parallel planes that only the prefilter tolerance let
+                    # through: non-colliding, no error.
+                    continue
+
+                polygon_b = affine_transform(
+                    info_b.polygon, _pair_frame_transform(info_a, info_b)
+                )
+                try:
+                    overlap = info_a.polygon.intersection(polygon_b)
+                except Exception as exc:
+                    errors.append(
+                        CollisionError(
+                            key_a=key_a,
+                            key_b=key_b,
+                            error=f"planar intersection failed: {exc}",
                         )
                     )
-                    relation = _plane_relation(
-                        info_a.normal,
-                        info_a.offset,
-                        info_b.normal,
-                        info_b.offset,
-                        pair_diagonal,
+                    continue
+
+                if overlap.is_empty or overlap.area <= 0.0:
+                    # Point-only or edge-only contact.
+                    continue
+
+                overlap_mesh = None
+                if settings.mode == "intersection_mesh":
+                    overlap_mesh = triangulate_and_lift(
+                        polygons_from_geometry(overlap),
+                        origin=info_a.origin,
+                        basis_u=info_a.basis_u,
+                        basis_v=info_a.basis_v,
                     )
-                    if relation == "not_parallel":
-                        errors.append(
-                            CollisionError(
-                                key_a=key_a, key_b=key_b, error="not coplanar"
-                            )
-                        )
-                        continue
-                    if relation == "parallel_distinct":
-                        # Parallel planes that only the prefilter tolerance let
-                        # through: non-colliding, no error.
-                        continue
+                _store_intersection(
+                    context,
+                    settings,
+                    key_a,
+                    key_b,
+                    overlap_mesh,
+                    collisions,
+                    intersection_meshes,
+                )
+                continue
 
-                    polygon_b = affine_transform(
-                        info_b.polygon, _pair_frame_transform(info_a, info_b)
+            if info_a is not None or info_b is not None:
+                # Volumetric x planar (either order): slice the volumetric
+                # mesh on the planar side's plane. Exactly one side is planar
+                # here (both-planar and both-volumetric pairs were handled
+                # above).
+                if info_a is not None:
+                    planar, planar_mesh = info_a, mesh_a
+                    volumetric_key, volumetric_mesh = key_b, mesh_b
+                else:
+                    assert info_b is not None  # exactly one side is planar
+                    planar, planar_mesh = info_b, mesh_b
+                    volumetric_key, volumetric_mesh = key_a, mesh_a
+                collided, slice_error, overlap_mesh = _resolve_sliced_pair(
+                    volumetric_key,
+                    volumetric_mesh,
+                    planar,
+                    planar_mesh,
+                    settings,
+                    repair_cache,
+                    slice_cache,
+                )
+                if slice_error is not None:
+                    errors.append(
+                        CollisionError(key_a=key_a, key_b=key_b, error=slice_error)
                     )
-                    try:
-                        overlap = info_a.polygon.intersection(polygon_b)
-                    except Exception as exc:
-                        errors.append(
-                            CollisionError(
-                                key_a=key_a,
-                                key_b=key_b,
-                                error=f"planar intersection failed: {exc}",
-                            )
-                        )
-                        continue
-
-                    if overlap.is_empty or overlap.area <= 0.0:
-                        # Point-only or edge-only contact.
-                        continue
-
-                    overlap_mesh = None
-                    if settings.mode == "intersection_mesh":
-                        overlap_mesh = triangulate_and_lift(
-                            polygons_from_geometry(overlap),
-                            origin=info_a.origin,
-                            basis_u=info_a.basis_u,
-                            basis_v=info_a.basis_v,
-                        )
+                    continue
+                if collided:
                     _store_intersection(
                         context,
                         settings,
@@ -742,63 +760,9 @@ async def collision(
                         collisions,
                         intersection_meshes,
                     )
-                    continue
+                continue
 
-                if info_a is None and info_b is None:
-                    # Volumetric x volumetric: solid pipeline in auto (falls
-                    # through); the planar domain cannot decide volumes.
-                    if settings.collision_domain == "planar":
-                        errors.append(
-                            CollisionError(
-                                key_a=key_a,
-                                key_b=key_b,
-                                error=(
-                                    "both meshes are volumetric; the planar domain "
-                                    "cannot decide this pair - use collision_domain "
-                                    "'auto' or 'solid'"
-                                ),
-                            )
-                        )
-                        continue
-                else:
-                    # Volumetric x planar (either order): slice the volumetric
-                    # mesh on the planar side's plane. Exactly one side is
-                    # planar here (both-planar and both-volumetric pairs were
-                    # handled above).
-                    if info_a is not None:
-                        planar, planar_mesh = info_a, mesh_a
-                        volumetric_key, volumetric_mesh = key_b, mesh_b
-                    else:
-                        assert info_b is not None  # exactly one side is planar
-                        planar, planar_mesh = info_b, mesh_b
-                        volumetric_key, volumetric_mesh = key_a, mesh_a
-                    collided, slice_error, overlap_mesh = _resolve_sliced_pair(
-                        volumetric_key,
-                        volumetric_mesh,
-                        planar,
-                        planar_mesh,
-                        settings,
-                        repair_cache,
-                        slice_cache,
-                    )
-                    if slice_error is not None:
-                        errors.append(
-                            CollisionError(key_a=key_a, key_b=key_b, error=slice_error)
-                        )
-                        continue
-                    if collided:
-                        _store_intersection(
-                            context,
-                            settings,
-                            key_a,
-                            key_b,
-                            overlap_mesh,
-                            collisions,
-                            intersection_meshes,
-                        )
-                    continue
-
-            # Solid pipeline: the solid domain, or auto's volumetric pairs.
+            # Volumetric x volumetric: solid pipeline.
             repaired_a, _error_a = ensure_watertight(mesh_a)
             repaired_b, _error_b = ensure_watertight(mesh_b)
 

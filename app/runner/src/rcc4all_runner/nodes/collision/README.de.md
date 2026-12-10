@@ -6,13 +6,7 @@ categories: geometry,collision
 
 Der `collision`-Node erkennt Kollisionen zwischen zwei Listen zwischengespeicherter Geometrien. Referenzen sind **voll qualifizierte Geometrie-Cache-Keys**: `<slug>:expr:<id>` (z. B. `main:expr:63`) für IFC-Elemente, `gen:<object_id>` für generierte Geometrie oder `inter:<id>` für Hilfsgeometrie. IFC-Referenzen werden gegen das darin genannte Modell aufgelöst. `gen:`- und `inter:`-Keys werden direkt aus dem gemeinsamen Geometrie-Cache gelesen. Die beiden Listen dürfen daher aus unterschiedlichen IFC-Dateien stammen. Jedes Element der Liste A wird gegen jedes Element der Liste B getestet (kartesisches Produkt).
 
-Jedes Paar wird von der Pipeline entschieden, die zu seinen beiden Netzen passt. Die Einstellung `collision_domain` steuert wie:
-
-- **auto** (Standard) — jedes Paar läuft durch die Pipeline, die seine Geometrie verlangt (siehe Auflösungstabelle unten). Die Domäne ist eine Eigenschaft der Daten: Flache Grundrisse können nur in 2D entschieden werden, Volumen über die Boolesche Schnittmenge.
-- **solid** — jedes Paar läuft durch die volumetrische Solid-Pipeline, auch flache Geometrie. Flache Grundrisse werden dann von FCL entschieden, ohne Schnittmengennetze.
-- **planar** — jedes Paar wird auf Ebenen entschieden: koplanare Planar-Paare über 2D-Überlappung, volumetrisch x planar über Ebenenschnitte. Volumetrische Paare werden als Fehler pro Paar gemeldet (`auto` oder `solid` verwenden).
-
-Das Web schreibt `collision_domain` nie; `solid`/`planar` existieren als manuelle Overrides für gespeicherte Workflows.
+Jedes Paar wird automatisch von der Pipeline entschieden, die seine Geometrie verlangt: Flache Grundrisse können nur in 2D entschieden werden, Volumen über die Boolesche Schnittmenge (siehe Auflösungstabelle unten).
 
 ## Pipelines
 
@@ -29,7 +23,7 @@ Das Web schreibt `collision_domain` nie; `solid`/`planar` existieren als manuell
   2. **Wasserdichte Reparatur + Ebenenschnitt** — das volumetrische Netz wird wasserdicht repariert und entlang der Ebene der Planar-Seite geschnitten; es entsteht das gefüllte Querschnittspolygon dort, wo der Körper die Ebene durchdringt. Reparaturen werden pro Netz zwischengespeichert, Querschnitte pro (Netz, Ebene) — viele Grundrisse auf einer Ebene kosten daher einen Schnitt.
   3. **Shapely-Schnittmenge** — das Querschnittspolygon wird in dieser Ebene mit dem Fußabdruckspolygon der Planar-Seite geschnitten. Positive Fläche = Kollision; das gespeicherte Schnittmengennetz ist genau dort, wo das Element die Ebene durchdringt. Wenn Reparatur oder Schnitt fehlschlagen, greift wie in der Solid-Pipeline der gestaffelte Fallback und FCL entscheidet über die rohen Netze (Kollision gemeldet, kein Schnittmengennetz).
 
-### Auflösung pro Paar (auto)
+### Automatische Auflösung pro Paar
 
 Jedes Paar wird nach der seitenweisen Deduplizierung, dem Selbst-/Vorfahr-Überspringen und dem AABB-Präfilter aufgelöst:
 
@@ -53,7 +47,7 @@ Die Klassifizierung erfolgt pro eindeutigem Netz, einmal pro Lauf: Ein Netz ist 
 | Volumetrisches Element umschließt eine Grundrissregion vollständig | Kollision — Ebenenbelegung; weicht von FCLs reiner Oberflächenkontakt-Semantik ab |
 | Nur kanten- oder punktweise Berührung | keine Kollision |
 
-**Hinweis**: Für Grundriss-x-Grundriss-Prüfungen **beide** Seiten projizieren (z. B. mit `geometry_projection`); die Mischung aus 3D-Elementen und projizierten Grundrissen ist der volumetrisch-x-planar-Fall, den die Slice-Pipeline behandelt. Beachten Sie die Folge der Tangierung: Ein Element, das auf der Projektionsebene liegt — oder unmittelbar unter ihr, z. B. eine Platte unter einer z=0-Projektionsebene — "kollidiert" mit einem Grundriss auf dieser Ebene; binden Sie die Ausgabe einer Projektion also nicht gegen genau die Elemente, aus denen sie projiziert wurde (der Selbstpaar-Ausschluss greift nur innerhalb einer Seite, wie zuvor — dasselbe gilt für FCLs Berührungsverhalten in der Solid-Domäne).
+**Hinweis**: Für Grundriss-x-Grundriss-Prüfungen **beide** Seiten projizieren (z. B. mit `geometry_projection`); die Mischung aus 3D-Elementen und projizierten Grundrissen ist der volumetrisch-x-planar-Fall, den die Slice-Pipeline behandelt. Beachten Sie die Folge der Tangierung: Ein Element, das auf der Projektionsebene liegt — oder unmittelbar unter ihr, z. B. eine Platte unter einer z=0-Projektionsebene — "kollidiert" mit einem Grundriss auf dieser Ebene; binden Sie die Ausgabe einer Projektion also nicht gegen genau die Elemente, aus denen sie projiziert wurde (der Selbstpaar-Ausschluss greift nur innerhalb einer Seite, wie zuvor — dasselbe gilt für FCLs Berührungsverhalten in der Solid-Pipeline).
 
 ## Eingaben
 
@@ -72,22 +66,14 @@ Beide Listen sind erforderlich. Eine leere Liste bedeutet null Elemente — es w
 - **Seitenweise Deduplizierung**: Duplikate innerhalb einer Seite (wiederholte Listeneinträge oder Dict-Werte) werden vor der Paarbildung verworfen — das erste Vorkommen gewinnt, die Reihenfolge bleibt erhalten. Die getesteten Paare sind das kartesische Produkt der deduplizierten Seiten, sodass ein geordnetes Paar nie doppelt verarbeitet wird und ein `key_b` nie doppelt innerhalb einer `collisions`-Gruppe erscheint.
 - **Umgekehrte Paare sind verschieden**: Sowohl `X→Y` als auch `Y→X` werden ausgegeben, wenn beide Anordnungen vorkommen.
 
-## Kollisionsdomäne
+## Ebenenbeziehungen & Koplanaritätskonstanten
 
-| | `auto` (Standard) | `solid` | `planar` |
-|---|---|---|---|
-| Ziel | das, was die Geometrie jedes Paares verlangt | volumetrische Kollisionen zwischen Körpern | auf Ebenen entschiedene Paare |
-| volumetrisch x volumetrisch | Solid-Pipeline | Solid-Pipeline | Fehler pro Paar (`auto`/`solid` verwenden) |
-| volumetrisch x planar | Slice-Pipeline | Solid-Pipeline (flache Seite von FCL entschieden) | Slice-Pipeline |
-| planar x planar, koplanar | 2D-Fußabdruck-Schnittmenge | Solid-Pipeline (von FCL entschieden) | 2D-Fußabdruck-Schnittmenge |
-| Flache Geometrie erhält Schnittmengennetze | ja | nein (von FCL entschieden) | ja |
-
-Semantik der Ebenenbeziehungen (nach dem AABB-Präfilter):
+Semantik der Ebenenbeziehungen in der Planar-Pipeline (nach dem AABB-Präfilter):
 
 | Ebenenbeziehung | Ergebnis |
 |---|---|
 | Koplanar | 2D-Polygon-Schnittmenge; positive Fläche = Kollision, nur punkt-/kantenweise Berührung = keine Kollision |
-| Parallel, verschiedene Ebenen (z. B. Grundflächen auf verschiedenen Geschossen) | nicht kollidierend, kein Fehler — sie passieren nie den 3D-AABB-Präfilter |
+| Parallel, verschiedene Ebenen (z. B. Grundflächen auf verschiedenen Geschossen) | nicht kollidierend, kein Fehler — solche Paare werden normalerweise vom 3D-AABB-Präfilter abgelehnt; erreicht ein Paar dennoch die Ebenenprüfung, ist es schlicht nicht kollidierend |
 | Nicht parallele Ebenen | Fehler `not coplanar` pro Paar |
 
 Koplanaritätskonstanten (durch Grenzwerttests fixiert):
@@ -101,7 +87,7 @@ Koplanaritätskonstanten (durch Grenzwerttests fixiert):
 - **`boolean`** (Standard): meldet, welche Paare kollidieren, ohne Schnittmengengeometrie zu speichern.
 - **`intersection_mesh`**: speichert zusätzlich das Schnittmengennetz jedes kollidierenden Paares unter einer deterministischen ID im Geometrie-Cache.
 
-`mode` und `collision_domain` sind unabhängig: `planar` + `intersection_mesh` speichert z. B. die tatsächlichen 2D-Überlappungspolygone — mit Löchern und getrennten Inseln; die Slice-Pipeline speichert die koplanare Überlappung aus Querschnitt und Grundriss auf dieselbe Weise.
+Im Modus `intersection_mesh` speichert die Planar-Pipeline die tatsächlichen 2D-Überlappungspolygone (mit Löchern und getrennten Inseln), die Slice-Pipeline die koplanare Überlappung aus Querschnitt und Grundriss und die Solid-Pipeline das Boolesche Schnittvolumen.
 
 ## Ergebnis
 
@@ -132,10 +118,9 @@ Gespeicherte IDs sind `inter:`-Keys und können an Geometrieknoten wie den measu
 | Fehler | Geltungsbereich | Bedeutung |
 |---|---|---|
 | `non-watertight` / `boolean failed: ...` | pro Paar | Solid-Pipeline: Reparatur oder Boolesche Operation fehlgeschlagen und FCL konnte nicht entscheiden |
-| `not coplanar` | pro Paar | AABB-überlappendes Planar-Paar auf nicht parallelen Ebenen (auto/planar) |
+| `not coplanar` | pro Paar | AABB-überlappendes Planar-Paar auf nicht parallelen Ebenen |
 | `planar intersection failed: ...` | pro Paar | die Shapely-Polygon-Schnittmenge hat eine Ausnahme ausgelöst (Planar-/Slice-Pipeline) |
 | `slice failed: ...` | pro Paar | ein volumetrisches Netz ließ sich nicht entlang der Ebene eines Planar-Partners schneiden und FCL konnte ebenfalls nicht entscheiden |
-| `both meshes are volumetric; ...` | pro Paar | volumetrisches Paar in der Planar-Domäne — `collision_domain: 'auto'` oder `'solid'` verwenden |
 
 Gescheiterte Reparaturen oder Schnitte allein erzeugen **keinen** Fehler — das Paar fällt zunächst auf FCL zurück; der Fehler erscheint erst, wenn FCL fehlt oder ebenfalls fehlschlägt.
 
@@ -143,4 +128,4 @@ Gescheiterte Reparaturen oder Schnitte allein erzeugen **keinen** Fehler — das
 
 - Nicht wasserdichte Netze werden bestmöglich repariert (vertex welding, hole filling, pymeshfix). Wenn Reparatur oder Boolesche Operation fehlschlagen, bietet FCL (Flexible Collision Library) dreiecksbasierte Kollisionserkennung auf rohen Dreiecksnetzen. Paare landen nur dann in `errors`, wenn sowohl Boolesche Operation als auch FCL fehlschlagen.
 - Sich berührende Paare erzeugen Schnittmengen mit null Volumen und gelten als nicht kollidierend (Solid); kanten-/punktberührende Grundrisse erzeugen Überlappungen ohne Fläche und gelten als nicht kollidierend (Planar/Slice). Ein Körper, der eine Ebene tangential berührt, ist die dokumentierte Ausnahme: Tangierung gilt von beiden Seiten als Kollision (siehe Slice-Semantik-Tabelle).
-- **Planar-Einschränkung der Vorfahr-Ausschlussregel**: Der Vorfahr-Ausschluss versteht nur `<slug>:expr:<id>`-Keys. Abgeleitete Geometrie (`gen:`/`inter:`-Keys, z. B. projizierte Grundrisse) eines Elternelements und seiner Zerlegungsteile kollidieren daher, obwohl der Solid-Modus die zugrunde liegenden IFC-Elemente ausschließen würde. Eine Lineage-Registry soll dies wiederherstellen.
+- **Planar-Einschränkung der Vorfahr-Ausschlussregel**: Der Vorfahr-Ausschluss versteht nur `<slug>:expr:<id>`-Keys. Abgeleitete Geometrie (`gen:`/`inter:`-Keys, z. B. projizierte Grundrisse) eines Elternelements und seiner Zerlegungsteile kollidieren daher, obwohl die zugrunde liegenden IFC-Elemente selbst ausgeschlossen würden. Eine Lineage-Registry soll dies wiederherstellen.

@@ -8,6 +8,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 import trimesh
+from pydantic import ValidationError
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
@@ -325,34 +326,6 @@ def test_collision_mode_intersection_mesh_stores_deterministic_key() -> None:
     assert resolve_mesh(context, key).volume > 0
 
 
-def test_collision_mode_intersection_mesh_fcl_pair_gets_null() -> None:
-    context = _context()
-    open_mesh = trimesh.Trimesh(
-        vertices=[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
-        faces=[[0, 1, 2]],
-        process=False,
-    )
-    cache_mesh(context, open_mesh, object_id="broken")
-    _express_box(context, 2, [0, 0, 0])
-
-    # The explicit solid domain cannot decide flat geometry with a boolean
-    # intersection, so FCL reports the collision without a storable mesh. (In
-    # the default auto domain this pair takes the slice pipeline instead.)
-    result = _run(
-        _SOLID,
-        CollisionInputs(list_a=["gen:broken"], list_b=[_ref(2)]),
-        context,
-    )
-
-    assert result.collisions == {"gen:broken": ["main:expr:2"]}
-    assert result.errors == []
-    assert result.intersection_meshes == {"gen:broken__main:expr:2": None}
-    assert (
-        context.geometry_cache is None
-        or "inter:intersection_gen:broken_main:expr:2" not in context.geometry_cache
-    )
-
-
 def test_collision_mixed_model_refs_resolve_against_own_model() -> None:
     """Regression for the original bug: a filter on `main` feeding a collision with
     refs from both models must resolve each ref against its own model."""
@@ -505,7 +478,7 @@ def test_collision_transitive_ancestor_descendant_is_skipped() -> None:
     assert result.errors == []
 
 
-# --- Planar collision domain -------------------------------------------------
+# --- Planar pipeline ----------------------------------------------------------
 
 
 def _flat_quad(
@@ -611,9 +584,7 @@ def _unioned_footprint(mesh: trimesh.Trimesh) -> BaseGeometry:
     return unary_union([Polygon(mesh.vertices[face][:, :2]) for face in mesh.faces])
 
 
-_PLANAR = CollisionSettings(mode="intersection_mesh", collision_domain="planar")
 _AUTO = CollisionSettings(mode="intersection_mesh")
-_SOLID = CollisionSettings(mode="intersection_mesh", collision_domain="solid")
 
 
 def test_collision_planar_overlapping_footprints_store_positive_area_mesh() -> None:
@@ -621,7 +592,7 @@ def test_collision_planar_overlapping_footprints_store_positive_area_mesh() -> N
     key_a = _square(context, "a", 0.0, 0.0, 2.0)
     key_b = _square(context, "b", 1.0, 1.0, 2.0)
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {"gen:a": ["gen:b"]}
     assert result.errors == []
@@ -639,7 +610,7 @@ def test_collision_planar_disjoint_footprints_not_emitted() -> None:
     key_a = _square(context, "a", 0.0, 0.0, 2.0)
     key_b = _square(context, "b", 10.0, 10.0, 2.0)
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {}
     assert result.errors == []
@@ -651,7 +622,7 @@ def test_collision_planar_edge_only_contact_not_emitted() -> None:
     key_a = _square(context, "a", 0.0, 0.0, 2.0)
     key_b = _square(context, "b", 2.0, 0.0, 2.0)
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {}
     assert result.errors == []
@@ -662,7 +633,7 @@ def test_collision_planar_point_only_contact_not_emitted() -> None:
     key_a = _square(context, "a", 0.0, 0.0, 2.0)
     key_b = _square(context, "b", 2.0, 2.0, 2.0)
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {}
     assert result.errors == []
@@ -673,7 +644,7 @@ def test_collision_planar_hole_is_preserved_in_intersection_mesh() -> None:
     key_a = _ring_mesh(context, "ring")
     key_b = _square(context, "b", 0.5, 0.5, 3.0)
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {"gen:ring": ["gen:b"]}
     assert result.errors == []
@@ -690,7 +661,7 @@ def test_collision_planar_disconnected_islands_are_preserved() -> None:
     key_a = _two_islands_mesh(context, "islands")
     key_b = _square(context, "b", 0.0, 0.0, 4.0)
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {"gen:islands": ["gen:b"]}
     assert result.errors == []
@@ -701,17 +672,16 @@ def test_collision_planar_disconnected_islands_are_preserved() -> None:
     assert len(footprint.geoms) == 2
 
 
-def test_collision_planar_mode_slices_volumetric_partner() -> None:
+def test_collision_planar_pipeline_slices_volumetric_partner() -> None:
     context = _context()
     _express_box(context, 1, [0, 0, 0])  # a 3D box: volumetric
     key_flat = _square(context, "flat", 0.0, 0.0, 2.0)
 
-    # The explicit planar domain slices volumetric partners on the planar
-    # side's plane instead of failing fast; the box (spans z -1..1) is cut at
-    # z=0 and its [-1,1]^2 cross-section overlaps the [0,2]^2 footprint on
-    # [0,1]^2.
+    # Automatic resolution slices the volumetric partner on the planar side's
+    # plane: the box (spans z -1..1) is cut at z=0 and its [-1,1]^2
+    # cross-section overlaps the [0,2]^2 footprint on [0,1]^2.
     result = _run(
-        _PLANAR,
+        _AUTO,
         CollisionInputs(list_a=[_ref(1), key_flat], list_b=[key_flat]),
         context,
     )
@@ -725,32 +695,16 @@ def test_collision_planar_mode_slices_volumetric_partner() -> None:
     assert stored.bounds[0][2] == stored.bounds[1][2] == 0.0
 
 
-def test_collision_planar_mode_volumetric_pair_reports_error() -> None:
-    context = _context()
-    _express_box(context, 1, [0, 0, 0])
-    _express_box(context, 2, [0.5, 0, 0])
-
-    result = _run(_PLANAR, CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]), context)
-
-    assert result.collisions == {}
-    assert len(result.errors) == 1
-    assert result.errors[0].key_a == _ref(1)
-    assert result.errors[0].key_b == _ref(2)
-    assert result.errors[0].error == (
-        "both meshes are volumetric; the planar domain cannot decide this "
-        "pair - use collision_domain 'auto' or 'solid'"
-    )
-    assert result.intersection_meshes == {}
-
-
 def test_collision_planar_parallel_distinct_planes_no_error() -> None:
     context = _context()
     key_a = _flat_quad(context, "a", _square_corners(0.0, 0.0, 2.0, z=0.0))
     key_b = _flat_quad(context, "b", _square_corners(0.0, 0.0, 2.0, z=5.0))
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
-    # Parallel planes never pass the 3D AABB prefilter: skipped, no error.
+    # This pair is AABB-disjoint, so the prefilter skips it silently; a pair
+    # on distinct parallel planes that did reach the plane check would also be
+    # non-colliding without an error.
     assert result.collisions == {}
     assert result.errors == []
 
@@ -765,7 +719,7 @@ def test_collision_planar_non_parallel_planes_report_not_coplanar() -> None:
         _tilted_about_x(_square_corners(1.0, -1.0, 2.0), math.pi / 4),
     )
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {}
     assert len(result.errors) == 1
@@ -798,7 +752,7 @@ def test_collision_planar_degenerate_inputs_skipped_silently() -> None:
 
     for degenerate in ("gen:empty", "gen:line", "gen:sliver"):
         result = _run(
-            _PLANAR,
+            _AUTO,
             CollisionInputs(list_a=[degenerate], list_b=[key_quad]),
             context,
         )
@@ -816,7 +770,7 @@ def test_collision_planar_aabb_disjoint_non_parallel_pair_no_error() -> None:
         _tilted_about_x(_square_corners(50.0, -1.0, 2.0), math.pi / 4),
     )
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     # Non-parallel planes far apart: the AABB prefilter skips them silently.
     assert result.collisions == {}
@@ -829,7 +783,7 @@ def test_collision_planar_boolean_mode_stores_no_mesh() -> None:
     key_b = _square(context, "b", 1.0, 1.0, 2.0)
 
     result = _run(
-        CollisionSettings(mode="boolean", collision_domain="planar"),
+        CollisionSettings(mode="boolean"),
         CollisionInputs(list_a=[key_a], list_b=[key_b]),
         context,
     )
@@ -852,7 +806,7 @@ def test_collision_planar_parallel_angle_just_inside_threshold_collides() -> Non
         context, "b", _tilted_about_x(_square_corners(0.0, 0.0, 2.0), 7.5e-7)
     )
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {"gen:a": ["gen:b"]}
     assert result.errors == []
@@ -868,7 +822,7 @@ def test_collision_planar_parallel_angle_just_outside_threshold_errors() -> None
         context, "b", _tilted_about_x(_square_corners(0.0, 0.0, 2.0), 1.25e-6)
     )
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.collisions == {}
     assert [error.error for error in result.errors] == ["not coplanar"]
@@ -898,7 +852,7 @@ def test_collision_planar_synthetic_heavy_meshes_complete_quickly() -> None:
     key_b = _grid_mesh(context, "heavy_b", cells=70, cell=0.1, offset_x=3.5)
 
     started = time.monotonic()
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
     elapsed = time.monotonic() - started
 
     assert result.collisions == {"gen:heavy_a": ["gen:heavy_b"]}
@@ -1018,23 +972,24 @@ def test_collision_planar_occupied_key_gets_suffix() -> None:
     base = "inter:intersection_gen:a_gen:b"
     cache_mesh(context, trimesh.creation.box(extents=[0.1, 0.1, 0.1]), key=base)
 
-    result = _run(_PLANAR, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
     assert result.intersection_meshes == {"gen:a__gen:b": f"{base}_1"}
 
 
-# --- Settings compatibility --------------------------------------------------
+# --- Settings validation -----------------------------------------------------
 
 
-def test_collision_settings_without_collision_domain_default_to_auto() -> None:
-    # Old saved workflows lack collision_domain; pydantic must default them to
-    # the automatic per-pair resolution.
-    settings = CollisionSettings.model_validate({"mode": "intersection_mesh"})
-    assert settings.collision_domain == "auto"
-    assert CollisionSettings().collision_domain == "auto"
+def test_collision_settings_reject_removed_collision_domain() -> None:
+    # collision_domain is no longer a setting: workflows containing it fail
+    # validation instead of being migrated or silently accepted.
+    with pytest.raises(ValidationError, match="collision_domain"):
+        CollisionSettings.model_validate(
+            {"mode": "intersection_mesh", "collision_domain": "auto"}
+        )
 
 
-# --- Automatic per-pair domain resolution (auto) ------------------------------
+# --- Automatic per-pair pipeline resolution ----------------------------------
 
 
 def _open_triangle_soup(context: ExecutionContext, object_id: str) -> str:
@@ -1059,8 +1014,7 @@ def _open_triangle_soup(context: ExecutionContext, object_id: str) -> str:
 
 def test_collision_auto_all_planar_footprints_store_meshes() -> None:
     """The original usability trap: flat footprints collide with stored 2D
-    intersection meshes without any setting (the pre-auto node needed
-    collision_domain 'planar' and silently produced FCL-decided null meshes)."""
+    intersection meshes automatically, with no domain selection to forget."""
     context = _context()
     key_a = _square(context, "a", 0.0, 0.0, 2.0)
     key_b = _square(context, "b", 1.0, 1.0, 2.0)
@@ -1238,7 +1192,7 @@ def test_collision_auto_slice_edge_contact_no_collision() -> None:
     assert result.intersection_meshes == {}
 
 
-def test_collision_auto_mixed_list_resolves_each_pair_by_domain() -> None:
+def test_collision_auto_mixed_list_resolves_each_pair_by_geometry() -> None:
     context = _context()
     _express_box(context, 1, [0, 0, 0])  # volumetric, spans z -1..1
     _express_box(context, 2, [0.5, 0, 0])  # volumetric partner of 1
@@ -1403,20 +1357,6 @@ def test_collision_auto_footprints_same_plane_both_slice_volumetric_mesh() -> No
     stored_b = resolve_mesh(context, f"inter:intersection_{_ref(1)}_{key_b}")
     assert math.isclose(stored_a.area, 0.25, rel_tol=1e-9)
     assert math.isclose(stored_b.area, 0.25, rel_tol=1e-9)
-
-
-def test_collision_solid_mode_flat_pair_fcl_decided_without_mesh() -> None:
-    context = _context()
-    key_a = _square(context, "a", 0.0, 0.0, 2.0)
-    key_b = _square(context, "b", 1.0, 1.0, 2.0)
-
-    # The explicit solid domain pins the pre-auto behaviour: flat footprints
-    # are FCL-decided without intersection meshes.
-    result = _run(_SOLID, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
-
-    assert result.collisions == {"gen:a": ["gen:b"]}
-    assert result.errors == []
-    assert result.intersection_meshes == {"gen:a__gen:b": None}
 
 
 def test_collision_auto_repeated_run_over_same_pair_allocates_suffix() -> None:

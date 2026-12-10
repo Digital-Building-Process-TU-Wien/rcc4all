@@ -6,8 +6,8 @@ used to accept only lists, so strict structural assignability rejected the
 binding on both the web and the runner. The input union
 (``list[str] | dict[str, str | None]``) fixed it; these tests run the
 originally impossible workflow through the workflow loader/executor. The
-variants also pin the collision domains' behaviour on flat footprints: auto
-(default) and planar store 2D intersection meshes, solid leaves them to FCL.
+collision node resolves every pair automatically, so coplanar footprints store
+2D intersection meshes without a domain setting.
 """
 
 from __future__ import annotations
@@ -21,20 +21,13 @@ from typing import Any
 from rcc4all_runner.workflow import execute_workflow_async
 
 
-def _projection_collision_workflow(
-    collision_domain: str | None,
-    *,
-    measurement: bool = False,
-) -> dict:
+def _projection_collision_workflow(*, measurement: bool = False) -> dict:
     """Filter -> projection -> collision graph over the test model.
 
     The projection's dict output is bound to BOTH collision sides, mirroring
-    the user-reported live workflow. ``collision_domain`` None leaves the
-    setting out entirely (the pydantic default applies).
+    the user-reported live workflow.
     """
     settings: dict[str, Any] = {"mode": "intersection_mesh"}
-    if collision_domain is not None:
-        settings["collision_domain"] = collision_domain
     nodes: list[dict[str, Any]] = [
         {"id": "filter", "type": "ifc_element_filter"},
         {
@@ -82,11 +75,6 @@ def _run_workflow(tmp_path: Any, workflow: dict) -> dict:
     return node_outputs
 
 
-def _collision_pair_count(node_outputs: dict) -> int:
-    collision = node_outputs["collision"]
-    return sum(len(keys) for keys in collision.collisions.values())
-
-
 def _assert_footprint_pairs(collision: Any) -> int:
     assert collision.collisions
     assert all(key.startswith("gen:proj_main_expr_") for key in collision.collisions)
@@ -98,19 +86,19 @@ def _assert_footprint_pairs(collision: Any) -> int:
     return sum(len(keys) for keys in collision.collisions.values())
 
 
-def test_projection_auto_collision_stores_planar_meshes_end_to_end(
+def test_projection_collision_stores_planar_meshes_end_to_end(
     tmp_path: Any,
 ) -> None:
-    """The original binding bug and the auto domain, end to end.
+    """The original binding bug and automatic per-pair resolution, end to end.
 
     Before the input union, the loader rejected this workflow with
     "Type mismatch on node ... 'list_a' expects list[str] but receives object",
-    and the web never created the binding in the first place. With the default
-    auto domain, every coplanar footprint pair is decided by 2D overlap and
-    stored under a unified 'inter:intersection_...' key - no setting needed.
+    and the web never created the binding in the first place. Automatic
+    resolution decides every coplanar footprint pair by 2D overlap and stores
+    it under a unified 'inter:intersection_...' key - no domain setting exists.
     """
     node_outputs = _run_workflow(
-        tmp_path, _projection_collision_workflow(None, measurement=True)
+        tmp_path, _projection_collision_workflow(measurement=True)
     )
     projection = node_outputs["projection"]
     collision = node_outputs["collision"]
@@ -137,40 +125,3 @@ def test_projection_auto_collision_stores_planar_meshes_end_to_end(
     assert all(
         item.value is not None and item.value > 0 for item in measurement.measurements
     )
-
-
-def test_projection_solid_collision_fcl_decides_without_meshes(tmp_path: Any) -> None:
-    """The explicit solid domain pins the pre-auto behaviour: flat footprints
-    are FCL-decided without intersection meshes."""
-    node_outputs = _run_workflow(tmp_path, _projection_collision_workflow("solid"))
-    collision = node_outputs["collision"]
-
-    total_pairs = _assert_footprint_pairs(collision)
-    assert collision.errors == []
-    assert len(collision.intersection_meshes) == total_pairs
-    assert all(value is None for value in collision.intersection_meshes.values())
-
-
-def test_projection_planar_collision_matches_auto_results(tmp_path: Any) -> None:
-    """The explicit planar domain produces the same 2D intersection meshes as
-    the auto default over the all-footprint graph."""
-    node_outputs = _run_workflow(tmp_path, _projection_collision_workflow("planar"))
-    collision = node_outputs["collision"]
-
-    total_pairs = _assert_footprint_pairs(collision)
-    assert collision.errors == []
-    assert len(collision.intersection_meshes) == total_pairs
-    assert all(value is not None for value in collision.intersection_meshes.values())
-    assert all(
-        value.startswith("inter:intersection_gen:proj_")
-        for value in collision.intersection_meshes.values()
-    )
-
-    # Planar positive-area overlap implies surface contact, so the solid run's
-    # FCL decisions are a superset: FCL also counts edge/point-touching
-    # footprints as colliding, which the planar pipelines correctly report as
-    # non-colliding.
-    node_outputs_solid = _run_workflow(
-        tmp_path, _projection_collision_workflow("solid")
-    )
-    assert total_pairs <= _collision_pair_count(node_outputs_solid)
