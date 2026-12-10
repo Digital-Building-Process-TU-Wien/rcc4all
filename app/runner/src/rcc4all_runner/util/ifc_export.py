@@ -115,7 +115,9 @@ def _first_source_crs(
     return None, None
 
 
-def _replicate_georeferencing(new_model: Any, source_model: Any, source_crs: Any) -> None:
+def _replicate_georeferencing(
+    new_model: Any, source_model: Any, source_crs: Any
+) -> None:
     source_context = _model_context(new_model)
     if source_context is None:
         ifcopenshell.api.georeference.add_georeferencing(new_model)
@@ -147,7 +149,9 @@ def _replicate_georeferencing(new_model: Any, source_model: Any, source_crs: Any
 
 
 def _model_context(new_model: Any) -> Any | None:
-    for context in new_model.by_type("IfcGeometricRepresentationContext", include_subtypes=False):
+    for context in new_model.by_type(
+        "IfcGeometricRepresentationContext", include_subtypes=False
+    ):
         if context.ContextType == "Model":
             return context
     return None
@@ -294,7 +298,9 @@ def _replicate_placement(
 ) -> Any:
     source_placement = getattr(source_entity, "ObjectPlacement", None)
     if source_placement is None or not source_placement.is_a("IfcLocalPlacement"):
-        return local_placement(new_model, (0.0, 0.0, 0.0), relative_to=new_parent_placement)
+        return local_placement(
+            new_model, (0.0, 0.0, 0.0), relative_to=new_parent_placement
+        )
 
     relative = source_placement.RelativePlacement
     point = _vec3(relative.Location.Coordinates or (0.0, 0.0, 0.0))

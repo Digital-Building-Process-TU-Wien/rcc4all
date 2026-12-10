@@ -152,7 +152,9 @@ async def opening_surface_ifc_generator(
             "execution context."
         )
 
-    new_model = create_model_shell("Opening Surface Result", source_models=context.models)
+    new_model = create_model_shell(
+        "Opening Surface Result", source_models=context.models
+    )
     storey_maps = replicate_spatial_structure(context, new_model)
     body_ctx = body_context(new_model)
 
