@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Clash detection between two geometry lists — volumetric (solid domain) or coplanar 2D footprint overlap (planar domain).
+ * Clash detection between two geometry lists — automatic per-pair resolution between volumetric (solid) checks, coplanar 2D footprint overlap, and plane slicing.
  */
 export interface CollisionNodeSchema {
   settings: {
@@ -10,9 +10,9 @@ export interface CollisionNodeSchema {
      */
     mode?: ('boolean' | 'intersection_mesh')
     /**
-     * 'solid' (default) detects volumetric clashes: watertight repair, positive-volume boolean intersection, and an FCL fallback for non-repairable meshes. 'planar' detects coplanar 2D overlap (e.g. between geometry_projection footprints): positive-area polygon overlap counts as a collision. Footprint overlap therefore requires 'planar'; solid mode reports flat footprints only via the FCL fallback.
+     * 'auto' (default) resolves each pair by its geometry: volumetric pairs run the solid pipeline (watertight repair, boolean intersection, FCL fallback), coplanar flat pairs use 2D footprint overlap, and a volumetric x planar pair is decided by slicing the volumetric mesh on the planar side's plane. 'solid' forces the volumetric pipeline for every pair (flat geometry is FCL-decided, without intersection meshes). 'planar' decides every pair on planes: volumetric partners are sliced, volumetric pairs are reported as errors.
      */
-    collision_domain?: ('solid' | 'planar')
+    collision_domain?: ('auto' | 'solid' | 'planar')
   }
   result: {
     /**
@@ -22,7 +22,7 @@ export interface CollisionNodeSchema {
       [k: string]: string[]
     }
     /**
-     * Pairs whose collision could not be decided (e.g. non-watertight, boolean failure, or non-parallel planes in the planar domain).
+     * Pairs whose collision could not be decided (e.g. non-watertight, boolean failure, non-parallel planes, or both meshes volumetric in the planar domain).
      */
     errors?: {
       /**
@@ -34,12 +34,12 @@ export interface CollisionNodeSchema {
        */
       key_b: string
       /**
-       * Error reason, e.g. 'non-watertight' or 'boolean failed: ...' in the solid domain, or 'not coplanar' / 'planar intersection failed: ...' in the planar domain.
+       * Error reason, e.g. 'non-watertight' or 'boolean failed: ...' in the solid pipeline, 'not coplanar' or 'planar intersection failed: ...' between planar meshes, 'slice failed: ...' when a volumetric mesh could not be sliced on a planar partner's plane and FCL could not decide either, or 'both meshes are volumetric' for volumetric pairs in the planar domain.
        */
       error: string
     }[]
     /**
-     * Only populated in 'intersection_mesh' mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh was stored: 'inter:intersection_{key_a}_{key_b}' in the solid domain, 'inter:planar_intersection_{key_a}_{key_b}' in the planar domain (a '_n' suffix is appended when the base key is already occupied). A null value signals a collision decided without a storable mesh (FCL-decided in the solid domain, or a failed planar triangulation). Empty in 'boolean' mode.
+     * Only populated in 'intersection_mesh' mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh was stored: 'inter:intersection_{key_a}_{key_b}' in every domain (a '_n' suffix is appended when the base key is already occupied). A null value signals a collision decided without a storable mesh (FCL-decided, or a failed triangulation). Empty in 'boolean' mode.
      */
     intersection_meshes?: {
       [k: string]: (string | null)
