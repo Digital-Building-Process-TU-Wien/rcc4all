@@ -11,6 +11,8 @@ import type { GetElementCreationPositionDoorNodeSchema } from './get_element_cre
 import type { GetPropertyNodeSchema } from './get_property'
 import type { IdsCheckerNodeSchema } from './ids_checker'
 import type { IfcElementFilterNodeSchema } from './ifc_element_filter'
+import type { LightExposureNodeSchema } from './light_exposure'
+import type { LightExposureIfcGeneratorNodeSchema } from './light_exposure_ifc_generator'
 import type { LoiCheckNodeSchema } from './loi_check'
 import type { MeasurementNodeSchema } from './measurement'
 import type { OpeningSurfaceNodeSchema } from './opening_surface'
@@ -30,6 +32,8 @@ export interface NodeRegistrySchema {
   get_property: GetPropertyNodeSchema
   ids_checker: IdsCheckerNodeSchema
   ifc_element_filter: IfcElementFilterNodeSchema
+  light_exposure: LightExposureNodeSchema
+  light_exposure_ifc_generator: LightExposureIfcGeneratorNodeSchema
   loi_check: LoiCheckNodeSchema
   measurement: MeasurementNodeSchema
   opening_surface: OpeningSurfaceNodeSchema

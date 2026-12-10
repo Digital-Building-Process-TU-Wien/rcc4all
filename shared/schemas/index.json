@@ -12,6 +12,8 @@
     "get_property": "nodes/get_property.schema.json",
     "ids_checker": "nodes/ids_checker.schema.json",
     "ifc_element_filter": "nodes/ifc_element_filter.schema.json",
+    "light_exposure": "nodes/light_exposure.schema.json",
+    "light_exposure_ifc_generator": "nodes/light_exposure_ifc_generator.schema.json",
     "loi_check": "nodes/loi_check.schema.json",
     "measurement": "nodes/measurement.schema.json",
     "opening_surface": "nodes/opening_surface.schema.json",

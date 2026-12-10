@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 280" role="img">
+  <!-- wall: split into two grey parts by the window band (as horizontal-angle) -->
+  <rect x="200" y="0" width="50" height="95" fill="#d7d7d7" stroke="#2b2b2b" stroke-width="1.6"/>
+  <rect x="200" y="205" width="50" height="75" fill="#d7d7d7" stroke="#2b2b2b" stroke-width="1.6"/>
+
+  <!-- window band (white), flush with the wall's outer lines -->
+  <rect x="200" y="95" width="50" height="110" fill="#ffffff" stroke="#2b2b2b" stroke-width="1.6"/>
+  <line x1="219.5" y1="95" x2="219.5" y2="205" stroke="#2b2b2b" stroke-width="1.4"/>
+  <line x1="230.5" y1="95" x2="230.5" y2="205" stroke="#2b2b2b" stroke-width="1.4"/>
+
+  <!-- horizontal slab to the right of the wall, same thickness, just above the window -->
+  <rect x="250" y="35" width="90" height="50" fill="#d7d7d7" stroke="#2b2b2b" stroke-width="1.6"/>
+
+  <!-- yellow beam between the two blue rays -->
+  <polygon points="0,5 200,95 200,205 0,115" fill="#f7e6ae"/>
+
+  <!-- upper blue ray: window top edge -->
+  <line x1="0" y1="5" x2="200" y2="95" stroke="#3b6bd6" stroke-width="2.4"/>
+  <!-- lower blue ray: window bottom edge, duplicate of the original tilted line -->
+  <line x1="0" y1="115" x2="200" y2="205" stroke="#3b6bd6" stroke-width="2.4"/>
+
+  <!-- horizontal reference at the sill -->
+  <line x1="200" y1="205" x2="14" y2="205" stroke="#e50000" stroke-width="1.6"/>
+
+  <!-- angle arc alpha -->
+  <path d="M 154 205 A 46 46 0 0 1 158 186.1" fill="none" stroke="#e50000" stroke-width="1.6"/>
+  <text x="92" y="194" font-size="22" font-style="italic" fill="#e50000" font-family="Arial, Helvetica, sans-serif">α</text>
+</svg>
