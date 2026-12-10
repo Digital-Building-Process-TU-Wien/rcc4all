@@ -49,11 +49,11 @@ Classification is per unique mesh, once per run: a mesh is planar when its verti
 |---|---|
 | Element crosses the plane within the footprint | collision; the stored intersection mesh is exactly where the element penetrates the surface |
 | Element entirely on one side of the plane | no collision |
-| Element resting exactly on the plane (tangency) | collision with the full face cross-section — matches FCL's touching-triangles behaviour, though a strict boolean intersection would be zero-volume |
+| Element resting exactly on the plane, or its far face flush with the plane (tangency) | collision with the full face cross-section, regardless of which side the material sits on — matches FCL's touching-triangles behaviour, though a strict boolean intersection would be zero-volume |
 | Volumetric element fully containing a footprint region | collision — plane-region occupancy; differs from FCL's surface-contact-only semantics |
 | Edge-only or point-only contact | no collision |
 
-**Guidance**: for footprint x footprint checks, project **both** sides (e.g. with `geometry_projection`); mixing 3D elements with projected footprints is the volumetric x planar case the slice pipeline handles. Note the tangency consequence: an element resting on the projection plane "collides" with its own footprint, so do not bind a projection's output against the very elements it was projected from (the self-pair exclusion only applies within one side, as before — the same applies to FCL's touching behaviour in the solid domain).
+**Guidance**: for footprint x footprint checks, project **both** sides (e.g. with `geometry_projection`); mixing 3D elements with projected footprints is the volumetric x planar case the slice pipeline handles. Note the tangency consequence: an element resting on the projection plane — or sitting directly beneath it, e.g. a slab under a z=0 projection plane — "collides" with a footprint on that plane, so do not bind a projection's output against the very elements it was projected from (the self-pair exclusion only applies within one side, as before — the same applies to FCL's touching behaviour in the solid domain).
 
 ## Inputs
 
@@ -142,5 +142,5 @@ Slice repair/slicing failures do **not** error on their own — the pair falls b
 ## Notes
 
 - Non-watertight meshes are repaired best-effort (vertex welding, hole filling, pymeshfix). When repair or boolean fails, FCL (Flexible Collision Library) provides triangle-based collision detection on raw triangle soups. Pairs reach `errors` only when both the boolean and FCL fail (requires `python-fcl`).
-- Face-touching pairs produce zero-volume intersections and count as non-colliding (solid); edge/point-touching footprints produce zero-area overlap and count as non-colliding (planar/slice). A volume resting exactly on a plane is the documented exception: tangency counts as a collision (see the slice semantics table).
+- Face-touching pairs produce zero-volume intersections and count as non-colliding (solid); edge/point-touching footprints produce zero-area overlap and count as non-colliding (planar/slice). A volume touching a plane tangentially is the documented exception: tangency counts as a collision from either side (see the slice semantics table).
 - **Planar ancestor-exclusion limitation**: ancestor exclusion only understands `<slug>:expr:<id>` keys. Derived geometry (`gen:`/`inter:` keys, e.g. projected footprints) of a parent element and of its decomposition parts therefore do collide, even though solid mode excludes the underlying IFC elements. A lineage registry is planned to restore this.

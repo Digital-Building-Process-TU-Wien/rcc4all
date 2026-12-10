@@ -504,6 +504,15 @@ def _cross_section(
     try:
         section = volumetric.section(plane_origin=origin, plane_normal=normal)
         if section is None:
+            # trimesh emits a tangent face only when the material lies on the
+            # +normal side of the plane, so a mesh whose far face sits exactly
+            # in the plane (e.g. a slab directly under the projection plane)
+            # returns None here despite tangency. Retry with the flipped
+            # normal: same origin, same canonical to_2D frame, so the retry's
+            # result maps to identical 2D coordinates. Both signs returning
+            # None = the mesh is strictly on one side.
+            section = volumetric.section(plane_origin=origin, plane_normal=-normal)
+        if section is None:
             # Mesh entirely on one side of the plane: no cross-section.
             result = _CrossSection(origin, basis_u, basis_v, [])
         else:

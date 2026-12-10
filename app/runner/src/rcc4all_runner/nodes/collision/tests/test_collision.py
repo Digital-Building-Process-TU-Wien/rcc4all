@@ -1131,6 +1131,31 @@ def test_collision_auto_volumetric_above_plane_no_collision() -> None:
     assert result.intersection_meshes == {}
 
 
+def test_collision_auto_volumetric_below_plane_no_collision() -> None:
+    context = _context()
+    # Mirror of the above-plane test: the same tilted footprint (lying in the
+    # y = z plane), but with the box strictly on its y < z side, still
+    # overlapping the footprint's AABB.
+    key_foot = _flat_quad(
+        context,
+        "foot",
+        _tilted_about_x(_square_corners(0.0, -1.0, 2.0), math.pi / 4),
+    )
+    box = trimesh.creation.box(extents=[2, 2, 2])
+    box.apply_translation([1.0, -1.5, 1.0])
+    cache_mesh(context, box, object_id="box")
+
+    result = _run(
+        _AUTO, CollisionInputs(list_a=["gen:box"], list_b=[key_foot]), context
+    )
+
+    # The AABBs overlap, but the box never crosses the tilted footprint's
+    # plane from either side: no cross-section, no collision.
+    assert result.collisions == {}
+    assert result.errors == []
+    assert result.intersection_meshes == {}
+
+
 def test_collision_auto_tangency_on_plane_counts_as_collision() -> None:
     context = _context()
     _express_box(context, 1, [0, 0, 1])  # spans z 0..2: rests exactly on z=0
@@ -1147,6 +1172,42 @@ def test_collision_auto_tangency_on_plane_counts_as_collision() -> None:
     assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 4.0, rel_tol=1e-9)
+
+
+def test_collision_auto_tangency_from_below_counts_as_collision() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, -1])  # spans z -2..0: top face exactly at z=0
+    key_foot = _square(context, "foot", -1.0, -1.0, 2.0)  # the top face
+
+    result = _run(_AUTO, CollisionInputs(list_a=[_ref(1)], list_b=[key_foot]), context)
+
+    # Tangent contact from below slices to the full top face: trimesh only
+    # emits a tangent face for material on the +normal side, so the slice is
+    # retried with the flipped normal (e.g. a slab under the projection plane).
+    assert result.collisions == {"main:expr:1": [key_foot]}
+    assert result.errors == []
+    inter_key = f"inter:intersection_{_ref(1)}_{key_foot}"
+    assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
+    stored = resolve_mesh(context, inter_key)
+    assert math.isclose(stored.area, 4.0, rel_tol=1e-9)
+
+
+def test_collision_auto_slab_shaped_tangency_from_below_counts_as_collision() -> None:
+    context = _context()
+    # The live model's geometry: a thin slab whose top face sits exactly in the
+    # footprint's plane (z=0), with the material strictly below.
+    _express_box(context, 1, [0, 0, -0.125], extents=[2, 2, 0.25])  # z -0.25..0
+    key_foot = _square(context, "foot", 0.0, 0.0, 2.0)
+
+    result = _run(_AUTO, CollisionInputs(list_a=[_ref(1)], list_b=[key_foot]), context)
+
+    # Cross-section [-1,1]^2 intersects the footprint [0,2]^2 on [0,1]^2.
+    assert result.collisions == {"main:expr:1": [key_foot]}
+    assert result.errors == []
+    inter_key = f"inter:intersection_{_ref(1)}_{key_foot}"
+    assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
+    stored = resolve_mesh(context, inter_key)
+    assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
 
 
 def test_collision_auto_containment_of_footprint_counts_as_collision() -> None:

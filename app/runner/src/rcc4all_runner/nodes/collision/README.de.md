@@ -49,11 +49,11 @@ Die Klassifizierung erfolgt pro eindeutigem Netz, einmal pro Lauf: Ein Netz ist 
 |---|---|
 | Element durchdringt die Ebene innerhalb des Grundrisses | Kollision; das gespeicherte Schnittmengennetz liegt genau dort, wo das Element die Fläche durchdringt |
 | Element vollständig auf einer Seite der Ebene | keine Kollision |
-| Element liegt exakt auf der Ebene (Tangierung) | Kollision mit der vollen Flächen-Querschnittsfläche — entspricht FCLs Verhalten bei berührenden Dreiecken, obwohl eine strenge Boolesche Schnittmenge null Volumen hätte |
+| Element liegt exakt auf der Ebene oder berührt sie von unten (Tangierung) | Kollision mit der vollen Flächen-Querschnittsfläche, unabhängig davon, auf welcher Seite das Material liegt — entspricht FCLs Verhalten bei berührenden Dreiecken, obwohl eine strenge Boolesche Schnittmenge null Volumen hätte |
 | Volumetrisches Element umschließt eine Grundrissregion vollständig | Kollision — Ebenenbelegung; weicht von FCLs reiner Oberflächenkontakt-Semantik ab |
 | Nur kanten- oder punktweise Berührung | keine Kollision |
 
-**Hinweis**: Für Grundriss-x-Grundriss-Prüfungen **beide** Seiten projizieren (z. B. mit `geometry_projection`); die Mischung aus 3D-Elementen und projizierten Grundrissen ist der volumetrisch-x-planar-Fall, den die Slice-Pipeline behandelt. Beachten Sie die Folge der Tangierung: Ein Element, das auf der Projektionsebene liegt, "kollidiert" mit seinem eigenen Grundriss — binden Sie die Ausgabe einer Projektion also nicht gegen genau die Elemente, aus denen sie projiziert wurde (der Selbstpaar-Ausschluss greift nur innerhalb einer Seite, wie zuvor — dasselbe gilt für FCLs Berührungsverhalten in der Solid-Domäne).
+**Hinweis**: Für Grundriss-x-Grundriss-Prüfungen **beide** Seiten projizieren (z. B. mit `geometry_projection`); die Mischung aus 3D-Elementen und projizierten Grundrissen ist der volumetrisch-x-planar-Fall, den die Slice-Pipeline behandelt. Beachten Sie die Folge der Tangierung: Ein Element, das auf der Projektionsebene liegt — oder unmittelbar unter ihr, z. B. eine Platte unter einer z=0-Projektionsebene — "kollidiert" mit einem Grundriss auf dieser Ebene; binden Sie die Ausgabe einer Projektion also nicht gegen genau die Elemente, aus denen sie projiziert wurde (der Selbstpaar-Ausschluss greift nur innerhalb einer Seite, wie zuvor — dasselbe gilt für FCLs Berührungsverhalten in der Solid-Domäne).
 
 ## Eingaben
 
@@ -142,5 +142,5 @@ Gescheiterte Reparaturen oder Schnitte allein erzeugen **keinen** Fehler — das
 ## Hinweise
 
 - Nicht wasserdichte Netze werden bestmöglich repariert (vertex welding, hole filling, pymeshfix). Wenn Reparatur oder Boolesche Operation fehlschlagen, bietet FCL (Flexible Collision Library) dreiecksbasierte Kollisionserkennung auf rohen Dreiecksnetzen. Paare landen nur dann in `errors`, wenn sowohl Boolesche Operation als auch FCL fehlschlagen.
-- Sich berührende Paare erzeugen Schnittmengen mit null Volumen und gelten als nicht kollidierend (Solid); kanten-/punktberührende Grundrisse erzeugen Überlappungen ohne Fläche und gelten als nicht kollidierend (Planar/Slice). Ein Körper, der exakt auf einer Ebene liegt, ist die dokumentierte Ausnahme: Tangierung gilt als Kollision (siehe Slice-Semantik-Tabelle).
+- Sich berührende Paare erzeugen Schnittmengen mit null Volumen und gelten als nicht kollidierend (Solid); kanten-/punktberührende Grundrisse erzeugen Überlappungen ohne Fläche und gelten als nicht kollidierend (Planar/Slice). Ein Körper, der eine Ebene tangential berührt, ist die dokumentierte Ausnahme: Tangierung gilt von beiden Seiten als Kollision (siehe Slice-Semantik-Tabelle).
 - **Planar-Einschränkung der Vorfahr-Ausschlussregel**: Der Vorfahr-Ausschluss versteht nur `<slug>:expr:<id>`-Keys. Abgeleitete Geometrie (`gen:`/`inter:`-Keys, z. B. projizierte Grundrisse) eines Elternelements und seiner Zerlegungsteile kollidieren daher, obwohl der Solid-Modus die zugrunde liegenden IFC-Elemente ausschließen würde. Eine Lineage-Registry soll dies wiederherstellen.

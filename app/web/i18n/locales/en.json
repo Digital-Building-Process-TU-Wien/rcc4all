@@ -359,8 +359,6 @@
     "collision": {
       "title": "Collision",
       "description": "Clash detection between cached geometries. Tests every A reference against every B reference (cartesian product). Bind list_a / list_b from upstream nodes.",
-      "domain": "Collision domain",
-      "domainHelp": "Resolved automatically per pair: volumetric pairs by boolean intersection, flat footprints by 2D overlap, and mixed pairs by slicing the 3D mesh on the footprint's plane.",
       "mode": "Mode",
       "modeBoolean": "Boolean (report collisions only)",
       "modeIntersectionMesh": "Intersection mesh (store overlap geometry)",

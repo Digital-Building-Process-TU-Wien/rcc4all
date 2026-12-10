@@ -31,12 +31,6 @@ if (!node.value.data.settings) {
 
   <div class="flex flex-col gap-3 px-2 pb-2">
     <div class="flex flex-col gap-1">
-      <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{{ t('node.collision.domain') }}</label>
-      <p class="text-xs text-slate-400">
-        {{ t('node.collision.domainHelp') }}
-      </p>
-    </div>
-    <div class="flex flex-col gap-1">
       <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{{ t('node.collision.mode') }}</label>
       <select
         v-model="node.data.settings!.mode"
