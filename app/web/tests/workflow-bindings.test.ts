@@ -274,3 +274,59 @@ test('pruneBindingsForRemovedEdges clears stale bindings without disturbing kept
   )
   assert.deepEqual(sub.data.input_bindings, { b: 's1.value' })
 })
+
+test('opening_surface host and space ports wire independently, never guessing', () => {
+  const filter = makeNode('f1', 'ifc_element_filter')
+  const opening = makeNode('op1', 'opening_surface')
+
+  // Wiring to the host port binds only the host input, not the space input.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, opening, { explicitInput: 'express_ids' }),
+    {
+      bindings: { express_ids: 'f1.express_ids' },
+      status: 'bound',
+      ambiguousInputs: [],
+      ambiguousOutputs: [],
+    },
+  )
+
+  // Wiring to the space port is ambiguous (both filter outputs are compatible)
+  // so the editor never silently picks one — the user chooses in the panel.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, opening, { explicitInput: 'space_express_ids' }),
+    {
+      bindings: {},
+      status: 'ambiguous',
+      ambiguousInputs: ['space_express_ids'],
+      ambiguousOutputs: ['express_ids', 'guids'],
+    },
+  )
+})
+
+test('get_element_creation_position_door element and space ports wire independently', () => {
+  const filter = makeNode('f1', 'ifc_element_filter')
+  const door = makeNode('d1', 'get_element_creation_position_door')
+
+  // Wiring to the element port binds only express_ids, not the space input.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, door, { explicitInput: 'express_ids' }),
+    {
+      bindings: { express_ids: 'f1.express_ids' },
+      status: 'bound',
+      ambiguousInputs: [],
+      ambiguousOutputs: [],
+    },
+  )
+
+  // Wiring to the space port is ambiguous (both filter outputs are compatible)
+  // so the editor never silently picks one — the user chooses in the panel.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, door, { explicitInput: 'space_express_ids' }),
+    {
+      bindings: {},
+      status: 'ambiguous',
+      ambiguousInputs: ['space_express_ids'],
+      ambiguousOutputs: ['express_ids', 'guids'],
+    },
+  )
+})
