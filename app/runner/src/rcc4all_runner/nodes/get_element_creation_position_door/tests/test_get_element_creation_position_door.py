@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import ifcopenshell
 import ifcopenshell.geom
@@ -16,6 +17,7 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
     GetElementCreationPositionDoorInputs,
     GetElementCreationPositionDoorResult,
     GetElementCreationPositionDoorSettings,
+    _center_position,  # pyright: ignore[reportPrivateUsage]
     _clip_edge,  # pyright: ignore[reportPrivateUsage]
     _clip_opening_to_wall_polygon,  # pyright: ignore[reportPrivateUsage]
     _collect_descendant_shapes,  # pyright: ignore[reportPrivateUsage]
@@ -35,6 +37,11 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
 from rcc4all_runner.util.geometry import build_geometry_cache
 from rcc4all_runner.util.openings import build_opening_to_wall_map
 from rcc4all_runner.util.references import expr_key
+
+door_node_module = importlib.import_module(
+    "rcc4all_runner.nodes.get_element_creation_position_door."
+    "get_element_creation_position_door"
+)
 
 TEST_DATA_DIR = (
     Path(__file__).resolve().parents[5] / "tests" / "testdata" / "models" / "buildings"
@@ -148,19 +155,25 @@ def test_get_element_creation_position_door_empty_input(
 def test_get_element_creation_position_door_invalid_express_id(
     context: ExecutionContext,
 ) -> None:
-    """Test that invalid express IDs are silently skipped."""
+    """Unknown express IDs are reported as errors, not silently skipped."""
     result = asyncio.run(
         get_element_creation_position_door(
             GetElementCreationPositionDoorSettings(point_index=7),
             GetElementCreationPositionDoorInputs(
-                express_ids=["main:expr:99999", "main:expr:88888"]
+                express_ids=["main:expr:99999999", "main:expr:88888888"]
             ),
             context,
         )
     )
 
-    # Invalid IDs should be skipped, resulting in empty list
-    assert len(result.elements) == 0
+    # No elements, but one error entry per unknown ID
+    assert result.elements == []
+    assert [error.express_id for error in result.errors] == [
+        "main:expr:99999999",
+        "main:expr:88888888",
+    ]
+    assert all(error.error == "element not found" for error in result.errors)
+    assert all(error.element_type is None for error in result.errors)
 
 
 def test_get_element_creation_position_door_mixed_valid_invalid(
@@ -176,8 +189,8 @@ def test_get_element_creation_position_door_mixed_valid_invalid(
             GetElementCreationPositionDoorInputs(
                 express_ids=[
                     f"main:expr:{valid_id}",
-                    "main:expr:99999",
-                    "main:expr:88888",
+                    "main:expr:99999999",
+                    "main:expr:88888888",
                 ]
             ),
             context,
@@ -188,14 +201,35 @@ def test_get_element_creation_position_door_mixed_valid_invalid(
     assert len(result.elements) == 1
     assert result.elements[0].express_id == f"main:expr:{valid_id}"
 
+    # The invalid IDs are reported as errors
+    assert len(result.errors) == 2
+    assert all(error.error == "element not found" for error in result.errors)
+
 
 def test_get_element_creation_position_door_not_a_door(
     context: ExecutionContext,
 ) -> None:
-    """Test that unsupported entity types are silently skipped."""
+    """Non-door/wall entities are skipped in side modes (P1-P6) but still
+    yield their centroid in center mode (P7)."""
     space = context.ifc_model.by_type("IfcSpace")[0]
 
-    result = asyncio.run(
+    # Side mode: unsupported entity types are reported as errors
+    result_side = asyncio.run(
+        get_element_creation_position_door(
+            GetElementCreationPositionDoorSettings(point_index=1),
+            GetElementCreationPositionDoorInputs(
+                express_ids=[f"main:expr:{space.id()}"]
+            ),
+            context,
+        )
+    )
+    assert result_side.elements == []
+    assert len(result_side.errors) == 1
+    assert result_side.errors[0].error == "unsupported element type"
+    assert result_side.errors[0].element_type == "IfcSpace"
+
+    # Center mode: any element type yields its centroid
+    result_center = asyncio.run(
         get_element_creation_position_door(
             GetElementCreationPositionDoorSettings(point_index=7),
             GetElementCreationPositionDoorInputs(
@@ -204,9 +238,12 @@ def test_get_element_creation_position_door_not_a_door(
             context,
         )
     )
-
-    # Unsupported entity types should be skipped
-    assert len(result.elements) == 0
+    assert len(result_center.elements) == 1
+    entry = result_center.elements[0]
+    assert entry.element_type == "IfcSpace"
+    centroid = _get_element_centroid(space, model=context.ifc_model)
+    assert centroid is not None
+    assert entry.position == _round_position(centroid)
 
 
 def test_get_element_creation_position_door_all_corners(
@@ -714,7 +751,7 @@ class TestGetFootprintPoints:
                 [0, 1, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         # Should have all 7 points
         assert len(points) == 7
@@ -732,7 +769,7 @@ class TestGetFootprintPoints:
                 [0, 2, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         p1, p2, p3, p4 = (
             np.array(points[1]),
@@ -755,7 +792,7 @@ class TestGetFootprintPoints:
                 [0, 2, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         p1 = np.array(points[1])
         p2 = np.array(points[2])
@@ -774,7 +811,7 @@ class TestGetFootprintPoints:
                 [0, 2, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         p3 = np.array(points[3])
         p4 = np.array(points[4])
@@ -783,8 +820,8 @@ class TestGetFootprintPoints:
         expected_midpoint = (p3 + p4) / 2
         np.testing.assert_array_almost_equal(p6, expected_midpoint, decimal=5)
 
-    def test_get_footprint_points_less_than_4_vertices_fallback(self) -> None:
-        """Test fallback to centroid only when <4 vertices."""
+    def test_get_footprint_points_less_than_4_vertices_raises(self) -> None:
+        """Fewer than 4 bottom vertices cannot yield footprint points."""
         vertices = np.array(
             [
                 [0, 0, 0],
@@ -792,11 +829,8 @@ class TestGetFootprintPoints:
                 [0.5, 0.5, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
-
-        # Should only have P7 (centroid)
-        assert len(points) == 1
-        assert 7 in points
+        with pytest.raises(ValueError, match="at least 4 bottom vertices"):
+            _get_footprint_points(vertices, None)
 
 
 class TestGetElementThicknessDirect:
@@ -1226,7 +1260,6 @@ def test_space_selection_faces_matched_space(context: ExecutionContext) -> None:
         (4, [2.537, -1.029, 0.0]),
         (5, [2.839, -0.029, 0.0]),
         (6, [2.537, -0.029, 0.0]),
-        (7, [2.688, -0.029, 0.0]),  # centroid stays space-independent
     ]
     for point_index, expected in cases:
         result = _run_door_node(
@@ -1240,6 +1273,18 @@ def test_space_selection_faces_matched_space(context: ExecutionContext) -> None:
         assert entry.adjacent_space_ref == "main:expr:33929"
         assert entry.rotation is not None
         assert entry.rotation.rotation_z == 270.0
+
+
+def test_center_mode_ignores_bound_space(context: ExecutionContext) -> None:
+    """P7 (center) is independent of the bound space input: one entry, no
+    surface marker, no adjacent-space reference."""
+    result = _run_door_node(context, ["main:expr:28699"], ["main:expr:33929"], 7)
+
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert entry.position == [2.688, -0.029, 0.0]
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
 
 
 def test_space_selection_opposite_flips_sides(context: ExecutionContext) -> None:
@@ -1328,11 +1373,11 @@ def test_space_selection_both_sides_opposite_marks_both_entries_back(
     assert by_space["main:expr:32910"].selected_surface == "back"
 
 
-def test_space_selection_both_sides_p7_emits_two_identical_entries(
+def test_center_mode_with_spaces_on_both_sides_yields_one_entry(
     context: ExecutionContext,
 ) -> None:
-    """P7 (centroid) is side-independent: two entries with the same position,
-    one per matched space."""
+    """P7 (center) ignores the space input entirely: even with spaces on both
+    sides of the host there is exactly one entry, without space references."""
     result = _run_door_node(
         context,
         ["main:expr:28699"],
@@ -1340,14 +1385,24 @@ def test_space_selection_both_sides_p7_emits_two_identical_entries(
         7,
     )
 
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert tuple(entry.position) == (2.688, -0.029, 0.0)
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
+
+
+def test_center_mode_ignores_bound_empty_space_list(
+    context: ExecutionContext,
+) -> None:
+    """A bound but empty space list only filters side points (P1-P6); center
+    mode (P7) ignores the space input and still returns one entry per element."""
+    result = _run_door_node(context, ["main:expr:28699", "main:expr:28175"], [], 7)
+
     assert len(result.elements) == 2
-    assert {tuple(entry.position) for entry in result.elements} == {
-        (2.688, -0.029, 0.0)
-    }
-    assert {entry.adjacent_space_ref for entry in result.elements} == {
-        "main:expr:33929",
-        "main:expr:32910",
-    }
+    for entry in result.elements:
+        assert entry.selected_surface is None
+        assert entry.adjacent_space_ref is None
 
 
 def test_space_selection_wall_branch_faces_matched_space(
@@ -1389,3 +1444,122 @@ def test_space_selection_inert_without_bound_spaces(context: ExecutionContext) -
     assert entry.position == [2.537, -1.029, 0.0]
     assert entry.selected_surface is None
     assert entry.adjacent_space_ref is None
+
+
+# =============================================================================
+# CENTER MODE (P7) FALLBACKS
+# =============================================================================
+
+
+def test_center_position_door_without_opening_falls_back_to_own_geometry(
+    context: ExecutionContext,
+) -> None:
+    """A door without a resolvable opening uses its own footprint centroid
+    instead of being skipped."""
+    door = context.ifc_model.by_type("IfcDoor")[0]
+    position = _center_position(door, context.ifc_model, "main", None, {}, {})
+
+    assert position == _get_element_centroid(door)
+
+
+def test_center_mode_non_door_element_returns_own_centroid(
+    context: ExecutionContext,
+) -> None:
+    """Center mode returns the centroid of any element type, not just doors
+    and walls."""
+    column = context.ifc_model.by_id(33909)
+    assert column.is_a("IfcColumn")
+
+    result = _run_door_node(context, ["main:expr:33909"], None, 7)
+
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert entry.element_type == "IfcColumn"
+    centroid = _get_element_centroid(column)
+    assert centroid is not None
+    assert entry.position == _round_position(centroid)
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
+
+
+def test_center_mode_no_geometry_emits_error(context: ExecutionContext) -> None:
+    """Elements without any tessellatable geometry are reported as errors in
+    center mode (no centroid available)."""
+    # IfcVirtualElement 99276 has no representation and no aggregated children.
+    result = _run_door_node(context, ["main:expr:99276"], None, 7)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "no tessellatable geometry"
+    assert error.element_type == "IfcVirtualElement"
+    assert error.point_index == 7
+
+
+# =============================================================================
+# ERROR REPORTING (no silent skips or fallbacks)
+# =============================================================================
+
+
+def _empty_map(_model: Any) -> dict[int, Any]:
+    """A stand-in for the opening/wall maps without any entries."""
+    return {}
+
+
+def test_side_mode_door_without_opening_emits_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A door without an associated opening is reported as an error in side
+    modes instead of being skipped."""
+    monkeypatch.setattr(door_node_module, "build_door_to_opening_map", _empty_map)
+
+    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "door has no associated opening"
+    assert error.element_type == "IfcDoor"
+    assert error.point_index == 1
+
+
+def test_side_mode_fewer_than_4_bottom_vertices_emits_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An opening without 4 bottom vertices is reported as an error instead of
+    falling back to the centroid."""
+
+    def fake_centroid(source: Any, *args: Any, **kwargs: Any) -> Any:
+        if source.is_a("IfcOpeningElement"):
+            return (
+                [0.0, 0.0, 0.0],
+                np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 0.5, 0.0]]),
+                0.0,
+            )
+        return door_node_module._get_element_centroid(source, *args, **kwargs)
+
+    monkeypatch.setattr(door_node_module, "_get_element_centroid", fake_centroid)
+
+    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "fewer than 4 bottom vertices"
+    assert error.element_type == "IfcDoor"
+
+
+def test_room_side_opening_without_wall_emits_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In room mode an opening without a hosting wall cannot be resolved to a
+    space side and is reported as an error."""
+    monkeypatch.setattr(door_node_module, "build_opening_to_wall_map", _empty_map)
+
+    result = _run_door_node(context, ["main:expr:28699"], ["main:expr:33929"], 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "opening has no hosting wall"
+    assert error.element_type == "IfcDoor"

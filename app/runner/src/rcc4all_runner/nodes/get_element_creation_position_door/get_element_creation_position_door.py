@@ -68,7 +68,11 @@ class GetElementCreationPositionDoorSettings(NodeModel):
     point_index: Literal[1, 2, 3, 4, 5, 6, 7] = Field(
         default=7,
         title="Point index",
-        description="Which footprint point to return: 1-4 = corners (clockwise from closest to placement), 5-6 = midpoints, 7 = centroid.",
+        description=(
+            "Which footprint point to return: 1-4 = corners (clockwise from "
+            "closest to placement), 5-6 = midpoints, 7 = centroid. Point 7 is "
+            "independent of the space input: exactly one entry per element."
+        ),
     )
     space_surface: Literal["facing_space", "opposite"] = Field(
         default="facing_space",
@@ -78,7 +82,7 @@ class GetElementCreationPositionDoorSettings(NodeModel):
             "bound: the side facing the matched adjacent space ('facing_space', "
             "the default) or the opposite side ('opposite'). P1-P6 move to the "
             "selected side, P7 stays the centroid. Inert when the space input "
-            "is unbound."
+            "is unbound or point_index is 7 (center mode)."
         ),
     )
 
@@ -99,7 +103,9 @@ class GetElementCreationPositionDoorInputs(NodeModel):
             "empty, in which case no space can match and every element is "
             "skipped (empty result); an unbound input (None) keeps the default "
             "(placement-based) side. Elements whose host no given space bounds "
-            "are skipped; spaces on both sides yield one entry per side."
+            "are skipped; spaces on both sides yield one entry per side. Inert "
+            "for point_index 7 (center mode): a bound space input neither "
+            "filters nor duplicates the centroid entries."
         ),
     )
 
@@ -122,7 +128,9 @@ class ElementRotation(NodeModel):
 class ElementPositionResult(NodeModel):
     element_type: str = Field(
         title="Element Type",
-        description="IFC entity type (IfcDoor or IfcWall).",
+        description=(
+            "IFC entity type (IfcDoor, IfcWall; any element type in center mode)."
+        ),
     )
     express_id: str = Field(
         title="Express ID",
@@ -166,11 +174,52 @@ class ElementPositionResult(NodeModel):
     )
 
 
+class ElementPositionError(NodeModel):
+    express_id: str = Field(
+        title="Express ID",
+        description=(
+            "The qualified element reference (`<slug>:expr:<id>`) that could "
+            "not be processed."
+        ),
+    )
+    element_type: str | None = Field(
+        default=None,
+        title="Element type",
+        description=(
+            "IFC entity type when the element could be resolved; None for "
+            "unknown references."
+        ),
+    )
+    point_index: int = Field(
+        title="Point index",
+        description="The requested footprint point (1-7).",
+    )
+    error: str = Field(
+        title="Error",
+        description=(
+            "Why the element was skipped: 'element not found', 'unsupported "
+            "element type' (side modes accept doors and walls only), 'door has "
+            "no associated opening', 'opening has no hosting wall' (space-side "
+            "resolution), 'no tessellatable geometry', 'fewer than 4 bottom "
+            "vertices' or 'no object placement'."
+        ),
+    )
+
+
 class GetElementCreationPositionDoorResult(NodeModel):
     elements: list[ElementPositionResult] = Field(
         default=[],
         title="Elements",
-        description="List of element positions (P7) for all processed doors and walls.",
+        description=(
+            "List of element positions for all successfully processed elements."
+        ),
+    )
+    errors: list[ElementPositionError] = Field(
+        default=[],
+        title="Errors",
+        description=(
+            "Per-element failures; the affected elements are not part of `elements`."
+        ),
     )
 
 
@@ -577,7 +626,6 @@ def _get_element_centroid(
 def _get_footprint_points(
     bottom_vertices: np.ndarray,
     placement: Any,
-    min_z: float,
     front_axis: np.ndarray | None = None,
 ) -> dict[int, list[float]]:
     """
@@ -588,7 +636,6 @@ def _get_footprint_points(
     Args:
         bottom_vertices: N x 3 array of bottom vertices in world coordinates
         placement: IfcLocalPlacement of the element (IfcWall or IfcOpeningElement)
-        min_z: Bottom elevation (Z coordinate) in meters
         front_axis: Unit vector in the placement's local frame pointing toward the
             front side. Defaults to the local +Y axis (the opening direction).
             Pass the space-facing direction to make the space-facing side front.
@@ -603,15 +650,15 @@ def _get_footprint_points(
         - P5: midpoint between P1 and P2
         - P6: midpoint between P3 and P4
         - P7: centroid (center point)
+
+    Raises:
+        ValueError: When the bottom vertices are not exactly 4.
     """
     if len(bottom_vertices) < 4:
-        # Fallback: only centroid (P7) for openings with <4 vertices (e.g., triangular)
-        centroid = [
-            float(bottom_vertices[:, 0].mean()),
-            float(bottom_vertices[:, 1].mean()),
-            min_z,
-        ]
-        return {7: centroid}
+        raise ValueError(
+            "footprint points need at least 4 bottom vertices, "
+            f"got {len(bottom_vertices)}"
+        )
 
     # 1. Compute the full placement matrix
     full_matrix = _get_placement_matrix(placement)
@@ -626,14 +673,11 @@ def _get_footprint_points(
     local_verts_array = local_verts_homogeneous[:, :3]
 
     # 4. >4 vertices: should not occur anymore (OBB in _get_element_centroid)
-    # Fallback: compute centroid
     if len(bottom_vertices) > 4:
-        centroid = [
-            float(bottom_vertices[:, 0].mean()),
-            float(bottom_vertices[:, 1].mean()),
-            min_z,
-        ]
-        return {7: centroid}
+        raise ValueError(
+            "footprint points expect exactly 4 bottom vertices, "
+            f"got {len(bottom_vertices)}"
+        )
 
     # Exactly 4 vertices: direct use with sorting
     # =====================================================================
@@ -759,22 +803,42 @@ async def get_element_creation_position_door(
     if not inputs.express_ids:
         return GetElementCreationPositionDoorResult(elements=[])
 
+    # Center mode (P7) is fully decoupled from the adjacent-space selection: a
+    # bound space input neither filters nor duplicates the result — exactly one
+    # centroid entry per processed element. The space maps are only built when
+    # that selection can actually run.
+    is_center = settings.point_index == 7
+
     # Build mappings once before the loop (O(n) instead of O(n²))
     door_to_opening_map = build_door_to_opening_map(context.ifc_model)
     opening_to_wall_map = build_opening_to_wall_map(context.ifc_model)
     # Space selection is active when the space input is bound (not None). A
     # bound-empty list keeps it active: no space can match, so every element
-    # is skipped and the result is empty.
+    # is skipped and the result is empty. In center mode the space input is
+    # ignored entirely.
     space_refs = inputs.space_express_ids
-    selection_active = space_refs is not None
-    space_ids_by_slug = (
-        bound_space_ids_by_slug(space_refs, node="get_element_creation_position_door")
-        if space_refs is not None
-        else {}
-    )
+    selection_active = not is_center and space_refs is not None
+    space_ids_by_slug: dict[str, set[int]] = {}
+    if selection_active and space_refs is not None:
+        space_ids_by_slug = bound_space_ids_by_slug(
+            space_refs, node="get_element_creation_position_door"
+        )
     boundary_maps: dict[str, dict[int, list[tuple[Any, np.ndarray]]]] = {}
 
     elements = []
+    errors: list[ElementPositionError] = []
+
+    def _record_error(element_type: str | None, reason: str) -> None:
+        """Collect one failure; the element is omitted from `elements`."""
+        errors.append(
+            ElementPositionError(
+                express_id=element_ref.reference,
+                element_type=element_type,
+                point_index=settings.point_index,
+                error=reason,
+            )
+        )
+
     for element_ref in parse_element_refs(
         inputs.express_ids, node="get_element_creation_position_door"
     ):
@@ -782,6 +846,7 @@ async def get_element_creation_position_door(
             model = context.resolve_model(element_ref.slug)
             entity = model.by_id(element_ref.express_id)
         except (RuntimeError, ValueError):
+            _record_error(None, "element not found")
             continue
 
         placement = getattr(entity, "ObjectPlacement", None)
@@ -794,6 +859,35 @@ async def get_element_creation_position_door(
                 rotation_z=rotation_angles["rotation_z"],
             )
 
+        if is_center:
+            # Center mode (P7): exactly one centroid entry per element, fully
+            # independent of the bound space input — no filtering, no per-side
+            # duplication. Doors take their center from the hosting opening
+            # (kept robust against over-thick openings via wall clipping);
+            # anything without an opening falls back to its own footprint
+            # instead of being skipped.
+            position = _center_position(
+                entity,
+                model,
+                element_ref.slug,
+                context.geometry_cache,
+                door_to_opening_map,
+                opening_to_wall_map,
+            )
+            if position is None:
+                _record_error(_element_type_label(entity), "no tessellatable geometry")
+                continue
+            elements.append(
+                _position_result(
+                    _element_type_label(entity),
+                    element_ref,
+                    7,
+                    position,
+                    rotation,
+                )
+            )
+            continue
+
         space_ids: set[int] | None = None
         if selection_active:
             space_ids = space_ids_by_slug.get(element_ref.slug, set())
@@ -804,6 +898,7 @@ async def get_element_creation_position_door(
             # Get opening from pre-built map (O(1) lookup)
             opening = door_to_opening_map.get(entity.id())
             if opening is None:
+                _record_error(element_type, "door has no associated opening")
                 continue
 
             centroid, bottom_vertices, min_z = _get_element_centroid(
@@ -814,6 +909,7 @@ async def get_element_creation_position_door(
                 geometry_cache=context.geometry_cache,
             )
             if centroid is None or bottom_vertices is None or min_z is None:
+                _record_error(element_type, "no tessellatable geometry")
                 continue
 
             # For openings with 4+ vertices, support all 7 points (P1-P7)
@@ -849,6 +945,7 @@ async def get_element_creation_position_door(
                 # spec — the placement-based default side.
                 if space_ids is not None:
                     if wall is None:
+                        _record_error(element_type, "opening has no hosting wall")
                         continue
                     if element_ref.slug not in boundary_maps:
                         boundary_maps[element_ref.slug] = build_space_boundary_map(
@@ -870,7 +967,7 @@ async def get_element_creation_position_door(
 
                 for front_axis, selected_surface, space in side_specs:
                     all_points = _get_footprint_points(
-                        bottom_vertices, opening.ObjectPlacement, min_z, front_axis
+                        bottom_vertices, opening.ObjectPlacement, front_axis
                     )
                     position = all_points.get(settings.point_index, centroid)
                     elements.append(
@@ -884,17 +981,10 @@ async def get_element_creation_position_door(
                             space,
                         )
                     )
+            elif len(bottom_vertices) < 4:
+                _record_error(element_type, "fewer than 4 bottom vertices")
             else:
-                # Fallback: only centroid (P7)
-                elements.append(
-                    _position_result(
-                        element_type,
-                        element_ref,
-                        settings.point_index,
-                        centroid,
-                        rotation,
-                    )
-                )
+                _record_error(element_type, "no object placement")
 
         elif entity.is_a("IfcWall"):
             element_type = "IfcWall"
@@ -906,6 +996,7 @@ async def get_element_creation_position_door(
                 geometry_cache=context.geometry_cache,
             )
             if centroid is None or bottom_vertices is None or min_z is None:
+                _record_error(element_type, "no tessellatable geometry")
                 continue
 
             if len(bottom_vertices) >= 4 and entity.ObjectPlacement:
@@ -931,7 +1022,7 @@ async def get_element_creation_position_door(
 
                 for front_axis, selected_surface, space in side_specs:
                     all_points = _get_footprint_points(
-                        bottom_vertices, entity.ObjectPlacement, min_z, front_axis
+                        bottom_vertices, entity.ObjectPlacement, front_axis
                     )
                     position = all_points.get(settings.point_index, centroid)
                     elements.append(
@@ -945,21 +1036,16 @@ async def get_element_creation_position_door(
                             space,
                         )
                     )
+            elif len(bottom_vertices) < 4:
+                _record_error(element_type, "fewer than 4 bottom vertices")
             else:
-                elements.append(
-                    _position_result(
-                        element_type,
-                        element_ref,
-                        settings.point_index,
-                        centroid,
-                        rotation,
-                    )
-                )
+                _record_error(element_type, "no object placement")
 
         else:
+            _record_error(_element_type_label(entity), "unsupported element type")
             continue
 
-    return GetElementCreationPositionDoorResult(elements=elements)
+    return GetElementCreationPositionDoorResult(elements=elements, errors=errors)
 
 
 # One resolved footprint side: the placement-local front axis, the emitted
@@ -1029,6 +1115,76 @@ def _position_result(
             expr_key(element_ref.slug, space.id()) if space is not None else None
         ),
     )
+
+
+def _element_type_label(entity: Any) -> str:
+    """The element_type label for a result entry.
+
+    Doors and walls keep their stable base-type labels; any other element
+    (center mode only) is reported by its IFC type name.
+    """
+    if entity.is_a("IfcDoor"):
+        return "IfcDoor"
+    if entity.is_a("IfcWall"):
+        return "IfcWall"
+    return entity.is_a()
+
+
+def _center_position(
+    entity: Any,
+    model: Any,
+    slug: str,
+    geometry_cache: dict[str, trimesh.Trimesh] | None,
+    door_to_opening_map: dict[int, Any],
+    opening_to_wall_map: dict[int, Any],
+) -> list[float] | None:
+    """The center-mode (P7) position for one element.
+
+    Doors take the centroid of their hosting opening — clipped to the wall
+    thickness when the opening is over-thick, so the point stays on the wall
+    mid-plane (the same refinement as the side-point path). Elements without
+    an opening, and non-door elements, fall back to their own footprint
+    centroid. Returns None when no geometry is available.
+    """
+    opening: Any = None
+    if entity.is_a("IfcDoor"):
+        opening = door_to_opening_map.get(entity.id())
+
+    source = opening if opening is not None else entity
+    centroid, bottom_vertices, min_z = _get_element_centroid(
+        source,
+        return_bottom_vertices=True,
+        model=model,
+        slug=slug,
+        geometry_cache=geometry_cache,
+    )
+    if centroid is None or bottom_vertices is None or min_z is None:
+        return None
+
+    placement = getattr(source, "ObjectPlacement", None)
+    if opening is not None and len(bottom_vertices) >= 4 and placement is not None:
+        wall = opening_to_wall_map.get(opening.id())
+        wall_bottom_vertices = None
+        if wall is not None:
+            _, wall_bottom_vertices, _ = _get_element_centroid(
+                wall,
+                return_bottom_vertices=True,
+                model=model,
+                slug=slug,
+                geometry_cache=geometry_cache,
+            )
+
+        thickness_info = _get_thickness_info(bottom_vertices, wall_bottom_vertices)
+        if thickness_info.needs_clipping and wall_bottom_vertices is not None:
+            bottom_vertices = _clip_opening_to_wall_polygon(
+                bottom_vertices,
+                wall_bottom_vertices,
+            )
+
+        all_points = _get_footprint_points(bottom_vertices, placement)
+        return all_points.get(7, centroid)
+
+    return centroid
 
 
 # =============================================================================

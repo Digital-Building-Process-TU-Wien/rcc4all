@@ -6,21 +6,21 @@
 export interface GetElementCreationPositionDoorNodeSchema {
   settings: {
     /**
-     * Which footprint point to return: 1-4 = corners (clockwise from closest to placement), 5-6 = midpoints, 7 = centroid.
+     * Which footprint point to return: 1-4 = corners (clockwise from closest to placement), 5-6 = midpoints, 7 = centroid. Point 7 is independent of the space input: exactly one entry per element.
      */
     point_index?: (1 | 2 | 3 | 4 | 5 | 6 | 7)
     /**
-     * Which footprint side the points describe when space express IDs are bound: the side facing the matched adjacent space ('facing_space', the default) or the opposite side ('opposite'). P1-P6 move to the selected side, P7 stays the centroid. Inert when the space input is unbound.
+     * Which footprint side the points describe when space express IDs are bound: the side facing the matched adjacent space ('facing_space', the default) or the opposite side ('opposite'). P1-P6 move to the selected side, P7 stays the centroid. Inert when the space input is unbound or point_index is 7 (center mode).
      */
     space_surface?: ('facing_space' | 'opposite')
   }
   result: {
     /**
-     * List of element positions (P7) for all processed doors and walls.
+     * List of element positions for all successfully processed elements.
      */
     elements?: {
       /**
-       * IFC entity type (IfcDoor or IfcWall).
+       * IFC entity type (IfcDoor, IfcWall; any element type in center mode).
        */
       element_type: string
       /**
@@ -61,6 +61,27 @@ export interface GetElementCreationPositionDoorNodeSchema {
        */
       adjacent_space_ref?: (string | null)
     }[]
+    /**
+     * Per-element failures; the affected elements are not part of `elements`.
+     */
+    errors?: {
+      /**
+       * The qualified element reference (`<slug>:expr:<id>`) that could not be processed.
+       */
+      express_id: string
+      /**
+       * IFC entity type when the element could be resolved; None for unknown references.
+       */
+      element_type?: (string | null)
+      /**
+       * The requested footprint point (1-7).
+       */
+      point_index: number
+      /**
+       * Why the element was skipped: 'element not found', 'unsupported element type' (side modes accept doors and walls only), 'door has no associated opening', 'opening has no hosting wall' (space-side resolution), 'no tessellatable geometry', 'fewer than 4 bottom vertices' or 'no object placement'.
+       */
+      error: string
+    }[]
   }
   inputs: {
     /**
@@ -68,7 +89,7 @@ export interface GetElementCreationPositionDoorNodeSchema {
      */
     express_ids?: string[]
     /**
-     * Qualified space references (`<slug>:expr:<id>`) that select which footprint side the points describe. Bind ifc_element_filter output (spaces) here. A bound input activates the selection — even bound empty, in which case no space can match and every element is skipped (empty result); an unbound input (None) keeps the default (placement-based) side. Elements whose host no given space bounds are skipped; spaces on both sides yield one entry per side.
+     * Qualified space references (`<slug>:expr:<id>`) that select which footprint side the points describe. Bind ifc_element_filter output (spaces) here. A bound input activates the selection — even bound empty, in which case no space can match and every element is skipped (empty result); an unbound input (None) keeps the default (placement-based) side. Elements whose host no given space bounds are skipped; spaces on both sides yield one entry per side. Inert for point_index 7 (center mode): a bound space input neither filters nor duplicates the centroid entries.
      */
     space_express_ids?: (string[] | null)
   }
