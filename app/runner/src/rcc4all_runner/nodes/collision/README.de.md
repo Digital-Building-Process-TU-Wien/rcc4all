@@ -14,10 +14,12 @@ Der `collision`-Node erkennt Kollisionen zwischen zwei Listen zwischengespeicher
 
 | Name | Typ | Beschreibung |
 |------|-----|--------------|
-| `list_a` | `list[string]` | Erste Liste von Geometrie-Cache-Keys — `<slug>:expr:<id>`, `gen:<object_id>` oder `inter:<id>` (erforderlich) |
-| `list_b` | `list[string]` | Zweite Liste von Geometrie-Cache-Keys — gleiche Kodierung (erforderlich) |
+| `list_a` | `list[string]` \| `dict[string, string \| null]` | Erste Liste von Geometrie-Cache-Keys — `<slug>:expr:<id>`, `gen:<object_id>` oder `inter:<id>` (erforderlich) |
+| `list_b` | `list[string]` \| `dict[string, string \| null]` | Zweite Liste von Geometrie-Cache-Keys — gleiche Kodierung (erforderlich) |
 
 Beide Listen sind erforderlich. Eine leere Liste bedeutet null Elemente — es werden keine Paare getestet (kein Ganzmodell-Fallback). Eine missgebildete Referenz oder eine Referenz ohne zwischengespeicherte Geometrie löst einen Fehler aus.
+
+**Dict-Eingabe**: Beide Eingaben akzeptieren auch ein Dict (z. B. die `projected_geometries`-Ausgabe des `geometry_projection`-Nodes). Die Nicht-Null-Werte des Dicts (Cache-Keys) werden in Einfügereihenfolge verwendet; Null-Werte werden übersprungen. Ein Dict, dessen Werte alle null sind, wird wie eine leere Liste behandelt.
 
 ## Paarbildung
 

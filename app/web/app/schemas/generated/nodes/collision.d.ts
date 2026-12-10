@@ -43,12 +43,16 @@ export interface CollisionNodeSchema {
   }
   inputs: {
     /**
-     * First list of geometry cache references (`<slug>:expr:<id>`, `gen:<object_id>` or `inter:<id>`), in the order to test. Bind ifc_element_filter output here.
+     * First list of geometry cache references (`<slug>:expr:<id>`, `gen:<object_id>` or `inter:<id>`), in the order to test. Bind ifc_element_filter output here. Also accepts a dict (e.g., geometry_projection's `projected_geometries` output); in this case, the dict's non-null values (cache keys) are used in insertion order.
      */
-    list_a: string[]
+    list_a: (string[] | {
+      [k: string]: (string | null)
+    })
     /**
-     * Second list of geometry cache references (`<slug>:expr:<id>`, `gen:<object_id>` or `inter:<id>`) to test the first list against. Mixed-model lists are allowed; each reference resolves against its own model.
+     * Second list of geometry cache references (`<slug>:expr:<id>`, `gen:<object_id>` or `inter:<id>`) to test the first list against. Mixed-model lists are allowed; each reference resolves against its own model. Also accepts a dict (e.g., geometry_projection's `projected_geometries` output); non-null values are used as cache keys. A dict whose values are all null is treated like an empty List B.
      */
-    list_b: string[]
+    list_b: (string[] | {
+      [k: string]: (string | null)
+    })
   }
 }

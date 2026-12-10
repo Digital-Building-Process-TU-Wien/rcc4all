@@ -136,16 +136,25 @@ def is_model_key(key: str) -> bool:
 def resolve_side(
     context: ExecutionContext,
     *,
-    refs: list[str] | None = None,
+    refs: list[str] | dict[str, str | None] | None = None,
 ) -> list[str]:
-    """Resolve a list of qualified references into ordered geometry-cache keys.
+    """Resolve a list or dict of qualified references into ordered geometry-cache keys.
 
     Every entry must already be a fully-qualified geometry cache key
     (``<slug>:expr:<id>``, ``gen:<object_id>``, or ``inter:<id>``) and must
-    exist in the cache. Order is preserved. An empty list resolves to zero
-    keys — there is no whole-model expansion. Raises ``ValueError`` for a
-    malformed reference or one that has no cached geometry.
+    exist in the cache. Order is preserved. A dict contributes its non-null
+    values, treated like a list (e.g. collision's ``intersection_meshes``
+    output); null values are skipped. An empty list, ``None``, or an all-null
+    dict resolves to zero keys — there is no whole-model expansion. Raises
+    ``ValueError`` for a malformed reference or one that has no cached
+    geometry.
+
+    This is the strict counterpart to :func:`resolve_keys`, which reports
+    per-item errors instead of raising.
     """
+    if isinstance(refs, dict):
+        refs = [value for value in refs.values() if value is not None]
+
     cache = _ensure_cache(context)
     keys: list[str] = []
     for key in refs or []:

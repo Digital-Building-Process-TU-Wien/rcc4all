@@ -14,10 +14,12 @@ The `collision` node detects clashes between two lists of cached geometries. Ref
 
 | Name | Type | Description |
 |------|------|-------------|
-| `list_a` | `list[str]` | First list of fully qualified geometry cache keys (required) |
-| `list_b` | `list[str]` | Second list of fully qualified geometry cache keys (required) |
+| `list_a` | `list[str]` \| `dict[str, str \| null]` | First list of fully qualified geometry cache keys (required) |
+| `list_b` | `list[str]` \| `dict[str, str \| null]` | Second list of fully qualified geometry cache keys (required) |
 
 Both inputs are required and unbound inputs fail input validation. An empty list means zero geometry keys, so no pairs are tested. A malformed reference or one with no cached geometry raises an error.
+
+**Dict input**: both inputs also accept a dict (e.g., the `projected_geometries` output from the `geometry_projection` node). The dict's non-null values (cache keys) are used, in insertion order; null values are skipped. A dict whose values are all null is treated like an empty list.
 
 ## Pairing
 

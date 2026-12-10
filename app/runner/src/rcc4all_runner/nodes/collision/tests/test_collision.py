@@ -216,6 +216,66 @@ def test_collision_bound_but_empty_lists_yield_no_pairs() -> None:
     assert result_ab.errors == []
 
 
+def test_collision_dict_input_uses_non_null_values_in_order() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0])
+    _express_box(context, 2, [1, 0, 0])
+    _express_box(context, 3, [0.5, 0, 0])
+
+    result = _run(
+        CollisionSettings(),
+        CollisionInputs(
+            list_a={"a": _ref(1), "skipped": None},
+            list_b={"first": _ref(2), "none": None, "second": _ref(3)},
+        ),
+        context,
+    )
+
+    assert result.collisions == {"main:expr:1": ["main:expr:2", "main:expr:3"]}
+    assert result.errors == []
+
+
+def test_collision_all_null_dict_behaves_like_empty_list() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0])
+    _express_box(context, 2, [1, 0, 0])
+
+    result = _run(
+        CollisionSettings(),
+        CollisionInputs(list_a={"none": None}, list_b={"also_none": None}),
+        context,
+    )
+
+    assert result.collisions == {}
+    assert result.errors == []
+
+
+def test_collision_dict_input_missing_key_raises() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0])
+
+    with pytest.raises(
+        ValueError, match="'main:expr:999' is not present in the workflow cache"
+    ):
+        _run(
+            CollisionSettings(),
+            CollisionInputs(list_a={"a": _ref(999)}, list_b=[_ref(1)]),
+            context,
+        )
+
+
+def test_collision_dict_input_malformed_value_raises() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0])
+
+    with pytest.raises(ValueError, match="not a valid geometry cache reference"):
+        _run(
+            CollisionSettings(),
+            CollisionInputs(list_a=[_ref(1)], list_b={"bad": "ghost"}),
+            context,
+        )
+
+
 def test_collision_mode_boolean_stores_no_intersection_mesh() -> None:
     context = _context()
     _express_box(context, 1, [0, 0, 0])
