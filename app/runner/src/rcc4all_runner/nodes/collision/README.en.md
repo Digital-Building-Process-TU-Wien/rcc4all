@@ -15,12 +15,12 @@ Each pair is resolved automatically by the pipeline its geometry calls for: flat
   2. **Boolean intersection** — repair both meshes to watertight, compute the intersection. A pair collides when the intersection has positive volume.
   3. **FCL fallback** — when repair or boolean fails, use FCL triangle-based collision detection on the raw meshes. FCL-decided collisions are reported but cannot produce intersection meshes.
 - **Planar pipeline** — coplanar 2D overlap, e.g. between `geometry_projection` footprints:
-  1. **AABB prefilter** — the same unchanged 3D bounding-box test.
+  1. **AABB prefilter** — a scale-aware 3D bounding-box test, tolerant by the pair's combined diagonal.
   2. **Coplanarity classification** — see the plane-relation table below.
   3. **Shapely polygon intersection** — each unique mesh's unioned 2D footprint polygon is computed once, in its own plane frame; a pair re-expresses one side's polygon in the other's frame and intersects. Positive-area overlap = collision; point-only or edge-only contact = no collision.
 - **Slice pipeline** — a volumetric x planar pair, e.g. a 3D element against a projected footprint:
-  1. **AABB prefilter** — the same unchanged 3D bounding-box test.
-  2. **Watertight repair + plane slice** — the volumetric mesh is repaired to watertight and sliced on the planar side's plane, producing the filled cross-section polygon where the solid penetrates the plane. Repairs are cached per mesh, cross-sections per (mesh, plane), so many footprints on one plane cost one slice.
+  1. **AABB prefilter** — a scale-aware 3D bounding-box test, tolerant by the pair's combined diagonal.
+  2. **Watertight repair + plane slice** — the volumetric mesh is repaired to watertight and sliced on the planar side's plane, producing the filled cross-section polygon where the solid penetrates the plane. Repairs are cached per mesh, cross-sections per (mesh, plane), so many footprints on one plane share one cached cross-section (the volumetric mesh is sliced once in each normal direction so tangency from either side is captured).
   3. **Shapely intersection** — the cross-section polygon is intersected with the planar side's footprint polygon in that plane. Positive-area overlap = collision; the stored intersection mesh is exactly where the element penetrates the plane. When repair or slicing fails, the pair mirrors the solid pipeline's layered fallback and FCL decides on the raw meshes (collision reported, no intersection mesh).
 
 ### Automatic per-pair resolution
@@ -35,7 +35,7 @@ Each pair is resolved after per-side deduplication, the self/ancestor skip, and 
 | planar x planar, non-parallel planes | per-pair `not coplanar` error |
 | degenerate mesh involved (empty, line-like, zero-area footprint) | skipped silently |
 
-Classification is per unique mesh, once per run: a mesh is planar when its vertices lie within `1e-9 x` its bbox diagonal of the best-fit plane (SVD); otherwise it is volumetric.
+Classification is per unique mesh, once per run: a mesh is planar when every vertex lies within `1e-9 x` its bbox diagonal of the best-fit plane (a max per-vertex distance, so the result does not grow with vertex count); otherwise it is volumetric.
 
 ### Slice semantics
 
@@ -43,7 +43,7 @@ Classification is per unique mesh, once per run: a mesh is planar when its verti
 |---|---|
 | Element crosses the plane within the footprint | collision; the stored intersection mesh is exactly where the element penetrates the surface |
 | Element entirely on one side of the plane | no collision |
-| Element resting exactly on the plane, or its far face flush with the plane (tangency) | collision with the full face cross-section, regardless of which side the material sits on — matches FCL's touching-triangles behaviour, though a strict boolean intersection would be zero-volume |
+| Element resting exactly on the plane, or its far face flush with the plane (tangency) | collision with the full face cross-section, regardless of which side the material sits on — the cross-section is sliced in both normal directions, matching FCL's touching-triangles behaviour, though a strict boolean intersection would be zero-volume |
 | Volumetric element fully containing a footprint region | collision — plane-region occupancy; differs from FCL's surface-contact-only semantics |
 | Edge-only or point-only contact | no collision |
 
@@ -73,14 +73,14 @@ Plane-relation semantics in the planar pipeline (after the AABB prefilter):
 | Plane relation | Result |
 |---|---|
 | Coplanar | 2D polygon intersection; positive-area overlap = collision, point/edge-only contact = no collision |
-| Parallel, distinct planes (e.g. footprints at different storeys) | non-colliding, no error — such pairs are normally rejected by the 3D AABB prefilter; a pair that does reach the plane check is simply non-colliding |
+| Parallel, distinct planes (e.g. footprints at different storeys) | non-colliding, no error — the scale-aware AABB prefilter lets overlapping footprints through, so the plane-relation check itself decides (see the coplanarity constants); it is only ever non-colliding |
 | Non-parallel planes | per-pair `not coplanar` error |
 
 Coplanarity constants (pinned by boundary tests):
 
 - Planes are parallel iff their normal angle ≤ 1e-6 rad (`|dot| ≥ 1 − 5e-13`).
-- Parallel planes are coplanar iff additionally `|d_a − d_b| ≤ max(1e-9 m, 1e-9 × pair-bbox diagonal)`.
-- A mesh is planar iff its vertices lie within `1e-9 ×` its bbox diagonal of the best-fit plane (SVD). Empty, point-like, line-like, and zero-area-footprint meshes are degenerate: never colliding, skipped silently without an error.
+- Parallel planes are coplanar iff additionally the separation `|n_a · (o_b − o_a)|` (the distance between the two plane points along the shared normal) ≤ `max(1e-9 m, 1e-9 × pair-bbox diagonal)`. This is translation-invariant: it does not depend on the world origin, so georeferenced models with large coordinates are classified correctly.
+- A mesh is planar iff every vertex lies within `1e-9 ×` its bbox diagonal of the best-fit plane (max per-vertex distance; vertex-count invariant). Empty, point-like, line-like, and zero-area-footprint meshes are degenerate: never colliding, skipped silently without an error.
 
 ## Mode
 
@@ -107,7 +107,7 @@ In `intersection_mesh` mode, every pipeline stores each colliding pair with a co
 inter:intersection_{key_a}_{key_b}
 ```
 
-The unified namespace means the key does not record which pipeline produced the mesh. If a deterministic base key is already occupied (per-side deduplication rules out duplicate pairs within one call, but an earlier node may have produced the same key), the next free `_1`, `_2`, … suffix is allocated instead of failing; existing entries are never silently reused. Suffixes are run-local, order- and cache-dependent handles.
+The unified namespace means the key does not record which pipeline produced the mesh. If a deterministic base key is already occupied (per-side deduplication rules out duplicate pairs within one call, but an earlier node may have produced the same key), the next free `__1`, `__2`, … suffix is allocated instead of failing; existing entries are never silently reused. The `__n` suffix is stripped when the key is re-expanded, so the members stay resolvable. Suffixes are run-local, order- and cache-dependent handles.
 
 Stored keys are `inter:` keys and can be passed to geometry consumers such as the measurement node. Reversed pairs each get their own key. FCL-decided collisions and failed triangulations appear with a `null` value; no mesh is stored.
 

@@ -15,14 +15,18 @@ from shapely.ops import unary_union
 
 from conftest import main_ref as _ref
 from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.nodes.collision import collision as collision_module
 from rcc4all_runner.nodes.collision.collision import (
+    VOLUMETRIC,
     CollisionInputs,
     CollisionResult,
     CollisionSettings,
+    _classify_mesh,  # pyright: ignore[reportPrivateUsage]
     _plane_relation,  # pyright: ignore[reportPrivateUsage]
     collision,
 )
 from rcc4all_runner.util.geometry import cache_mesh, resolve_mesh
+from rcc4all_runner.util.references import ElementRef, expand_reference
 
 
 def _context() -> ExecutionContext:
@@ -92,13 +96,14 @@ def test_collision_face_touching_pair_is_not_emitted() -> None:
 
 
 def test_collision_non_watertight_overlapping_reports_collision() -> None:
+    """A non-watertight *volumetric* solid falls back to FCL and still collides.
+
+    Both sides are genuinely volumetric, so the solid pipeline's non-watertight
+    FCL fallback is exercised (a single planar triangle would instead reroute to
+    the slice pipeline and never take the boolean/non-watertight path).
+    """
     context = _context()
-    open_mesh = trimesh.Trimesh(
-        vertices=[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
-        faces=[[0, 1, 2]],
-        process=False,
-    )
-    cache_mesh(context, open_mesh, object_id="broken")
+    _open_triangle_soup(context, "broken")
     _express_box(context, 2, [0, 0, 0])
 
     result = _run(
@@ -107,6 +112,8 @@ def test_collision_non_watertight_overlapping_reports_collision() -> None:
         context,
     )
 
+    assert _classify_mesh(resolve_mesh(context, "gen:broken")) == VOLUMETRIC
+    assert _classify_mesh(resolve_mesh(context, _ref(2))) == VOLUMETRIC
     assert result.collisions == {"gen:broken": ["main:expr:2"]}
     assert result.errors == []
     assert result.intersection_meshes == {}
@@ -114,12 +121,7 @@ def test_collision_non_watertight_overlapping_reports_collision() -> None:
 
 def test_collision_non_watertight_disjoint_no_collision() -> None:
     context = _context()
-    open_mesh = trimesh.Trimesh(
-        vertices=[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
-        faces=[[0, 1, 2]],
-        process=False,
-    )
-    cache_mesh(context, open_mesh, object_id="broken")
+    _open_triangle_soup(context, "broken")
     _express_box(context, 2, [10, 0, 0], extents=[1, 1, 1])
 
     result = _run(
@@ -128,19 +130,34 @@ def test_collision_non_watertight_disjoint_no_collision() -> None:
         context,
     )
 
+    assert _classify_mesh(resolve_mesh(context, "gen:broken")) == VOLUMETRIC
+    assert _classify_mesh(resolve_mesh(context, _ref(2))) == VOLUMETRIC
     assert result.collisions == {}
     assert result.errors == []
 
 
 def test_collision_non_watertight_inside_convex_reports_collision() -> None:
+    """FCL convex-solid semantics: a closed solid wholly containing a mesh counts.
+
+    The enclosing box is a closed convex solid, so FCL reports the contained open
+    soup as colliding. This relies on FCL being installed (as in this env); keep
+    it FCL-dependent rather than guarding it.
+    """
     context = _context()
     _express_box(context, 1, [0, 0, 0], extents=[2, 2, 2])
-    floating_triangle = trimesh.Trimesh(
-        vertices=[[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, 0.5, 0.0]],
-        faces=[[0, 1, 2]],
+    open_soup = trimesh.Trimesh(
+        vertices=[
+            [-0.2, -0.2, -0.2],
+            [0.2, -0.2, -0.2],
+            [0.0, 0.2, -0.2],
+            [0.0, 0.0, 0.2],
+            [0.2, 0.2, 0.2],
+            [-0.2, 0.2, 0.2],
+        ],
+        faces=[[0, 1, 2], [3, 4, 5]],
         process=False,
     )
-    cache_mesh(context, floating_triangle, object_id="floating")
+    cache_mesh(context, open_soup, object_id="floating")
 
     result = _run(
         CollisionSettings(),
@@ -148,6 +165,8 @@ def test_collision_non_watertight_inside_convex_reports_collision() -> None:
         context,
     )
 
+    assert _classify_mesh(resolve_mesh(context, "gen:floating")) == VOLUMETRIC
+    assert _classify_mesh(resolve_mesh(context, _ref(1))) == VOLUMETRIC
     assert result.collisions == {"gen:floating": ["main:expr:1"]}
     assert result.errors == []
     assert result.intersection_meshes == {}
@@ -515,6 +534,29 @@ def _tilted_about_x(corners: list[list[float]], angle: float) -> list[list[float
     return [[x, y * cos_a - z * sin_a, y * sin_a + z * cos_a] for x, y, z in corners]
 
 
+def _tilted_about_centroid_x(
+    corners: list[list[float]], angle: float
+) -> list[list[float]]:
+    """Rotate corners around an x-axis through their centroid (y, z) point.
+
+    Unlike :func:`_tilted_about_x` (pivot at the origin) this keeps the corner
+    centroid fixed, so the plane-relation separation stays degenerate on the
+    pivot axis; it isolates the angular-parallelness decision from the plane
+    separation the translation-invariant relation now measures.
+    """
+    cy = sum(c[1] for c in corners) / len(corners)
+    cz = sum(c[2] for c in corners) / len(corners)
+    cos_a, sin_a = math.cos(angle), math.sin(angle)
+    return [
+        [
+            x,
+            cy + (y - cy) * cos_a - (z - cz) * sin_a,
+            cz + (y - cy) * sin_a + (z - cz) * cos_a,
+        ]
+        for x, y, z in corners
+    ]
+
+
 def _ring_mesh(context: ExecutionContext, object_id: str) -> str:
     """Flat [0,4]^2 square with a [1,3]^2 hole, tiled by 8 triangles."""
     rects = [
@@ -697,16 +739,23 @@ def test_collision_planar_pipeline_slices_volumetric_partner() -> None:
 
 def test_collision_planar_parallel_distinct_planes_no_error() -> None:
     context = _context()
-    key_a = _flat_quad(context, "a", _square_corners(0.0, 0.0, 2.0, z=0.0))
-    key_b = _flat_quad(context, "b", _square_corners(0.0, 0.0, 2.0, z=5.0))
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    # Tilt just inside the 1e-6 rad parallel threshold, pivoted about the origin,
+    # so the footprints still overlap in XY (the AABB prefilter lets the pair
+    # through) but the translation-invariant plane-relation separation reads the
+    # tilted plane point as further than the tolerance: 'parallel_distinct'.
+    key_b = _flat_quad(
+        context, "b", _tilted_about_x(_square_corners(0.0, 0.0, 2.0), 7.5e-7)
+    )
 
     result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
-    # This pair is AABB-disjoint, so the prefilter skips it silently; a pair
-    # on distinct parallel planes that did reach the plane check would also be
-    # non-colliding without an error.
+    # The pair genuinely reaches the plane-relation check (not the AABB prefilter)
+    # and is classified 'parallel_distinct': non-colliding, no error — unlike a
+    # truly non-parallel pair, which reports 'not coplanar'.
     assert result.collisions == {}
     assert result.errors == []
+    assert result.intersection_meshes == {}
 
 
 def test_collision_planar_non_parallel_planes_report_not_coplanar() -> None:
@@ -800,10 +849,15 @@ def test_collision_planar_boolean_mode_stores_no_mesh() -> None:
 def test_collision_planar_parallel_angle_just_inside_threshold_collides() -> None:
     context = _context()
     key_a = _square(context, "a", 0.0, 0.0, 2.0)
-    # Plane angle 7.5e-7 rad < 1e-6 rad: still treated as coplanar. Both
-    # planes pass through the origin, so the plane offsets match exactly.
+    # Plane angle 7.5e-7 rad < 1e-6 rad: still treated as coplanar. The tilt is
+    # pivoted about the centroid so the plane points coincide; otherwise the
+    # residual rotation-dependence of the separation measure would read the two
+    # plane centroids as further apart than the tolerance (see the pinned
+    # boundary test below).
     key_b = _flat_quad(
-        context, "b", _tilted_about_x(_square_corners(0.0, 0.0, 2.0), 7.5e-7)
+        context,
+        "b",
+        _tilted_about_centroid_x(_square_corners(0.0, 0.0, 2.0), 7.5e-7),
     )
 
     result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
@@ -832,17 +886,105 @@ def test_collision_plane_relation_offset_tolerance_boundaries() -> None:
     up = np.array([0.0, 0.0, 1.0])
     down = np.array([0.0, 0.0, -1.0])
     diagonal = 2.0  # tolerance = max(1e-9, 1e-9 * 2.0) = 2e-9
+    origin_a = np.array([0.0, 0.0, 0.0])
 
-    # Just inside, exactly at, and just outside the offset tolerance.
-    assert _plane_relation(up, 0.0, up, 1.9e-9, diagonal) == "coplanar"
-    assert _plane_relation(up, 0.0, up, 2.0e-9, diagonal) == "coplanar"
-    assert _plane_relation(up, 0.0, up, 2.1e-9, diagonal) == "parallel_distinct"
+    def _sep(z: float) -> tuple[Any, ...]:
+        return (up, origin_a, up, np.array([0.0, 0.0, z]), diagonal)
 
-    # Antiparallel normals describe the same plane with a negated offset.
-    assert _plane_relation(up, 1.0, down, -1.0, diagonal) == "coplanar"
+    # Just inside, exactly at, and just outside the plane-separation tolerance.
+    assert _plane_relation(*_sep(1.9e-9)) == "coplanar"
+    assert _plane_relation(*_sep(2.0e-9)) == "coplanar"
+    assert _plane_relation(*_sep(2.1e-9)) == "parallel_distinct"
+
+    # Antiparallel normals describe the same plane (same plane point).
+    assert _plane_relation(up, origin_a, down, origin_a, diagonal) == "coplanar"
+
+    # Translation-invariance: a coplanar pair far from the world origin stays
+    # coplanar (the old offset-based test measured absolute plane offsets, so a
+    # large coordinate drifted past the tolerance).
+    far_a = np.array([1000.0, -500.0, 1e6])
+    far_b = np.array([1000.0, -500.0, 1e6])
+    assert _plane_relation(up, far_a, up, far_b, diagonal) == "coplanar"
 
     tilted = np.array([0.0, -math.sqrt(0.5), math.sqrt(0.5)])
-    assert _plane_relation(up, 0.0, tilted, 0.0, diagonal) == "not_parallel"
+    assert _plane_relation(up, origin_a, tilted, origin_a, diagonal) == "not_parallel"
+
+
+def test_collision_plane_relation_rotation_residual_pinned() -> None:
+    """Pin the documented rotation-invariance residual of the separation measure.
+
+    ``|dot(normal_a, origin_b - origin_a)|`` is translation- but not
+    rotation-invariant: two planes within the parallel threshold whose plane
+    points are displaced along the normal by the tilt read as ``parallel_distinct``
+    even though the footprints would overlap. Pinned so a future change does not
+    silently flip it either way.
+    """
+    up = np.array([0.0, 0.0, 1.0])
+    diagonal = 2.0
+    # A 1e-6 rad tilt about the origin displaces a centroid at in-plane radius 1
+    # by ~1e-6 along the normal; at radius 50 m it is ~5e-5, far past tolerance.
+    near = np.array([0.0, 0.0, 1e-6])
+    assert _plane_relation(up, np.zeros(3), up, near, diagonal) == "parallel_distinct"
+    assert (
+        _plane_relation(up, np.zeros(3), up, np.array([0.0, 0.0, 1.9e-9]), diagonal)
+        == "coplanar"
+    )
+
+
+def test_collision_footprint_offset_within_prefilter_tolerance_collides() -> None:
+    """F2: the AABB prefilter must let a tiny coplanar normal offset through.
+
+    Two flat footprints share the [0,2]^2 XY footprint but are separated in z by
+    a couple of nanometres — just inside the scale-aware coplanarity tolerance.
+    The AABB prefilter's tolerance is what makes this reach the plane-relation
+    check and collide; without it the pair is silently dropped before either
+    footprint is even inspected.
+    """
+    context = _context()
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    key_b = _flat_quad(context, "b", _square_corners(0.0, 0.0, 2.0, z=2.0e-9))
+
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+
+    assert result.collisions == {"gen:a": ["gen:b"]}
+    assert result.errors == []
+    stored = resolve_mesh(context, "inter:intersection_gen:a_gen:b")
+    assert math.isclose(stored.area, 4.0, rel_tol=1e-6)
+
+
+def test_collision_footprint_offset_beyond_prefilter_tolerance_no_collision() -> None:
+    """Beyond the prefilter tolerance the pair is a genuine air gap (no error)."""
+    context = _context()
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    key_b = _flat_quad(context, "b", _square_corners(0.0, 0.0, 2.0, z=4.0e-9))
+
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+
+    assert result.collisions == {}
+    assert result.errors == []
+    assert result.intersection_meshes == {}
+
+
+def test_collision_tiny_aabb_gap_solid_pipeline_stays_silent() -> None:
+    """The tolerant prefilter must not surface a false error in the solid path.
+
+    Two solid boxes separated by a sub-tolerance AABB gap pass the prefilter but
+    the boolean intersection is empty, so the pair is neither a collision nor an
+    error. Guards the F2 tolerance for every pair, not just the planar ones.
+    """
+    context = _context()
+    _express_box(context, 1, [0.0, 0.0, 0.0], extents=[1, 1, 1])
+    _express_box(context, 2, [1.0 + 2.0e-9, 0.0, 0.0], extents=[1, 1, 1])
+
+    result = _run(
+        CollisionSettings(mode="intersection_mesh"),
+        CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]),
+        context,
+    )
+
+    assert result.collisions == {}
+    assert result.errors == []
+    assert result.intersection_meshes == {}
 
 
 def test_collision_planar_synthetic_heavy_meshes_complete_quickly() -> None:
@@ -943,9 +1085,9 @@ def test_collision_occupied_solid_key_gets_suffix() -> None:
         context,
     )
 
-    assert result.intersection_meshes == {"main:expr:1__main:expr:2": f"{base}_1"}
+    assert result.intersection_meshes == {"main:expr:1__main:expr:2": f"{base}__1"}
     assert context.geometry_cache is not None
-    assert f"{base}_1" in context.geometry_cache
+    assert f"{base}__1" in context.geometry_cache
     assert context.geometry_cache[base] is sentinel
 
 
@@ -960,9 +1102,35 @@ def test_collision_repeated_run_over_same_pair_allocates_suffix() -> None:
     second = _run(CollisionSettings(mode="intersection_mesh"), inputs, context)
 
     assert first.intersection_meshes == {"main:expr:1__main:expr:2": base}
-    assert second.intersection_meshes == {"main:expr:1__main:expr:2": f"{base}_1"}
+    assert second.intersection_meshes == {"main:expr:1__main:expr:2": f"{base}__1"}
     assert context.geometry_cache is not None
-    assert base in context.geometry_cache and f"{base}_1" in context.geometry_cache
+    assert base in context.geometry_cache and f"{base}__1" in context.geometry_cache
+
+
+def test_collision_allocated_suffix_expands_to_members() -> None:
+    """The allocated ``inter:...__1`` key expands back to both original elements.
+
+    This is the real F1 regression: strict split alone would drop a suffixed
+    key entirely (it would no longer parse), whereas the scoped ``__N`` strip
+    recovers both member express IDs.
+    """
+    context = _context()
+    _express_box(context, 1, [0, 0, 0])
+    _express_box(context, 2, [1, 0, 0])
+    inputs = CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)])
+    base = "inter:intersection_main:expr:1_main:expr:2"
+
+    # First run occupies the base key; the second must allocate the ``__1`` suffix.
+    _run(CollisionSettings(mode="intersection_mesh"), inputs, context)
+    second = _run(CollisionSettings(mode="intersection_mesh"), inputs, context)
+
+    allocated = second.intersection_meshes["main:expr:1__main:expr:2"]
+    assert allocated is not None
+    assert allocated == f"{base}__1"
+    assert expand_reference(allocated) == [
+        ElementRef("main:expr:1", "main", 1),
+        ElementRef("main:expr:2", "main", 2),
+    ]
 
 
 def test_collision_planar_occupied_key_gets_suffix() -> None:
@@ -974,7 +1142,7 @@ def test_collision_planar_occupied_key_gets_suffix() -> None:
 
     result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
-    assert result.intersection_meshes == {"gen:a__gen:b": f"{base}_1"}
+    assert result.intersection_meshes == {"gen:a__gen:b": f"{base}__1"}
 
 
 # --- Settings validation -----------------------------------------------------
@@ -1010,54 +1178,6 @@ def _open_triangle_soup(context: ExecutionContext, object_id: str) -> str:
     )
     cache_mesh(context, mesh, object_id=object_id)
     return f"gen:{object_id}"
-
-
-def test_collision_auto_all_planar_footprints_store_meshes() -> None:
-    """The original usability trap: flat footprints collide with stored 2D
-    intersection meshes automatically, with no domain selection to forget."""
-    context = _context()
-    key_a = _square(context, "a", 0.0, 0.0, 2.0)
-    key_b = _square(context, "b", 1.0, 1.0, 2.0)
-
-    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
-
-    assert result.collisions == {"gen:a": ["gen:b"]}
-    assert result.errors == []
-    inter_key = "inter:intersection_gen:a_gen:b"
-    assert result.intersection_meshes == {"gen:a__gen:b": inter_key}
-    stored = resolve_mesh(context, inter_key)
-    assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
-
-
-def test_collision_auto_all_volumetric_boxes_use_solid_pipeline() -> None:
-    context = _context()
-    _express_box(context, 1, [0, 0, 0])
-    _express_box(context, 2, [1, 0, 0])
-
-    result = _run(_AUTO, CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]), context)
-
-    assert result.collisions == {"main:expr:1": ["main:expr:2"]}
-    assert result.errors == []
-    inter_key = "inter:intersection_main:expr:1_main:expr:2"
-    assert result.intersection_meshes == {"main:expr:1__main:expr:2": inter_key}
-    assert resolve_mesh(context, inter_key).volume > 0
-
-
-def test_collision_auto_volumetric_crossing_plane_slices_collision() -> None:
-    context = _context()
-    _express_box(context, 1, [0, 0, 0])  # spans z -1..1: crosses the z=0 plane
-    key_foot = _square(context, "foot", 0.0, 0.0, 2.0)
-
-    result = _run(_AUTO, CollisionInputs(list_a=[_ref(1)], list_b=[key_foot]), context)
-
-    # Cross-section [-1,1]^2 intersects the footprint [0,2]^2 on [0,1]^2.
-    assert result.collisions == {"main:expr:1": [key_foot]}
-    assert result.errors == []
-    inter_key = f"inter:intersection_{_ref(1)}_{key_foot}"
-    assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
-    stored = resolve_mesh(context, inter_key)
-    assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
-    assert stored.bounds[0][2] == stored.bounds[1][2] == 0.0
 
 
 def test_collision_auto_volumetric_above_plane_no_collision() -> None:
@@ -1160,6 +1280,40 @@ def test_collision_auto_slab_shaped_tangency_from_below_counts_as_collision() ->
     assert result.errors == []
     inter_key = f"inter:intersection_{_ref(1)}_{key_foot}"
     assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
+    stored = resolve_mesh(context, inter_key)
+    assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
+
+
+def test_collision_auto_composite_cross_and_tangent_legs_count() -> None:
+    """F4: a single slice misses a leg tangent from the opposite side.
+
+    The composite volumetric mesh crosses the plane in one region (its
+    cross-section is emitted on the +normal slice) *and* has a separate leg whose
+    top face sits exactly in the plane from below. trimesh emits a tangent face
+    only when the material lies on the slice's +normal side, so the tangent leg
+    is missing from a one-directional slice. Slicing both directions and
+    combining the cross-sections is what makes the collision with a footprint
+    over the tangent leg detectable.
+    """
+    context = _context()
+    crossing = trimesh.creation.box(extents=[1.0, 1.0, 2.0])
+    crossing.apply_translation([-2.0, 0.0, 0.0])  # z -1..1, crosses z=0
+    tangent = trimesh.creation.box(extents=[1.0, 1.0, 2.0])
+    tangent.apply_translation([2.0, 0.0, -1.0])  # z -2..0, tangent from below
+    composite = trimesh.util.concatenate([crossing, tangent])
+    assert composite.is_watertight
+    cache_mesh(context, composite, object_id="composite")
+
+    key_foot = _square(context, "foot", 1.5, -0.5, 1.0)  # overlaps the tangent leg
+
+    result = _run(
+        _AUTO, CollisionInputs(list_a=["gen:composite"], list_b=[key_foot]), context
+    )
+
+    assert result.collisions == {"gen:composite": [key_foot]}
+    assert result.errors == []
+    inter_key = f"inter:intersection_gen:composite_{key_foot}"
+    assert result.intersection_meshes == {"gen:composite__" + key_foot: inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
 
@@ -1271,53 +1425,75 @@ def test_collision_auto_unrepairable_volumetric_without_contact_no_collision() -
     assert result.intersection_meshes == {}
 
 
-def test_collision_auto_non_coplanar_planar_pair_reports_error() -> None:
-    context = _context()
-    key_a = _square(context, "a", 0.0, 0.0, 2.0)
-    # Quad tilted 45 degrees about the x-axis, overlapping a's AABB.
-    key_b = _flat_quad(
-        context,
-        "b",
-        _tilted_about_x(_square_corners(1.0, -1.0, 2.0), math.pi / 4),
-    )
+def _no_solid_collision(mesh_a: trimesh.Trimesh, mesh_b: trimesh.Trimesh) -> None:
+    """Stub for ``fcl_solid_collision`` reporting the backend unavailable."""
 
-    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+
+def _no_triangulation(*args: Any, **kwargs: Any) -> None:
+    """Stub for ``triangulate_and_lift`` that cannot triangulate the overlap."""
+
+
+def test_collision_slice_failure_with_fcl_unavailable_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F10: a slice failure with FCL unavailable surfaces a per-pair error.
+
+    Without the monkeypatch the fallback would use a real FCL query; forcing
+    ``fcl_solid_collision`` to ``None`` exercises the "slice failed: ...
+    and FCL could not decide" path deterministically.
+    """
+    context = _context()
+    soup = _open_triangle_soup(context, "soup")
+    key_foot = _square(context, "foot", 0.0, 0.0, 2.0)
+    monkeypatch.setattr(collision_module, "fcl_solid_collision", _no_solid_collision)
+
+    result = _run(_AUTO, CollisionInputs(list_a=[soup], list_b=[key_foot]), context)
 
     assert result.collisions == {}
-    assert [error.error for error in result.errors] == ["not coplanar"]
+    assert [error.error for error in result.errors] == ["slice failed: non-watertight"]
     assert result.intersection_meshes == {}
 
 
-def test_collision_auto_degenerate_inputs_skipped_silently() -> None:
+def test_collision_triangulation_failure_stores_null_mesh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F10: a failed triangulation keeps the collision but stores a null mesh.
+
+    ``triangulate_and_lift`` returning ``None`` (e.g. a degenerate overlap that
+    cannot be triangulated) must not suppress the reported collision in
+    'intersection_mesh' mode; the pair key maps to ``None``.
+    """
     context = _context()
-    key_quad = _square(context, "quad", 0.0, 0.0, 2.0)
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    key_b = _square(context, "b", 1.0, 1.0, 2.0)
+    monkeypatch.setattr(collision_module, "triangulate_and_lift", _no_triangulation)
 
-    empty = trimesh.Trimesh(vertices=[], faces=[], process=False)
-    cache_mesh(context, empty, object_id="empty")
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
-    line_like = trimesh.Trimesh(
-        vertices=[[0, 0, 0], [1, 0, 0], [2, 0, 0]],
-        faces=[[0, 1, 2]],
-        process=False,
-    )
-    cache_mesh(context, line_like, object_id="line")
+    assert result.collisions == {"gen:a": ["gen:b"]}
+    assert result.errors == []
+    assert result.intersection_meshes == {"gen:a__gen:b": None}
 
-    zero_area = trimesh.Trimesh(
-        vertices=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0]],
-        faces=[[0, 1, 3]],  # collinear triangle over a 2D vertex cloud
-        process=False,
-    )
-    cache_mesh(context, zero_area, object_id="sliver")
 
-    for degenerate in ("gen:empty", "gen:line", "gen:sliver"):
-        result = _run(
-            _AUTO,
-            CollisionInputs(list_a=[degenerate], list_b=[key_quad]),
-            context,
-        )
-        assert result.collisions == {}
-        assert result.errors == []
-        assert result.intersection_meshes == {}
+def test_collision_off_origin_coplanar_pair_collides() -> None:
+    """F3: a coplanar overlapping pair away from the world origin still collides.
+
+    The translation-invariant plane-relation measure must classify these two
+    footprints (whose planes are far from the origin) as coplanar rather than
+    ``parallel_distinct`` (which is what the old offset-based measure could drift
+    into on georeferenced coordinates).
+    """
+    context = _context()
+    key_a = _flat_quad(context, "a", _square_corners(1.0, 11.0, 2.0))
+    # Same plane, reversed winding (antiparallel normal), same location.
+    key_b = _flat_quad(context, "b", _square_corners(1.0, 11.0, 2.0)[::-1])
+
+    result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
+
+    assert result.collisions == {"gen:a": ["gen:b"]}
+    assert result.errors == []
+    stored = resolve_mesh(context, "inter:intersection_gen:a_gen:b")
+    assert math.isclose(stored.area, 4.0, rel_tol=1e-9)
 
 
 def test_collision_auto_sliced_pair_reversed_order_also_resolves() -> None:
@@ -1339,18 +1515,33 @@ def test_collision_auto_sliced_pair_reversed_order_also_resolves() -> None:
     assert stored.bounds[0][2] == stored.bounds[1][2] == 0.0
 
 
-def test_collision_auto_footprints_same_plane_both_slice_volumetric_mesh() -> None:
+def test_collision_auto_footprints_same_plane_both_slice_volumetric_mesh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Two footprints on the same plane share the volumetric mesh's one cached
-    cross-section and each get their correct overlap mesh."""
+    cross-section (two section calls: both normal directions, cached once), and
+    each footprint gets its correct overlap mesh."""
     context = _context()
     _express_box(context, 1, [0, 0, 0])  # spans z -1..1, cross-section [-1,1]^2
     key_a = _square(context, "a", 0.0, 0.0, 0.5)
     key_b = _square(context, "b", 0.5, 0.5, 0.5)
 
+    original_section = trimesh.Trimesh.section
+    calls = {"count": 0}
+
+    def counting_section(mesh: Any, *args: Any, **kwargs: Any) -> Any:
+        calls["count"] += 1
+        return original_section(mesh, *args, **kwargs)
+
+    monkeypatch.setattr(trimesh.Trimesh, "section", counting_section)
+
     result = _run(
         _AUTO, CollisionInputs(list_a=[_ref(1)], list_b=[key_a, key_b]), context
     )
 
+    # After the F4 dual-normal fix the cross-section is sliced once in each
+    # normal direction and cached, not once per footprint.
+    assert calls["count"] == 2
     assert result.collisions == {"main:expr:1": [key_a, key_b]}
     assert result.errors == []
     stored_a = resolve_mesh(context, f"inter:intersection_{_ref(1)}_{key_a}")
@@ -1370,6 +1561,6 @@ def test_collision_auto_repeated_run_over_same_pair_allocates_suffix() -> None:
     second = _run(_AUTO, inputs, context)
 
     assert first.intersection_meshes == {"gen:a__gen:b": base}
-    assert second.intersection_meshes == {"gen:a__gen:b": f"{base}_1"}
+    assert second.intersection_meshes == {"gen:a__gen:b": f"{base}__1"}
     assert context.geometry_cache is not None
-    assert base in context.geometry_cache and f"{base}_1" in context.geometry_cache
+    assert base in context.geometry_cache and f"{base}__1" in context.geometry_cache

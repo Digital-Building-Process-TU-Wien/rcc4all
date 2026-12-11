@@ -32,7 +32,7 @@ AGGREGATION_REL_TYPES = ("IfcRelAggregates", "IfcRelNests")
 # Planar pipeline: coplanarity classification constants (documented in the
 # README and pinned by boundary tests).
 PLANARITY_TOLERANCE = (
-    1e-9  # relative: SVD off-plane spread vs. the mesh's bbox diagonal
+    1e-9  # relative: max per-vertex plane distance vs. the mesh's bbox diagonal
 )
 PARALLEL_DOT_TOLERANCE = 1.0 - 5e-13  # |n_a . n_b| >= this -> plane angle <= 1e-6 rad
 COPLANAR_OFFSET_TOLERANCE = 1e-9  # metres; also scaled by the pair bbox diagonal
@@ -116,7 +116,7 @@ class CollisionResult(NodeModel):
         description=(
             "Only populated in 'intersection_mesh' mode. Maps a pair key "
             "'{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh "
-            "was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '_n' "
+            "was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '__n' "
             "suffix is appended when the base key is already occupied). A null value signals a "
             "collision decided without a storable mesh (FCL-decided, or a failed "
             "triangulation). Empty in 'boolean' mode."
@@ -216,18 +216,23 @@ def _dedup(keys: list[str]) -> list[str]:
 
 
 def _allocate_intersection_key(context: ExecutionContext, base: str) -> str:
-    """Return ``base``, or ``base_1``, ``base_2``, ... when the cache holds it.
+    """Return ``base``, or ``base__1``, ``base__2``, ... when the cache holds it.
 
     A deterministic intersection base key produced earlier in the same workflow
     (or by an earlier collision over the same pair) is never silently reused:
     the next free suffix is assigned instead, so ``cache_mesh`` cannot raise on
     duplicate pairs. Suffixes are run-local, order- and cache-dependent handles.
+
+    The suffix is joined with ``__`` (not ``_``) so it can never be mistaken
+    for a digit separator inside an express-id: ``base_1`` would parse as a
+    corrupted express id (``int("2_1") == 21``) downstream, whereas ``base__1``
+    is stripped by ``expand_reference`` before the pair split.
     """
     cache = context.geometry_cache or {}
     key = base
     counter = 1
     while key in cache:
-        key = f"{base}_{counter}"
+        key = f"{base}__{counter}"
         counter += 1
     return key
 
@@ -286,8 +291,11 @@ class _CrossSection:
     The polygons are expressed in the plane's canonical frame - origin at the
     plane point closest to the world origin, orthonormal basis from
     ``_plane_basis`` - so one cached section serves every planar partner fitted
-    to the same plane, whatever its own frame is. ``polygons`` is empty when
-    the mesh lies entirely on one side of the plane (no cross-section).
+    to the same plane, whatever its own frame is. The section is filled by
+    slicing the mesh in both the +normal and -normal directions and unioning the
+    positive-area polygons, so tangency from either side is captured.
+    ``polygons`` is empty when the mesh lies entirely on one side of the plane
+    (no cross-section).
     """
 
     origin: np.ndarray
@@ -329,10 +337,14 @@ def _classify_mesh(mesh: trimesh.Trimesh) -> _PlanarMesh | Literal["volumetric"]
     # third the off-plane spread around the best-fit plane.
     if singular_values[1] <= PLANARITY_TOLERANCE * diagonal:
         return None  # point-like or line-like vertex cloud: never colliding
-    if singular_values[2] > PLANARITY_TOLERANCE * diagonal:
-        return VOLUMETRIC  # genuinely 3D mesh
-
+    # Classify by a max per-vertex distance to the best-fit plane rather than
+    # SVD's energy-like third singular value: the latter grows with vertex
+    # count, so a dense near-planar mesh could read as volumetric. The max is
+    # vertex-count invariant and matches the README planarity spec.
     normal = np.asarray(vh[2], dtype=np.float64)
+    max_off_plane = float(np.max(np.abs((vertices - origin) @ normal)))
+    if max_off_plane > PLANARITY_TOLERANCE * diagonal:
+        return VOLUMETRIC  # genuinely 3D mesh
     basis_u, basis_v = _plane_basis(normal)
     plane_xy = np.column_stack(
         [(vertices - origin) @ basis_u, (vertices - origin) @ basis_v]
@@ -365,9 +377,9 @@ def _classify_mesh(mesh: trimesh.Trimesh) -> _PlanarMesh | Literal["volumetric"]
 
 def _plane_relation(
     normal_a: np.ndarray,
-    offset_a: float,
+    origin_a: np.ndarray,
     normal_b: np.ndarray,
-    offset_b: float,
+    origin_b: np.ndarray,
     pair_diagonal: float,
 ) -> Literal["coplanar", "parallel_distinct", "not_parallel"]:
     """Classify the plane relation of two planar meshes after the AABB prefilter.
@@ -377,17 +389,42 @@ def _plane_relation(
     - 'parallel_distinct': parallel planes further apart than
       max(1e-9 m, 1e-9 x pair bbox diagonal) - non-colliding, no error.
     - 'coplanar': everything else; the footprints are intersected in 2D.
+
+    The separation is measured by ``|dot(normal_a, origin_b - origin_a)|`` — the
+    signed distance between the two plane points along the shared normal. This
+    is translation-invariant (offsets ``dot(normal, origin)`` shift with the
+    world origin, so georeferenced models with large coordinates broke the
+    former ``|offset_a - sign * offset_b|`` test). The residual limitation is
+    that it is not rotation-invariant: two planes within the 1e-6 rad parallel
+    threshold whose plane points are far apart in-plane can still read as
+    further than the tolerance.
     """
     dot = float(np.dot(normal_a, normal_b))
     if abs(dot) < PARALLEL_DOT_TOLERANCE:
         return "not_parallel"
-    sign = 1.0 if dot >= 0.0 else -1.0
     tolerance = max(
         COPLANAR_OFFSET_TOLERANCE, COPLANAR_OFFSET_TOLERANCE * pair_diagonal
     )
-    if abs(offset_a - sign * offset_b) > tolerance:
+    origin_a = np.asarray(origin_a, dtype=np.float64)
+    origin_b = np.asarray(origin_b, dtype=np.float64)
+    if abs(float(np.dot(normal_a, origin_b - origin_a))) > tolerance:
         return "parallel_distinct"
     return "coplanar"
+
+
+def _pair_tolerance(bounds_a: np.ndarray, bounds_b: np.ndarray) -> float:
+    """Scale-aware coplanarity tolerance from two meshes' combined bounds.
+
+    Uses the same ``max(COPLANAR_OFFSET_TOLERANCE, COPLANAR_OFFSET_TOLERANCE *
+    diagonal)`` rule as :func:`_plane_relation`, so the AABB prefilter and the
+    plane-relation check agree: a georeferenced pair whose diagonal is 100 m
+    gets a 1e-7 tolerance instead of a fixed 1e-9, which would otherwise still
+    drop footprints the plane-relation test accepts as coplanar.
+    """
+    lo = np.minimum(bounds_a[0], bounds_b[0])
+    hi = np.maximum(bounds_a[1], bounds_b[1])
+    diagonal = float(np.linalg.norm(hi - lo))
+    return max(COPLANAR_OFFSET_TOLERANCE, COPLANAR_OFFSET_TOLERANCE * diagonal)
 
 
 def _frame_transform(
@@ -488,27 +525,25 @@ def _cross_section(
     to_2d[2, 3] = -float(np.dot(origin, normal))
 
     try:
-        section = volumetric.section(plane_origin=origin, plane_normal=normal)
-        if section is None:
-            # trimesh emits a tangent face only when the material lies on the
-            # +normal side of the plane, so a mesh whose far face sits exactly
-            # in the plane (e.g. a slab directly under the projection plane)
-            # returns None here despite tangency. Retry with the flipped
-            # normal: same origin, same canonical to_2D frame, so the retry's
-            # result maps to identical 2D coordinates. Both signs returning
-            # None = the mesh is strictly on one side.
-            section = volumetric.section(plane_origin=origin, plane_normal=-normal)
-        if section is None:
-            # Mesh entirely on one side of the plane: no cross-section.
-            result = _CrossSection(origin, basis_u, basis_v, [])
-        else:
+        # Slicing once with a single normal is not enough: trimesh emits a
+        # tangent face only when the material lies on that side of the plane, so
+        # a mesh that crosses the plane in one region *and* has a separate leg
+        # tangent from the opposite side would have that leg silently missing.
+        # Slice both the +normal and -normal directions (same origin and the
+        # same canonical to_2D frame, so the results share 2D coordinates) and
+        # collect every positive-area polygon. A direction returning None, or a
+        # section whose polygons are all zero-area/open, contributes nothing; a
+        # mesh strictly on one side of the plane yields an empty polygon list.
+        polygons: list[Polygon] = []
+        for direction in (normal, -normal):
+            section = volumetric.section(plane_origin=origin, plane_normal=direction)
+            if section is None:
+                continue
             path_2d, _to_3d = section.to_2D(to_2D=to_2d, check=False)
-            result = _CrossSection(
-                origin,
-                basis_u,
-                basis_v,
-                [polygon for polygon in path_2d.polygons_full if polygon.area > 0.0],
+            polygons.extend(
+                polygon for polygon in path_2d.polygons_full if polygon.area > 0.0
             )
+        result = _CrossSection(origin, basis_u, basis_v, polygons)
     except Exception as exc:
         return None, f"slice failed: {exc}"
 
@@ -658,7 +693,11 @@ async def collision(
             mesh_a = resolve_mesh(context, key_a)
             mesh_b = resolve_mesh(context, key_b)
 
-            if not aabb_overlap(mesh_a, mesh_b):
+            if not aabb_overlap(
+                mesh_a,
+                mesh_b,
+                tolerance=_pair_tolerance(mesh_a.bounds, mesh_b.bounds),
+            ):
                 continue
 
             if info_a is not None and info_b is not None:
@@ -671,9 +710,9 @@ async def collision(
                 )
                 relation = _plane_relation(
                     info_a.normal,
-                    info_a.offset,
+                    info_a.origin,
                     info_b.normal,
-                    info_b.offset,
+                    info_b.origin,
                     pair_diagonal,
                 )
                 if relation == "not_parallel":

@@ -310,11 +310,21 @@ def unit_vector(value: Sequence[float]) -> np.ndarray | None:
     return scaled / np.linalg.norm(scaled)
 
 
-def aabb_overlap(a: trimesh.Trimesh, b: trimesh.Trimesh) -> bool:
-    """Quick axis-aligned bounding-box overlap test between two meshes."""
+def aabb_overlap(
+    a: trimesh.Trimesh, b: trimesh.Trimesh, *, tolerance: float = 0.0
+) -> bool:
+    """Quick axis-aligned bounding-box overlap test between two meshes.
+
+    ``tolerance`` loosens every axis by that amount, so boxes separated by less
+    than ``tolerance`` still count as overlapping. Used by the collision node to
+    align the prefilter with the (scale-aware) coplanarity tolerance that
+    decides which planar pairs actually reach the plane relation check.
+    """
     a_min, a_max = a.bounds
     b_min, b_max = b.bounds
-    return bool(np.all(a_min <= b_max) and np.all(b_min <= a_max))
+    return bool(
+        np.all(a_min <= b_max + tolerance) and np.all(b_min <= a_max + tolerance)
+    )
 
 
 def fcl_solid_collision(

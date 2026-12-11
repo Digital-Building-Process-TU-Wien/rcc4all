@@ -15,12 +15,12 @@ Jedes Paar wird automatisch von der Pipeline entschieden, die seine Geometrie ve
   2. **Boolesche Schnittmenge** — beide Netze zu wasserdichten Netzen reparieren, Schnittmenge berechnen. Eine Kollision liegt vor, wenn die Schnittmenge positives Volumen hat.
   3. **FCL-Fallback** — wenn Reparatur oder Boolesche Operation fehlschlagen, FCL dreiecksbasierte Kollisionserkennung auf den rohen Netzen verwenden. Über FCL entschiedene Kollisionen werden gemeldet, erzeugen aber kein Schnittmengennetz.
 - **Planar-Pipeline** — koplanare 2D-Überlappung, z. B. zwischen `geometry_projection`-Grundflächen:
-  1. **AABB-Präfilter** — derselbe unveränderte 3D-Bounding-Box-Test.
+  1. **AABB-Präfilter** — ein skalenbewusster 3D-Bounding-Box-Test mit einer Toleranz, die auf die kombinierte Diagonale des Paares skaliert.
   2. **Koplanaritäts-Klassifizierung** — siehe Tabelle unten.
   3. **Shapely-Polygon-Schnittmenge** — das vereinigte 2D-Fußabdruckspolygon jedes eindeutigen Netzes wird einmal in seinem eigenen Ebenenbezugssystem berechnet; ein Paar drückt das Polygon der einen Seite in das Bezugssystem der anderen aus und schneidet sie. Positive Fläche = Kollision; nur punkt- oder kantenweise Berührung = keine Kollision.
 - **Slice-Pipeline** — ein volumetrisch x planar Paar, z. B. ein 3D-Element gegen einen projizierten Grundriss:
-  1. **AABB-Präfilter** — derselbe unveränderte 3D-Bounding-Box-Test.
-  2. **Wasserdichte Reparatur + Ebenenschnitt** — das volumetrische Netz wird wasserdicht repariert und entlang der Ebene der Planar-Seite geschnitten; es entsteht das gefüllte Querschnittspolygon dort, wo der Körper die Ebene durchdringt. Reparaturen werden pro Netz zwischengespeichert, Querschnitte pro (Netz, Ebene) — viele Grundrisse auf einer Ebene kosten daher einen Schnitt.
+  1. **AABB-Präfilter** — ein skalenbewusster 3D-Bounding-Box-Test mit einer Toleranz, die auf die kombinierte Diagonale des Paares skaliert.
+  2. **Wasserdichte Reparatur + Ebenenschnitt** — das volumetrische Netz wird wasserdicht repariert und entlang der Ebene der Planar-Seite geschnitten; es entsteht das gefüllte Querschnittspolygon dort, wo der Körper die Ebene durchdringt. Reparaturen werden pro Netz zwischengespeichert, Querschnitte pro (Netz, Ebene) — viele Grundrisse auf einer Ebene teilen sich daher einen zwischengespeicherten Querschnitt (das volumetrische Netz wird in beiden Normalenrichtungen geschnitten, sodass Tangierung von beiden Seiten erfasst wird).
   3. **Shapely-Schnittmenge** — das Querschnittspolygon wird in dieser Ebene mit dem Fußabdruckspolygon der Planar-Seite geschnitten. Positive Fläche = Kollision; das gespeicherte Schnittmengennetz ist genau dort, wo das Element die Ebene durchdringt. Wenn Reparatur oder Schnitt fehlschlagen, greift wie in der Solid-Pipeline der gestaffelte Fallback und FCL entscheidet über die rohen Netze (Kollision gemeldet, kein Schnittmengennetz).
 
 ### Automatische Auflösung pro Paar
@@ -35,7 +35,7 @@ Jedes Paar wird nach der seitenweisen Deduplizierung, dem Selbst-/Vorfahr-Übers
 | planar x planar, nicht parallele Ebenen | Fehler `not coplanar` pro Paar |
 | degeneriertes Netz beteiligt (leer, linienartig, ohne Flächeninhalt) | stillschweigend übersprungen |
 
-Die Klassifizierung erfolgt pro eindeutigem Netz, einmal pro Lauf: Ein Netz ist planar, wenn seine Scheitelpunkte innerhalb von `1e-9 x` seiner Bounding-Box-Diagonale um die Ausgleichsebene (SVD) liegen; andernfalls ist es volumetrisch.
+Die Klassifizierung erfolgt pro eindeutigem Netz, einmal pro Lauf: Ein Netz ist planar, wenn jeder Scheitelpunkt innerhalb von `1e-9 x` seiner Bounding-Box-Diagonale um die Ausgleichsebene liegt (maximaler Punkt-zu-Ebene-Abstand, wächst also nicht mit der Scheitelpunktanzahl); andernfalls ist es volumetrisch.
 
 ### Slice-Semantik
 
@@ -43,7 +43,7 @@ Die Klassifizierung erfolgt pro eindeutigem Netz, einmal pro Lauf: Ein Netz ist 
 |---|---|
 | Element durchdringt die Ebene innerhalb des Grundrisses | Kollision; das gespeicherte Schnittmengennetz liegt genau dort, wo das Element die Fläche durchdringt |
 | Element vollständig auf einer Seite der Ebene | keine Kollision |
-| Element liegt exakt auf der Ebene oder berührt sie von unten (Tangierung) | Kollision mit der vollen Flächen-Querschnittsfläche, unabhängig davon, auf welcher Seite das Material liegt — entspricht FCLs Verhalten bei berührenden Dreiecken, obwohl eine strenge Boolesche Schnittmenge null Volumen hätte |
+| Element liegt exakt auf der Ebene oder berührt sie von unten (Tangierung) | Kollision mit der vollen Flächen-Querschnittsfläche, unabhängig davon, auf welcher Seite das Material liegt — der Querschnitt wird in beiden Normalenrichtungen geschnitten, was FCLs Verhalten bei berührenden Dreiecken entspricht, obwohl eine strenge Boolesche Schnittmenge null Volumen hätte |
 | Volumetrisches Element umschließt eine Grundrissregion vollständig | Kollision — Ebenenbelegung; weicht von FCLs reiner Oberflächenkontakt-Semantik ab |
 | Nur kanten- oder punktweise Berührung | keine Kollision |
 
@@ -73,14 +73,14 @@ Semantik der Ebenenbeziehungen in der Planar-Pipeline (nach dem AABB-Präfilter)
 | Ebenenbeziehung | Ergebnis |
 |---|---|
 | Koplanar | 2D-Polygon-Schnittmenge; positive Fläche = Kollision, nur punkt-/kantenweise Berührung = keine Kollision |
-| Parallel, verschiedene Ebenen (z. B. Grundflächen auf verschiedenen Geschossen) | nicht kollidierend, kein Fehler — solche Paare werden normalerweise vom 3D-AABB-Präfilter abgelehnt; erreicht ein Paar dennoch die Ebenenprüfung, ist es schlicht nicht kollidierend |
+| Parallel, verschiedene Ebenen (z. B. Grundflächen auf verschiedenen Geschossen) | nicht kollidierend, kein Fehler — der skalenbewusste AABB-Präfilter lässt überlappende Grundflächen durch, sodass die Ebenenbeziehungs-Prüfung selbst entscheidet (siehe Koplanaritätskonstanten); sie ist nur nicht kollidierend |
 | Nicht parallele Ebenen | Fehler `not coplanar` pro Paar |
 
 Koplanaritätskonstanten (durch Grenzwerttests fixiert):
 
 - Ebenen sind parallel, wenn ihr Normalenwinkel ≤ 1e-6 rad ist (`|dot| ≥ 1 − 5e-13`).
-- Parallele Ebenen sind koplanar, wenn zusätzlich `|d_a − d_b| ≤ max(1e-9 m, 1e-9 × Paar-Bounding-Box-Diagonale)` gilt.
-- Ein Netz ist planar, wenn seine Scheitelpunkte innerhalb von `1e-9 ×` seiner Bounding-Box-Diagonale um die Ausgleichsebene (beste Fit-Ebene via SVD) liegen. Leere, punktartige, linienartige Netze und Netze ohne Flächeninhalt sind degeneriert: nie kollidierend — sie werden stillschweigend übersprungen.
+- Parallele Ebenen sind koplanar, wenn zusätzlich der Abstand `|n_a · (o_b − o_a)|` (der Abstand zwischen den beiden Ebenenpunkten entlang der gemeinsamen Normalen) ≤ `max(1e-9 m, 1e-9 × Paar-Bounding-Box-Diagonale)` gilt. Dies ist translationsinvariant: es hängt nicht vom Weltursprung ab, sodass georeferenzierte Modelle mit großen Koordinaten korrekt klassifiziert werden.
+- Ein Netz ist planar, wenn jeder Scheitelpunkt innerhalb von `1e-9 ×` seiner Bounding-Box-Diagonale um die Ausgleichsebene liegt (maximaler Punkt-zu-Ebene-Abstand, unabhängig von der Scheitelpunktanzahl). Leere, punktartige, linienartige Netze und Netze ohne Flächeninhalt sind degeneriert: nie kollidierend — sie werden stillschweigend übersprungen.
 
 ## Modus
 
@@ -107,7 +107,7 @@ Im Modus `intersection_mesh` speichert jede Pipeline jedes kollidierende Paar mi
 inter:intersection_{key_a}_{key_b}
 ```
 
-Der vereinheitlichte Namensraum bedeutet, dass die ID nicht mehr erfasst, welche Pipeline das Netz erzeugt hat. Ist eine deterministische Basis-ID bereits belegt (die seitenweise Deduplizierung schließt Doppelpaare innerhalb eines Aufrufs aus, aber ein früherer Node kann dieselbe ID erzeugt haben), wird stattdessen der nächste freie Suffix `_1`, `_2`, … vergeben, statt zu scheitern; bestehende Einträge werden nie stillschweigend wiederverwendet. Suffixe sind laufzeitlokale, reihen- und cache-abhängige Handle.
+Der vereinheitlichte Namensraum bedeutet, dass die ID nicht mehr erfasst, welche Pipeline das Netz erzeugt hat. Ist eine deterministische Basis-ID bereits belegt (die seitenweise Deduplizierung schließt Doppelpaare innerhalb eines Aufrufs aus, aber ein früherer Node kann dieselbe ID erzeugt haben), wird stattdessen der nächste freie Suffix `__1`, `__2`, … vergeben, statt zu scheitern; bestehende Einträge werden nie stillschweigend wiederverwendet. Der `__n`-Suffix wird beim erneuten Auflösen der ID entfernt, sodass die Mitglieder auflösbar bleiben. Suffixe sind laufzeitlokale, reihen- und cache-abhängige Handle.
 
 Gespeicherte IDs sind `inter:`-Keys und können an Geometrieknoten wie den measurement-Node übergeben werden. Umgekehrte Paare erhalten jeweils eine eigene ID. Über FCL entschiedene Kollisionen und gescheiterte Triangulierungen erscheinen mit einem `null`-Wert; es wird kein Netz gespeichert.
 

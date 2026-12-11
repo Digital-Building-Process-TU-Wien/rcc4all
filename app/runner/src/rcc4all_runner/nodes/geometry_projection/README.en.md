@@ -25,8 +25,8 @@ retained.
 - Project an intersection mesh (from the `collision` node) onto a plane for further analysis.
 
 **Footprint overlap checks**: overlap between projected footprints is detected by the
-`collision` node automatically — its default `auto` collision domain resolves coplanar
-footprints by 2D polygon overlap and stores the intersection meshes. No setting is
+`collision` node automatically — its automatic per-pair resolution treats coplanar
+footprints as a 2D polygon-overlap check and stores the intersection meshes. No setting is
 needed.
 
 ## Settings
