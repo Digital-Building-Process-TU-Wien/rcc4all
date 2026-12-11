@@ -127,12 +127,20 @@ function serializeSubworkflow(
   return { name: definition.name || nodeLabel, nodes: scope.nodes, edges: scope.edges }
 }
 
-/** Nodes whose handles are named after a port (`output:<port>`), not fixed. */
-function usesPortHandles(node: StoredNode | undefined): boolean {
+/** Nodes whose source handles are named after a port (`output:<port>`), not fixed. */
+function usesSourcePortHandles(node: StoredNode | undefined): boolean {
   const name = node?.data.nodeName
   return name === 'subworkflow'
     || name === 'subworkflow_input'
+}
+
+/** Nodes whose target handles are named after a port (`input:<port>`), not fixed. */
+function usesTargetPortHandles(node: StoredNode | undefined): boolean {
+  const name = node?.data.nodeName
+  return name === 'subworkflow'
     || name === 'subworkflow_output'
+    || name === 'opening_surface'
+    || name === 'get_element_creation_position_door'
 }
 
 /**
@@ -155,7 +163,7 @@ function hydrateSourceHandle(
   node: StoredNode | undefined,
   boundOutput: string | undefined,
 ): string {
-  if (!node || !usesPortHandles(node))
+  if (!node || !usesSourcePortHandles(node))
     return 'output'
   const name = boundOutput ?? getNodeOutputPorts({ data: node.data })[0]?.name
   return name ? `output:${name}` : 'output'
@@ -165,7 +173,7 @@ function hydrateTargetHandle(
   node: StoredNode | undefined,
   boundInput: string | undefined,
 ): string {
-  if (!node || !usesPortHandles(node))
+  if (!node || !usesTargetPortHandles(node))
     return 'input'
   const name = boundInput ?? getNodeInputPorts({ data: node.data })[0]?.name
   return name ? `input:${name}` : 'input'

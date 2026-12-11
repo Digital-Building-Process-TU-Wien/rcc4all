@@ -41,6 +41,7 @@ class ExecutionContext:
         geometry_cache: dict[str, trimesh.Trimesh] | None = None,
         output_dir: Path | None = None,
         main_model_id: str = "main",
+        node_id: str | None = None,
     ) -> None:
         if models is None:
             if ifc_model is None:
@@ -56,6 +57,11 @@ class ExecutionContext:
             {} if geometry_cache is None else geometry_cache
         )
         self.output_dir = output_dir
+        # The workflow-node id owning this execution. Nodes use it as a
+        # discriminator in generated cache keys so two node instances touching
+        # the same IFC entity never collide. ``None`` outside the executor
+        # (e.g. in unit tests) keeps the historic key format.
+        self.node_id = node_id
 
     @property
     def ifc_model(self) -> ifcopenshell.file:

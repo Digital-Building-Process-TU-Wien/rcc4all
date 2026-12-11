@@ -1186,3 +1186,206 @@ def test_get_element_centroid_prefers_cached_mesh(
     assert centroid[2] == -0.5
     assert min_z == -0.5
     assert bottom_vertices.shape == (4, 3)
+
+
+# =============================================================================
+# ADJACENT-SPACE SIDE SELECTION
+# =============================================================================
+# Model facts (CustomTestModel v3): wall 28175 (Wand-001) spans x in
+# [2.538, 2.838]. Space 33929 (A_1_F00_A02_03) lies on its +X side, space 32910
+# (A_1_F00_A01_01) on its -X side. Door 28699 fills an opening in that wall
+# (width ~2 m along Y, thickness along X).
+
+
+def _run_door_node(
+    context: ExecutionContext,
+    express_ids: list[str],
+    space_express_ids: list[str] | None,
+    point_index: Literal[1, 2, 3, 4, 5, 6, 7],
+    space_surface: Literal["facing_space", "opposite"] = "facing_space",
+) -> GetElementCreationPositionDoorResult:
+    return asyncio.run(
+        get_element_creation_position_door(
+            GetElementCreationPositionDoorSettings(
+                point_index=point_index, space_surface=space_surface
+            ),
+            GetElementCreationPositionDoorInputs(
+                express_ids=express_ids, space_express_ids=space_express_ids
+            ),
+            context,
+        )
+    )
+
+
+def test_space_selection_faces_matched_space(context: ExecutionContext) -> None:
+    """Bound space 33929 moves P1/P2/P5 to the wall's +X face facing it."""
+    cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
+        (1, [2.839, -1.029, 0.0]),
+        (2, [2.839, 0.971, 0.0]),
+        (3, [2.537, 0.971, 0.0]),
+        (4, [2.537, -1.029, 0.0]),
+        (5, [2.839, -0.029, 0.0]),
+        (6, [2.537, -0.029, 0.0]),
+        (7, [2.688, -0.029, 0.0]),  # centroid stays space-independent
+    ]
+    for point_index, expected in cases:
+        result = _run_door_node(
+            context, ["main:expr:28699"], ["main:expr:33929"], point_index
+        )
+
+        assert len(result.elements) == 1
+        entry = result.elements[0]
+        assert entry.position == expected
+        assert entry.selected_surface == "front"
+        assert entry.adjacent_space_ref == "main:expr:33929"
+        assert entry.rotation is not None
+        assert entry.rotation.rotation_z == 270.0
+
+
+def test_space_selection_opposite_flips_sides(context: ExecutionContext) -> None:
+    """With 'opposite' the points describe the far side of the matched space."""
+    cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
+        (1, [2.537, -1.029, 0.0]),
+        (2, [2.537, 0.971, 0.0]),
+        (3, [2.839, 0.971, 0.0]),
+        (4, [2.839, -1.029, 0.0]),
+        (5, [2.537, -0.029, 0.0]),
+        (6, [2.839, -0.029, 0.0]),
+    ]
+    for point_index, expected in cases:
+        result = _run_door_node(
+            context,
+            ["main:expr:28699"],
+            ["main:expr:33929"],
+            point_index,
+            space_surface="opposite",
+        )
+
+        assert len(result.elements) == 1
+        entry = result.elements[0]
+        assert entry.position == expected
+        assert entry.selected_surface == "back"
+        assert entry.adjacent_space_ref == "main:expr:33929"
+
+
+def test_space_selection_skips_elements_without_adjacent_space(
+    context: ExecutionContext,
+) -> None:
+    """A door whose wall no bound space bounds is skipped entirely."""
+    # Space 26496 (A_1_F-1_A01_02) is in the basement, not adjacent to Wand-001.
+    result = _run_door_node(context, ["main:expr:28699"], ["main:expr:26496"], 1)
+
+    assert result.elements == []
+
+
+def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides(
+    context: ExecutionContext,
+) -> None:
+    """Spaces on both sides of the wall yield one entry per side, each with
+    its own space reference and the points facing it."""
+    result = _run_door_node(
+        context,
+        ["main:expr:28699"],
+        ["main:expr:33929", "main:expr:32910"],
+        1,
+    )
+
+    assert len(result.elements) == 2
+    by_space = {entry.adjacent_space_ref: entry for entry in result.elements}
+    assert set(by_space) == {"main:expr:33929", "main:expr:32910"}
+
+    facing_33929 = by_space["main:expr:33929"]  # +X side of wall 28175
+    assert facing_33929.position == [2.839, -1.029, 0.0]
+    assert facing_33929.selected_surface == "front"
+    assert facing_33929.rotation is not None
+    assert facing_33929.rotation.rotation_z == 270.0
+
+    facing_32910 = by_space["main:expr:32910"]  # -X side
+    assert facing_32910.position == [2.537, -1.029, 0.0]
+    assert facing_32910.selected_surface == "front"
+    assert facing_32910.rotation is not None
+    assert facing_32910.rotation.rotation_z == 270.0
+
+
+def test_space_selection_both_sides_opposite_marks_both_entries_back(
+    context: ExecutionContext,
+) -> None:
+    """With 'opposite' and spaces on both sides each entry describes the far
+    side of its own space, marked 'back'."""
+    result = _run_door_node(
+        context,
+        ["main:expr:28699"],
+        ["main:expr:33929", "main:expr:32910"],
+        1,
+        space_surface="opposite",
+    )
+
+    assert len(result.elements) == 2
+    by_space = {entry.adjacent_space_ref: entry for entry in result.elements}
+    assert by_space["main:expr:33929"].position == [2.537, -1.029, 0.0]
+    assert by_space["main:expr:33929"].selected_surface == "back"
+    assert by_space["main:expr:32910"].position == [2.839, -1.029, 0.0]
+    assert by_space["main:expr:32910"].selected_surface == "back"
+
+
+def test_space_selection_both_sides_p7_emits_two_identical_entries(
+    context: ExecutionContext,
+) -> None:
+    """P7 (centroid) is side-independent: two entries with the same position,
+    one per matched space."""
+    result = _run_door_node(
+        context,
+        ["main:expr:28699"],
+        ["main:expr:33929", "main:expr:32910"],
+        7,
+    )
+
+    assert len(result.elements) == 2
+    assert {tuple(entry.position) for entry in result.elements} == {
+        (2.688, -0.029, 0.0)
+    }
+    assert {entry.adjacent_space_ref for entry in result.elements} == {
+        "main:expr:33929",
+        "main:expr:32910",
+    }
+
+
+def test_space_selection_wall_branch_faces_matched_space(
+    context: ExecutionContext,
+) -> None:
+    """A wall as host element selects the side facing the bound space too."""
+    for space_ref, expected_x in (
+        ("main:expr:33929", 2.838),
+        ("main:expr:32910", 2.538),
+    ):
+        result = _run_door_node(context, ["main:expr:28175"], [space_ref], 5)
+
+        assert len(result.elements) == 1
+        entry = result.elements[0]
+        assert entry.position[0] == expected_x
+        assert entry.position[1] == -0.579
+        assert entry.selected_surface == "front"
+        assert entry.adjacent_space_ref == space_ref
+        assert entry.rotation is not None
+        assert entry.rotation.rotation_z == 90.0
+
+
+def test_space_selection_bound_empty_list_skips_every_element(
+    context: ExecutionContext,
+) -> None:
+    """A bound but empty space list keeps the selection active: no space can
+    match, so every element is skipped."""
+    result = _run_door_node(context, ["main:expr:28699", "main:expr:28175"], [], 1)
+
+    assert result.elements == []
+
+
+def test_space_selection_inert_without_bound_spaces(context: ExecutionContext) -> None:
+    """An unbound space input keeps the default (placement-based) side."""
+    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert entry.position == [2.537, -1.029, 0.0]
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
