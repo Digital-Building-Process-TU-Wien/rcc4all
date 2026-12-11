@@ -35,7 +35,7 @@ export interface CollisionNodeSchema {
       error: string
     }[]
     /**
-     * Only populated in 'intersection_mesh' mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '_n' suffix is appended when the base key is already occupied). A null value signals a collision decided without a storable mesh (FCL-decided, or a failed triangulation). Empty in 'boolean' mode.
+     * Only populated in 'intersection_mesh' mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '__n' suffix is appended when the base key is already occupied). A null value signals a collision decided without a storable mesh (FCL-decided, or a failed triangulation). Empty in 'boolean' mode.
      */
     intersection_meshes?: {
       [k: string]: (string | null)
