@@ -366,7 +366,7 @@
     },
     "collision": {
       "title": "Collision",
-      "description": "Clash detection between cached geometries. Tests every A reference against every B reference (cartesian product). Bind list_a / list_b from upstream nodes; an unbound side falls back to the whole model.",
+      "description": "Clash detection between cached geometries. Tests every A reference against every B reference (cartesian product). Bind list_a / list_b from upstream nodes.",
       "mode": "Mode",
       "modeBoolean": "Boolean (report collisions only)",
       "modeIntersectionMesh": "Intersection mesh (store overlap geometry)",

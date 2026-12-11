@@ -9,6 +9,7 @@ from rcc4all_runner.util.references import (
     guid_key,
     is_generated_key,
     is_geometry_key,
+    split_expr_key,
     split_guid_key,
     split_reference,
 )
@@ -132,3 +133,58 @@ def test_expand_reference_drops_non_ifc_pairs() -> None:
     assert expand_reference("inter:helper") == []
     assert expand_reference("not-a-reference") == []
     assert expand_reference("") == []
+
+
+def test_split_expr_key_rejects_digit_separator_suffix() -> None:
+    """``2_1`` must not collapse to express id 21.
+
+    A collision ``base_N`` suffix was previously joined with ``_``, so
+    ``main:expr:2_1`` parsed as express id 21 — silently attaching the wrong
+    IFC element. The strict parse rejects any non-ASCII-digit express id.
+    """
+    assert split_expr_key("main:expr:2_1") is None
+    assert split_expr_key("main:expr:+5") is None
+    assert split_expr_key("main:expr: 5") is None
+    assert split_expr_key("main:expr:5a") is None
+    assert split_expr_key("main:expr:") is None
+
+
+def test_expand_reference_intersection_strips_tail_suffix() -> None:
+    refs = expand_reference("inter:intersection_main:expr:1_main:expr:2__1")
+    assert refs == [
+        ElementRef("main:expr:1", "main", 1),
+        ElementRef("main:expr:2", "main", 2),
+    ]
+
+
+def test_expand_reference_leaves_underscore_digits_inside_slug() -> None:
+    """The ``__N`` suffix strip never applies outside the intersection branch.
+
+    A distance pair whose slug contains underscores (``model__2``) must keep its
+    internal ``__``; only a trailing ``__N`` on an ``inter:intersection_`` key is
+    stripped.
+    """
+    refs = expand_reference("main:expr:1_model__2:expr:3")
+    assert refs == [
+        ElementRef("main:expr:1", "main", 1),
+        ElementRef("model__2:expr:3", "model__2", 3),
+    ]
+
+
+def test_expand_reference_direct_ref_slug_with_trailing_digits() -> None:
+    """A direct ref whose slug ends in underscore-digits is never trimmed."""
+    refs = expand_reference("main__1:expr:5")
+    assert refs == [ElementRef("main__1:expr:5", "main__1", 5)]
+
+
+def test_expand_reference_projected_key_untouched() -> None:
+    """Generated/projected keys never fire the intersection strip.
+
+    A projected collision-suffix key round-trips through geometry_projection's
+    sanitizer to ``gen:proj_...__1``; it is not an ``inter:intersection_`` key,
+    so the scoped strip must leave it untouched and the whole thing drops.
+    """
+    assert (
+        expand_reference("gen:proj_inter_intersection_main_expr_1_main_expr_2__1") == []
+    )
+    assert expand_reference("gen:proj_main_expr_1_1") == []

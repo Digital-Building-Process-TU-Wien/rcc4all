@@ -5,19 +5,19 @@ import sys
 import numpy as np
 import trimesh
 from pydantic import Field, FiniteFloat
-from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
+from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
-from trimesh.creation import triangulate_polygon
 from trimesh.geometry import plane_transform
 from trimesh.path.polygons import projected as trimesh_projected
-from trimesh.util import append_faces
 
 from rcc4all_runner.nodes.base import ExecutionContext, NodeModel, node
 from rcc4all_runner.util.geometry import (
     cache_mesh,
+    polygons_from_geometry,
     resolve_keys,
     resolve_mesh,
+    triangulate_and_lift,
     unit_vector,
 )
 
@@ -80,21 +80,6 @@ class GeometryProjectionResult(NodeModel):
     )
 
 
-def _polygons_from_geometry(geometry: BaseGeometry | None) -> list[Polygon]:
-    """Return non-empty, non-zero-area polygons from a Shapely geometry."""
-    if geometry is None or geometry.is_empty:
-        return []
-    if isinstance(geometry, Polygon):
-        return [geometry] if geometry.area > 0 else []
-    if isinstance(geometry, (MultiPolygon, GeometryCollection)):
-        return [
-            polygon
-            for child in geometry.geoms
-            for polygon in _polygons_from_geometry(child)
-        ]
-    return []
-
-
 def _project_polygons(mesh: trimesh.Trimesh, normal: np.ndarray) -> list[Polygon]:
     """Project every face into Shapely polygons without scale-dependent rounding.
 
@@ -114,7 +99,7 @@ def _project_polygons(mesh: trimesh.Trimesh, normal: np.ndarray) -> list[Polygon
             tol_dot=0.0,
             rpad=0.0,
         )
-        return _polygons_from_geometry(projection)
+        return polygons_from_geometry(projection)
 
     dot_face = np.dot(normal, mesh.face_normals.T)
     side_projections: list[BaseGeometry] = []
@@ -140,7 +125,7 @@ def _project_polygons(mesh: trimesh.Trimesh, normal: np.ndarray) -> list[Polygon
 
     if not side_projections:
         return []
-    return _polygons_from_geometry(unary_union(side_projections))
+    return polygons_from_geometry(unary_union(side_projections))
 
 
 def _project_to_plane(
@@ -165,41 +150,18 @@ def _project_to_plane(
     if not polygons:
         return None
 
-    try:
-        triangulated: list[tuple[np.ndarray, np.ndarray]] = []
-        for polygon in polygons:
-            vertices_2d, faces_2d = triangulate_polygon(polygon, engine="manifold")
-            if len(faces_2d) > 0:
-                triangulated.append((vertices_2d, faces_2d))
-        if not triangulated:
-            return None
-
-        v2, faces = append_faces(
-            [vertices for vertices, _ in triangulated],
-            [polygon_faces for _, polygon_faces in triangulated],
-        )
-        if len(faces) == 0:
-            return None
-
-        # plane_transform maps world points on the plane to XY. Its inverse
-        # lifts the triangulated plane-local coordinates back to world space.
-        transform = plane_transform(origin=None, normal=normal.tolist())
-        inv_transform = np.linalg.inv(transform)
-        homog = np.hstack([v2, np.zeros((len(v2), 1)), np.ones((len(v2), 1))])
-        world_vertices = (homog @ inv_transform.T)[:, :3]
-
-        footprint = trimesh.Trimesh(
-            vertices=world_vertices, faces=np.asarray(faces, dtype=int), process=False
-        )
-    except Exception as exc:
-        print(
-            f"geometry_projection: triangulate/lift failed for {reference!r} "
-            f"({type(exc).__name__}): {exc}",
-            file=sys.stderr,
-        )
-        return None
-
-    if len(footprint.faces) == 0:
+    # plane_transform maps world points on the plane to XY. Its inverse defines
+    # the plane frame (origin plus in-plane basis vectors) that lifts the
+    # triangulated plane-local coordinates back to world space.
+    transform = plane_transform(origin=None, normal=normal.tolist())
+    inv_transform = np.linalg.inv(transform)
+    footprint = triangulate_and_lift(
+        polygons,
+        origin=inv_transform[:3, 3],
+        basis_u=inv_transform[:3, 0],
+        basis_v=inv_transform[:3, 1],
+    )
+    if footprint is None or len(footprint.faces) == 0:
         return None
     return footprint
 

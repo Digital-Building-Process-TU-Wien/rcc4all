@@ -9,7 +9,11 @@ import ifcopenshell.geom
 import numpy as np
 import pymeshfix
 import trimesh
-from shapely.geometry import Polygon
+from numpy.typing import ArrayLike
+from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
+from shapely.geometry.base import BaseGeometry
+from trimesh.creation import triangulate_polygon
+from trimesh.util import append_faces
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.util.references import (
@@ -136,16 +140,25 @@ def is_model_key(key: str) -> bool:
 def resolve_side(
     context: ExecutionContext,
     *,
-    refs: list[str] | None = None,
+    refs: list[str] | dict[str, str | None] | None = None,
 ) -> list[str]:
-    """Resolve a list of qualified references into ordered geometry-cache keys.
+    """Resolve a list or dict of qualified references into ordered geometry-cache keys.
 
     Every entry must already be a fully-qualified geometry cache key
     (``<slug>:expr:<id>``, ``gen:<object_id>``, or ``inter:<id>``) and must
-    exist in the cache. Order is preserved. An empty list resolves to zero
-    keys — there is no whole-model expansion. Raises ``ValueError`` for a
-    malformed reference or one that has no cached geometry.
+    exist in the cache. Order is preserved. A dict contributes its non-null
+    values, treated like a list (e.g. collision's ``intersection_meshes``
+    output); null values are skipped. An empty list, ``None``, or an all-null
+    dict resolves to zero keys — there is no whole-model expansion. Raises
+    ``ValueError`` for a malformed reference or one that has no cached
+    geometry.
+
+    This is the strict counterpart to :func:`resolve_keys`, which reports
+    per-item errors instead of raising.
     """
+    if isinstance(refs, dict):
+        refs = [value for value in refs.values() if value is not None]
+
     cache = _ensure_cache(context)
     keys: list[str] = []
     for key in refs or []:
@@ -297,11 +310,21 @@ def unit_vector(value: Sequence[float]) -> np.ndarray | None:
     return scaled / np.linalg.norm(scaled)
 
 
-def aabb_overlap(a: trimesh.Trimesh, b: trimesh.Trimesh) -> bool:
-    """Quick axis-aligned bounding-box overlap test between two meshes."""
+def aabb_overlap(
+    a: trimesh.Trimesh, b: trimesh.Trimesh, *, tolerance: float = 0.0
+) -> bool:
+    """Quick axis-aligned bounding-box overlap test between two meshes.
+
+    ``tolerance`` loosens every axis by that amount, so boxes separated by less
+    than ``tolerance`` still count as overlapping. Used by the collision node to
+    align the prefilter with the (scale-aware) coplanarity tolerance that
+    decides which planar pairs actually reach the plane relation check.
+    """
     a_min, a_max = a.bounds
     b_min, b_max = b.bounds
-    return bool(np.all(a_min <= b_max) and np.all(b_min <= a_max))
+    return bool(
+        np.all(a_min <= b_max + tolerance) and np.all(b_min <= a_max + tolerance)
+    )
 
 
 def fcl_solid_collision(
@@ -379,6 +402,75 @@ def reshape_flat(verts: tuple[float, ...], faces: tuple[int, ...]) -> trimesh.Tr
     vertices = np.asarray(verts, dtype=np.float64).reshape(-1, 3)
     face_array = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
     return trimesh.Trimesh(vertices=vertices, faces=face_array, process=False)
+
+
+def polygons_from_geometry(geometry: BaseGeometry | None) -> list[Polygon]:
+    """Return non-empty, non-zero-area polygons from a Shapely geometry.
+
+    Unwraps ``MultiPolygon``/``GeometryCollection`` containers recursively;
+    points, lines, and empty geometries yield no polygons.
+    """
+    if geometry is None or geometry.is_empty:
+        return []
+    if isinstance(geometry, Polygon):
+        return [geometry] if geometry.area > 0 else []
+    if isinstance(geometry, (MultiPolygon, GeometryCollection)):
+        return [
+            polygon
+            for child in geometry.geoms
+            for polygon in polygons_from_geometry(child)
+        ]
+    return []
+
+
+def triangulate_and_lift(
+    polygons: Sequence[Polygon],
+    *,
+    origin: ArrayLike,
+    basis_u: ArrayLike,
+    basis_v: ArrayLike,
+) -> trimesh.Trimesh | None:
+    """Triangulate 2D polygons (Manifold backend) and lift them onto a plane frame.
+
+    Each polygon's 2D coordinates ``(x, y)`` map to world space via
+    ``origin + x * basis_u + y * basis_v``, where ``basis_u``/``basis_v`` span
+    the target plane. Holes and disconnected islands survive: every polygon is
+    triangulated separately and the faces are appended. No scale-dependent
+    buffering or rounding is applied.
+
+    Returns ``None`` when the polygons triangulate to no faces at all or the
+    triangulation fails; callers decide how to report that.
+    """
+    try:
+        triangulated: list[tuple[np.ndarray, np.ndarray]] = []
+        for polygon in polygons:
+            vertices_2d, faces_2d = triangulate_polygon(polygon, engine="manifold")
+            if len(faces_2d) > 0:
+                triangulated.append((vertices_2d, faces_2d))
+        if not triangulated:
+            return None
+
+        vertices_flat, faces = append_faces(
+            [vertices for vertices, _ in triangulated],
+            [polygon_faces for _, polygon_faces in triangulated],
+        )
+        if len(faces) == 0:
+            return None
+
+        plane_origin = np.asarray(origin, dtype=np.float64)
+        u = np.asarray(basis_u, dtype=np.float64)
+        v = np.asarray(basis_v, dtype=np.float64)
+        vertices_2d = np.asarray(vertices_flat, dtype=np.float64)
+        world_vertices = (
+            plane_origin + vertices_2d[:, 0:1] * u + vertices_2d[:, 1:2] * v
+        )
+        return trimesh.Trimesh(
+            vertices=world_vertices,
+            faces=np.asarray(faces, dtype=int),
+            process=False,
+        )
+    except Exception:
+        return None
 
 
 def _add_alignment_geometry(
