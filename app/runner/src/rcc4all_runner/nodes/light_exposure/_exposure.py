@@ -126,7 +126,10 @@ def xy_footprint(mesh: trimesh.Trimesh) -> BaseGeometry:
     polygons = [
         Polygon(triangle_xy[index])
         for index in range(len(triangle_xy))
-        if len(np.unique(np.round(triangle_xy[index], _FOOTPRINT_COORD_DECIMALS), axis=0)) >= 3
+        if len(
+            np.unique(np.round(triangle_xy[index], _FOOTPRINT_COORD_DECIMALS), axis=0)
+        )
+        >= 3
     ]
     if not polygons:
         return Polygon()
@@ -304,9 +307,7 @@ def _prism_shadow(
                 # Java freeLightOverhangCheck: plan-view overlap of the light
                 # prism's footprint with the element's footprint; overhang is the
                 # farthest facade-normal vertex of the largest overlap polygon.
-                overlap = xy_footprint(prism).intersection(
-                    xy_footprint(obstacle.mesh)
-                )
+                overlap = xy_footprint(prism).intersection(xy_footprint(obstacle.mesh))
                 if not overlap.is_empty:
                     largest = max(
                         polygons_from_geometry(overlap), key=lambda poly: poly.area

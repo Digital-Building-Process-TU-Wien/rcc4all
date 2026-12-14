@@ -152,9 +152,7 @@ def _weld_positions(
                     if not cell_reps:
                         continue
                     for found in cell_reps:
-                        if (
-                            np.linalg.norm(vertices[found] - vertices[iv]) < tol
-                        ):
+                        if np.linalg.norm(vertices[found] - vertices[iv]) < tol:
                             rep = found
                             break
                     if rep is not None:
