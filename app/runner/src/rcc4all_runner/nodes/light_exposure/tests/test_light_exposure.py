@@ -2303,8 +2303,7 @@ def test_real_model_rooms_carry_names_and_deciding_depth(
         deciding = [
             opening.room_depth or 0.0
             for opening in real_result.openings
-            if opening.adjacent_space_ref in room.express_ids
-            and opening.used_for_check
+            if opening.adjacent_space_ref in room.express_ids and opening.used_for_check
         ]
         assert deciding
         assert room.room_depth == pytest.approx(max(deciding), abs=1e-6)
@@ -2451,7 +2450,9 @@ def test_window_classification_overhang_footprint_reference(
     assert fenster_003.overhang_distance == pytest.approx(1.6, abs=0.02)
     assert fenster_003.required_ratio == pytest.approx(0.20)
     assert fenster_003.best_angle == pytest.approx(0.0)
-    levels = {round(level.required_ratio, 2): level.area for level in fenster_003.levels}
+    levels = {
+        round(level.required_ratio, 2): level.area for level in fenster_003.levels
+    }
     assert list(levels) == [0.17, 0.20, 0.22]
     # Tie-break: 0.20 and 0.22 both fill the full cap (2.25 m²); the ladder
     # keysteps at the largest-area level rather than the furthest reach.
@@ -2485,7 +2486,9 @@ def test_window_classification_room_depth_is_max_used_and_clips_hairline(
     by_ref = {opening.express_id: opening for opening in result.openings}
 
     room = next(
-        element for element in result.elements if element.space_names == ["A.1.1.W03.01"]
+        element
+        for element in result.elements
+        if element.space_names == ["A.1.1.W03.01"]
     )
     used_depths = [
         opening.room_depth
@@ -2503,7 +2506,9 @@ def test_window_classification_room_depth_is_max_used_and_clips_hairline(
     assert hairline.exposed_area == 0.0
 
     w02_07 = next(
-        element for element in result.elements if element.space_names == ["A.1.1.W02.07"]
+        element
+        for element in result.elements
+        if element.space_names == ["A.1.1.W02.07"]
     )
     assert w02_07.room_depth == pytest.approx(3.53, abs=0.01)
     for opening in result.openings:
@@ -2539,9 +2544,7 @@ def test_window_classification_shared_opening_sides_are_attributed_separately(
 
     # The door 3394 has exactly one cap per bound space.
     sides = [
-        opening
-        for opening in result.openings
-        if opening.express_id == "main:expr:3394"
+        opening for opening in result.openings if opening.express_id == "main:expr:3394"
     ]
     assert len(sides) == 2
     assert {opening.adjacent_space_ref for opening in sides} == {
@@ -2552,7 +2555,9 @@ def test_window_classification_shared_opening_sides_are_attributed_separately(
     # door, and the used side's slab is keyed to its OWN adjacent space.
     slabbed = [opening for opening in sides if opening.planar_prism_key is not None]
     assert len(slabbed) == 1
-    assert "main:expr:7003_planar_prism" in slabbed[0].planar_prism_key
+    prism_key = slabbed[0].planar_prism_key
+    assert prism_key is not None
+    assert "main:expr:7003_planar_prism" in prism_key
     assert slabbed[0].adjacent_space_ref == "main:expr:7003"
 
 

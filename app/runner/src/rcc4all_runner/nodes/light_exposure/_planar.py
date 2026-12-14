@@ -276,7 +276,7 @@ def opening_evaluator(
     context: ExecutionContext,
     resolver: FloorResolver,
     spaces: dict[str, SpaceEntry],
-    openings_by_ref: dict[tuple[str, str], LightExposureOpening],
+    openings_by_ref: dict[tuple[str, str | None], LightExposureOpening],
     contributions: Sequence[Contribution],
     add_error: Callable[[str, str], None],
     cache_geometry: Callable[
