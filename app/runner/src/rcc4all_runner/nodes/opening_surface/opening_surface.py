@@ -13,7 +13,11 @@ from rcc4all_runner.nodes.opening_surface._emit import (
     _failed,
     _OpeningRefs,
 )
-from rcc4all_runner.nodes.opening_surface._host_surface import _reveal_host_mesh
+from rcc4all_runner.nodes.opening_surface._host_surface import (
+    _curved_host_reaches,
+    _host_mesh,
+    _reveal_host_mesh,
+)
 from rcc4all_runner.nodes.opening_surface._models import (
     OpeningSurface,
     OpeningSurfaceInputs,
@@ -162,9 +166,21 @@ def _opening_surface(
     if len(cutter.faces) == 0:
         return [_failed(refs, "empty opening mesh")]
 
-    host_mesh = _reveal_host_mesh(context, refs.host_ref)
     cap_info = _cap_info(context, refs.host_ref, cutter)
+    # A flat host's cached mesh classifies exactly like the cgal
+    # re-tessellation, so the cached mesh is classified first and the expensive
+    # re-tessellation is reserved for the case it exists for: a curved host
+    # whose degraded bore reveal keeps the cached mesh from closing the tube.
+    host_mesh = _host_mesh(context, refs.host_ref)
     resolved = _resolve_opening(context, refs.host_ref, host_mesh, cutter, cap_info)
+    if resolved.path != "a" and (
+        host_mesh is None or _curved_host_reaches(host_mesh, cutter)
+    ):
+        revealed = _reveal_host_mesh(context, refs.host_ref)
+        if revealed is not None and revealed is not host_mesh:
+            resolved = _resolve_opening(
+                context, refs.host_ref, revealed, cutter, cap_info
+            )
 
     if output_type == "caps":
         return _caps_output(

@@ -8,6 +8,7 @@ import ifcopenshell
 import numpy as np
 import pytest
 import trimesh
+from ifcopenshell.util.element import get_psets
 
 from rcc4all_runner.inspect_models import MODELS_ROOT
 from rcc4all_runner.nodes.base import ExecutionContext
@@ -129,6 +130,38 @@ def test_real_model_assigns_volume_and_area_quantities(
 
     area_quantities = model.by_type("IfcQuantityArea")
     assert len(area_quantities) == len(real_volumes)
+    for quantity in area_quantities:
+        assert quantity.AreaValue > 0
+
+    # Each proxy carries exactly one quantity set — the area and volume must
+    # share a single "OpeningSurfaceQuantities" set rather than two same-named
+    # sets that would overwrite each other in readers keying by set name.
+    for proxy in model.by_type("IfcBuildingElementProxy"):
+        quantity_sets = [
+            rel.RelatingPropertyDefinition
+            for rel in proxy.IsDefinedBy
+            if rel.RelatingPropertyDefinition.is_a("IfcElementQuantity")
+        ]
+        assert len(quantity_sets) == 1
+        assert quantity_sets[0].Name == "OpeningSurfaceQuantities"
+        psets = get_psets(proxy)
+        assert "OpeningArea" in psets["OpeningSurfaceQuantities"]
+
+
+def test_output_filename_traversal_stays_in_output_dir(
+    real_context: ExecutionContext, real_volumes: list[OpeningSurface]
+) -> None:
+    result = _run(
+        OpeningSurfaceIfcGeneratorSettings(output_filename="../../evil.ifc"),
+        OpeningSurfaceIfcGeneratorInputs(openings=real_volumes),
+        real_context,
+    )
+    output_path = Path(result.output_path)
+    assert real_context.output_dir is not None
+    assert output_path.is_absolute()
+    assert output_path.is_relative_to(Path(real_context.output_dir).resolve())
+    assert output_path.name == "evil.ifc"
+    assert output_path.exists()
 
 
 def test_real_model_replicates_storeys_and_containment(
@@ -146,6 +179,30 @@ def test_real_model_replicates_storeys_and_containment(
     contained_ids = {rel.RelatingStructure.id() for rel in containment}
     assert contained_ids == {storey.id() for storey in storeys}
     assert all(element.storey_ref is not None for element in result.elements)
+
+
+def test_real_model_has_coordinate_reference_system(
+    real_context: ExecutionContext, real_volumes: list[OpeningSurface]
+) -> None:
+    """GRF003: a model with spatial entities must declare a CRS.
+
+    The exported model replicates an IfcBuilding, so it must carry at least one
+    IfcCoordinateReferenceSystem (here an IfcProjectedCRS) plus a matching
+    IfcMapConversion.
+    """
+    result = _run_real(real_context, real_volumes)
+    model = ifcopenshell.open(result.output_path)
+
+    assert len(model.by_type("IfcBuilding")) >= 1
+    assert len(model.by_type("IfcCoordinateReferenceSystem")) >= 1
+    assert len(model.by_type("IfcProjectedCRS")) == 1
+
+    conversions = model.by_type("IfcMapConversion")
+    assert len(conversions) == 1
+    conversion = conversions[0]
+    assert conversion.SourceCRS.is_a("IfcGeometricRepresentationContext")
+    assert conversion.SourceCRS.ContextType == "Model"
+    assert conversion.TargetCRS.is_a("IfcProjectedCRS")
 
 
 # --- input validation -------------------------------------------------------------

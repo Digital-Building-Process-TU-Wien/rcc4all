@@ -85,6 +85,17 @@ class GetElementCreationPositionDoorSettings(NodeModel):
             "is unbound or point_index is 7 (center mode)."
         ),
     )
+    space_surface: Literal["facing_space", "opposite"] = Field(
+        default="facing_space",
+        title="Space surface",
+        description=(
+            "Which footprint side the points describe when space express IDs are "
+            "bound: the side facing the matched adjacent space ('facing_space', "
+            "the default) or the opposite side ('opposite'). P1-P6 move to the "
+            "selected side, P7 stays the centroid. Inert when the space input "
+            "is unbound."
+        ),
+    )
 
 
 class GetElementCreationPositionDoorInputs(NodeModel):
@@ -1185,6 +1196,75 @@ def _center_position(
         return all_points.get(7, centroid)
 
     return centroid
+
+
+# One resolved footprint side: the placement-local front axis, the emitted
+# selected-surface marker, and the matched adjacent space. All three are None
+# when space selection is inactive (the placement-based default side).
+_SideSpec = tuple[np.ndarray | None, Literal["front", "back"] | None, Any]
+
+
+def _resolve_space_sides(
+    bottom_vertices: np.ndarray,
+    boundaries: list[tuple[Any, np.ndarray]],
+    space_ids: set[int],
+    placement: Any,
+    space_surface: Literal["facing_space", "opposite"],
+) -> list[_SideSpec]:
+    """The placement-local front axis per host side the given spaces bound.
+
+    Returns one entry per matched side — ``(front_axis, selected_surface,
+    space)``: the unit vector in the placement's local frame pointing toward
+    that side (flipped for ``space_surface = "opposite"``, marked "back"), the
+    entry's marker, and the representative space of that side. Spaces on both
+    sides yield two entries, one per side. An empty list skips the element: no
+    given space bounds the host, or the facing direction is not parallel to
+    the placement's local Y axis, so the front/back flip would be a guess.
+
+    The reference axis is the footprint's short (thickness) axis from an SVD of
+    the bottom vertices; the space's boundary normal votes for a side when
+    parallel to it.
+    """
+    centered = bottom_vertices - bottom_vertices.mean(axis=0)
+    _U, _S, Vh = np.linalg.svd(centered, full_matrices=False)
+    axis = Vh[1]  # the footprint's short (thickness) axis
+
+    sides = resolve_facing_sides(boundaries, space_ids, axis)
+    to_local = _get_placement_matrix(placement)[:3, :3].T
+    marker: Literal["front", "back"] = (
+        "front" if space_surface == "facing_space" else "back"
+    )
+    resolved: list[_SideSpec] = []
+    for direction, space in sides:
+        toward = direction if space_surface == "facing_space" else -direction
+        local = to_local @ toward
+        if abs(float(local[1])) < _LOCAL_Y_PARALLEL_COS:
+            return []
+        resolved.append((local, marker, space))
+    return resolved
+
+
+def _position_result(
+    element_type: str,
+    element_ref: ElementRef,
+    point_index: int,
+    position: list[float],
+    rotation: ElementRotation | None,
+    selected_surface: Literal["front", "back"] | None = None,
+    space: Any = None,
+) -> ElementPositionResult:
+    """One result entry; the adjacent-space ref names the matched space."""
+    return ElementPositionResult(
+        element_type=element_type,
+        express_id=element_ref.reference,
+        point_index=point_index,
+        position=_round_position(position),
+        rotation=rotation,
+        selected_surface=selected_surface,
+        adjacent_space_ref=(
+            expr_key(element_ref.slug, space.id()) if space is not None else None
+        ),
+    )
 
 
 # =============================================================================

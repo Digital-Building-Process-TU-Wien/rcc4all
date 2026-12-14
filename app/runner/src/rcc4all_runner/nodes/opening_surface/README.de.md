@@ -125,9 +125,12 @@ Bauteils ergeben zwei Einträge:
 
 Jedes Ergebnis wird unter `gen:opening_surface_<slug>_<express_id>` gespeichert;
 ein Beidseiten-Eintrag hängt die Express-ID des zugeordneten Raums an, sodass
-jede Seite ihren eigenen Schlüssel erhält. Das zwischengespeicherte Netz ist ein
-wasserdichter Körper, wenn `watertight` wahr ist; `caps` / `ring`-Ergebnisse sind
-offene Flächensätze und ergeben kein positives Volumen.
+jede Seite ihren eigenen Schlüssel erhält. Innerhalb eines Workflows wird am Ende
+die ID des ausführenden Knotens angehängt (`..._<express_id>_<node_id>`), damit
+zwei Knoteninstanzen, die dieselbe Öffnung verarbeiten, im gemeinsamen Cache nie
+kollidieren. Das zwischengespeicherte Netz ist ein wasserdichter Körper, wenn
+`watertight` wahr ist; `caps` / `ring`-Ergebnisse sind offene Flächensätze und
+ergeben kein positives Volumen.
 
 ## Hinweise und Grenzen
 

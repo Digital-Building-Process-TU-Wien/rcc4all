@@ -26,7 +26,8 @@ _ALIGNED_COS = math.cos(math.pi / 180.0)
 _SURFACE_PLANE_TOLERANCE = 0.01
 
 # A small buffer on the cutter footprint that absorbs tessellation jitter on
-# shared edges during the containment test.
+# shared edges during the containment test. The caller buffers each cutter
+# surface once; ``_footprint_contained`` expects the pre-buffered footprint.
 _CONTAINMENT_EPS = 0.02
 
 # Grows the clip slab slightly beyond the opening's in-plane footprint.
@@ -34,6 +35,7 @@ _CLIP_EPSILON = 0.02
 
 
 __all__ = [
+    "_CONTAINMENT_EPS",
     "_PLANE_COS",
     "_PLANE_TOLERANCE",
     "_clip_to_slab",
@@ -123,12 +125,14 @@ def _footprint_contained(
     vertices: np.ndarray,
     face: np.ndarray,
     axes: tuple[np.ndarray, np.ndarray],
-    cutter_footprint: Any,
+    buffered_footprint: Any,
 ) -> bool:
     """Whether a host face's footprint lies inside the cutter surface footprint.
 
     The host face is projected onto the cutter surface's in-plane axes so the
-    test runs in a single shared 2D frame; a small buffer on the cutter absorbs
+    test runs in a single shared 2D frame; ``buffered_footprint`` is the
+    cutter surface footprint already grown by ``_CONTAINMENT_EPS`` (the caller
+    buffers each surface once instead of every face), which absorbs
     tessellation jitter on shared edges. Returns False for a degenerate face.
     """
     face_points = vertices[face]
@@ -136,7 +140,7 @@ def _footprint_contained(
     footprint = MultiPoint(data).convex_hull
     if footprint.area <= 0.0:
         return False
-    return bool(cutter_footprint.buffer(_CONTAINMENT_EPS).covers(footprint))
+    return bool(buffered_footprint.covers(footprint))
 
 
 def _clip_to_slab(
@@ -160,9 +164,14 @@ def _clip_to_slab(
     dt = t_max - t_min
     if dt <= 0.0:
         return None
+    # Centre the slab on the footprint's bounding-box midpoint, not its vertex
+    # mean: an asymmetric vertex distribution shifts ``np.mean`` past the
+    # ``_CLIP_EPSILON`` margin and silently clips valid geometry on one side.
+    u_min, u_max = float((vertices @ axis_u).min()), float((vertices @ axis_u).max())
+    v_min, v_max = float((vertices @ axis_v).min()), float((vertices @ axis_v).max())
     origin = (
-        float(np.mean(vertices @ axis_u)) * axis_u
-        + float(np.mean(vertices @ axis_v)) * axis_v
+        0.5 * (u_min + u_max) * axis_u
+        + 0.5 * (v_min + v_max) * axis_v
         + (t_min + t_max) * 0.5 * host_normal
     )
     transform = np.eye(4)

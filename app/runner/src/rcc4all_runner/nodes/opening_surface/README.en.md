@@ -70,8 +70,9 @@ curved hosts.
   when the bound spaces lie on both sides of the host).
 - **Space surface** (`space_surface`): which cap is returned when the space input
   is bound — `facing_space` (default) selects the cap facing the matched adjacent
-  space, `opposite` the far side. Inert when the space input is unbound or
-  spaces bound the host on both sides.
+  space, `opposite` the far side. It applies to **each side's** cap selection even
+  when spaces bound the host on both sides; it is inert only when the space input
+  is unbound.
 
 ## Adjacent-space selection
 
@@ -111,9 +112,11 @@ A flat list with one entry per opening — spaces on both sides yield two entrie
 
 Each result is cached under `gen:opening_surface_<slug>_<express_id>`; a
 both-sides entry appends the matched space's express id, so each side's cap gets
-its own key. The cached mesh is a watertight solid when `watertight` is true;
-`caps` / `ring` results are open face sets and will not measure a positive
-volume.
+its own key. Within a workflow the owning node id is appended last
+(`..._<express_id>_<node_id>`) so two node instances touching the same opening
+never collide in the shared cache. The cached mesh is a watertight solid when
+`watertight` is true; `caps` / `ring` results are open face sets and will not
+measure a positive volume.
 
 ## Notes and limitations
 

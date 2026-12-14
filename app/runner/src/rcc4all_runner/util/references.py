@@ -16,6 +16,7 @@ the reverse.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -43,16 +44,21 @@ def split_expr_key(key: str) -> tuple[str, int] | None:
 
     Returns ``None`` for keys that are not IFC express keys (e.g. ``gen:`` or
     ``inter:`` keys).
+
+    The express-identifier part is parsed strictly: it must be a run of ASCII
+    digits, with no sign, whitespace, digit separators (``_``), or Unicode
+    digits — all of which ``int`` would silently accept (``int("2_1") == 21``)
+    and which earlier versions corrupted a ``base_N`` collision suffix into.
     """
     marker = _EXPR_MARKER
     start = key.find(marker)
     if start <= 0:
         return None
     slug = key[:start]
-    try:
-        return slug, int(key[start + len(marker) :])
-    except ValueError:
+    raw_id = key[start + len(marker) :]
+    if not raw_id or not raw_id.isascii() or not raw_id.isdigit():
         return None
+    return slug, int(raw_id)
 
 
 @dataclass(frozen=True)
@@ -86,7 +92,8 @@ def expand_reference(reference: str) -> list[ElementRef]:
 
     - Direct expr ref ``<slug>:expr:<id>`` -> single ``ElementRef``.
     - Collision intersection ``inter:intersection_<k1>_<k2>`` -> both member
-      keys, when each side is an IFC express key.
+      keys, when each side is an IFC express key. A run-local ``__N`` suffix
+      (appended when the base key is already occupied) is stripped first.
     - Distance pair ``<k1>_<k2>`` (both sides ``:expr:``) -> both member keys.
 
     Model slugs may contain underscores, so the pair split tries every
@@ -98,10 +105,15 @@ def expand_reference(reference: str) -> list[ElementRef]:
     """
     reference = reference.strip()
 
-    # Collision intersection — strip the helper prefix, fall through to pair split.
+    # Collision intersection — strip the helper prefix, fall through to pair
+    # split. A run-local ``base__N`` suffix (the collision keyword allocator's
+    # disambiguation for an already-occupied base) is stripped first. The strip
+    # is anchored to the tail and scoped to this branch only: in a distance pair
+    # or a direct ref, a trailing ``__N`` could legitimately be part of a slug
+    # or object id, so it must never be removed there.
     remainder = reference
     if reference.startswith("inter:intersection_"):
-        remainder = reference[len("inter:intersection_") :]
+        remainder = re.sub(r"__\d+$", "", reference[len("inter:intersection_") :])
 
     # Direct single ref (only when no prefix was stripped).
     if remainder is reference:

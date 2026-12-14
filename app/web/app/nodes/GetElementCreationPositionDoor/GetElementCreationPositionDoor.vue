@@ -349,5 +349,49 @@ function errorReason(error: string): string {
         </div>
       </template>
     </div>
+
+    <div class="flex flex-col gap-3 border border-slate-200 rounded-lg p-3">
+      <div class="flex flex-col gap-1">
+        <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">
+          {{ t('node.getElementCreationPositionDoor.spaceSectionTitle') }}
+        </label>
+      </div>
+
+      <div class="flex flex-col">
+        <InputBindingRow
+          :node-id="node.id"
+          input-name="space_express_ids"
+          :label="t('node.getElementCreationPositionDoor.spaceInputLabel')"
+        />
+      </div>
+
+      <div
+        class="flex flex-col gap-1"
+        :class="{ 'opacity-50 grayscale': !isSpaceBound }"
+      >
+        <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">
+          {{ t('node.getElementCreationPositionDoor.footprintSide') }}
+        </label>
+        <select
+          v-model="node.data.settings!.space_surface"
+          :disabled="!isSpaceBound"
+          class="bg-white border border-slate-200 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-blue-500 outline-none text-slate-800 transition-all shadow-sm disabled:cursor-not-allowed"
+        >
+          <option
+            v-for="side in footprintSides"
+            :key="side.value"
+            :value="side.value"
+          >
+            {{ side.label }}
+          </option>
+        </select>
+        <p v-if="!isSpaceBound" class="text-xs text-slate-400 italic">
+          {{ t('node.getElementCreationPositionDoor.footprintSideDisabledHint') }}
+        </p>
+        <p v-else class="text-xs text-slate-400">
+          {{ t('node.getElementCreationPositionDoor.footprintSideHelp') }}
+        </p>
+      </div>
+    </div>
   </div>
 </template>
