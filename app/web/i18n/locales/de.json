@@ -556,15 +556,16 @@
       "filtersHeader": "Filterzeilen",
       "propertyNamePlaceholder": "Eigenschaft oder Attribut",
       "strategy": {
-        "no_keyword_used": "Kein Schlüsselwort verwendet",
+        "no_keyword_used": "Mindestens ein angrenzender Raum erfüllt die Zeilen",
         "all_elements_must_comply": "Alle Elemente müssen entsprechen",
         "no_element_may_comply": "Kein Element darf entsprechen (außer ...)",
         "same_property_values_for_all_elements": "Gleiche Eigenschaftswerte für alle Elemente",
-        "different_property_values_for_any_element": "Unterschiedliche Eigenschaftswerte für ein Element",
-        "different_elements_for_each_property_value": "Unterschiedliche Elemente je Eigenschaftswert"
+        "different_property_values_for_any_element": "Mindestens ein angrenzender Raum weicht im Wert ab",
+        "different_elements_for_each_property_value": "Jede Filterzeile trifft einen eigenen angrenzenden Raum"
       },
-      "valueRequiredHint": "Diese Strategie erfordert mindestens zwei Zeilen, jeweils mit einem Wert.",
-      "valueForbiddenHint": "Diese Strategie vergleicht Werte auf Gleichheit und ignoriert den angegebenen Wert."
+      "valueRequiredHint": "Diese Strategie erfordert mindestens zwei Zeilen; jede Eigenschafts-Zeile braucht einen Wert.",
+      "valueForbiddenHint": "Diese Strategie vergleicht Werte auf Gleichheit und akzeptiert keinen Zeilenwert.",
+      "valuePresenceHint": "Ein leerer Wert trifft mit '==' Räume, die die Eigenschaft haben; mit '!=' trifft er Räume, die sie nicht haben."
     }
   }
 }

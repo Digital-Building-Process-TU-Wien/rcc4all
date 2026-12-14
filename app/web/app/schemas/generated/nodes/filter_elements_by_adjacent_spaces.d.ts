@@ -34,7 +34,7 @@ export interface FilterElementsByAdjacentSpacesNodeSchema {
        */
       operator?: ('==' | '!=' | '<' | '>' | '<=' | '>=' | 'contains' | 'starts_with' | 'ends_with')
       /**
-       * Expected value to compare against. Required for 'different_elements_for_each_property_value'; optional for 'different_property_values_for_any_element'; unused (forbidden) for 'same_property_values_for_all_elements'.
+       * Expected value to compare against. Required for 'different_elements_for_each_property_value'; optional for 'different_property_values_for_any_element'; unused (forbidden) for 'same_property_values_for_all_elements'. In 'no_keyword_used', 'all_elements_must_comply', and 'no_element_may_comply' an empty value is a presence check: with '==' the space must have the property (any value), with '!=' it must not; every other operator requires a value.
        */
       value?: string
     }[]
@@ -81,7 +81,7 @@ export interface FilterElementsByAdjacentSpacesNodeSchema {
       }[]
     }[]
     /**
-     * Non-fatal diagnostics. Includes a per-element warning when an element has no adjacent space via IfcRelSpaceBoundary (such elements are dropped from the result regardless of mode/strategy), a per-element warning when a kept element has no GlobalId (its aligned guid entry is left empty), and a model-level warning when a model has no IfcRelSpaceBoundary relationships at all.
+     * Non-fatal diagnostics. Includes a per-element warning when an element has no adjacent space via IfcRelSpaceBoundary (such elements are dropped from the result regardless of mode/strategy), a per-element warning when a kept element has no GlobalId (its aligned guid entry is left empty), a model-level warning when a model has no IfcRelSpaceBoundary relationships at all, and a per-model warning when IfcExternalSpatialElement space boundaries are skipped (only IFCSPACE entities are used as adjacent spaces).
      */
     warnings?: string[]
   }

@@ -563,8 +563,9 @@
         "different_property_values_for_any_element": "Different property values for any element",
         "different_elements_for_each_property_value": "Different elements for each property value"
       },
-      "valueRequiredHint": "This strategy requires at least two rows, each with a value.",
-      "valueForbiddenHint": "This strategy compares values for equality and ignores the row value."
+      "valueRequiredHint": "This strategy requires at least two rows; every property row needs a value.",
+      "valueForbiddenHint": "This strategy compares values for equality and does not accept a row value.",
+      "valuePresenceHint": "An empty value with '==' matches spaces that have the property; with '!=' it matches spaces that do not have it."
     }
   }
 }

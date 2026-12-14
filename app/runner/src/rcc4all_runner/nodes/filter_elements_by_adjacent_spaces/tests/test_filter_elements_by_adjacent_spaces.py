@@ -13,6 +13,7 @@ from rcc4all_runner.nodes.filter_elements_by_adjacent_spaces.filter_elements_by_
     FilterElementsByAdjacentSpacesInputs,
     FilterElementsByAdjacentSpacesResult,
     FilterElementsByAdjacentSpacesSettings,
+    MatchStrategy,
     SpacePropertyFilter,
     filter_elements_by_adjacent_spaces,
 )
@@ -43,8 +44,12 @@ class _FakeEntity:
     def id(self) -> int:
         return self._id
 
-    def is_a(self) -> str:
-        return self._is_a
+    def is_a(self, expected: str | None = None) -> bool | str:
+        if expected is None:
+            return self._is_a
+        # The fake stores uppercase class names; compare case-insensitively so
+        # production's space.is_a("IfcSpace") works against the stand-ins.
+        return expected.upper() == self._is_a.upper()
 
 
 class _FakeBoundary:
@@ -152,24 +157,6 @@ def test_include_keeps_wall_with_adjacent_space() -> None:
     assert result.warnings == []
 
 
-def test_include_drops_wall_without_space() -> None:
-    wall = _wall(1)
-    model = _FakeModel([wall], [])
-    context = _context(model)
-
-    result = _run(
-        FilterElementsByAdjacentSpacesSettings(),
-        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
-        context,
-    )
-
-    assert result.express_ids == []
-    assert result.guids == []
-    assert result.elements == []
-    # The model has no space boundaries at all -> the filter is vacuous.
-    assert any("IfcRelSpaceBoundary" in warning for warning in result.warnings)
-
-
 def test_no_space_wall_dropped_and_warned_regardless_of_mode() -> None:
     """A wall with no adjacent space is dropped and warned in both modes.
 
@@ -262,7 +249,13 @@ def test_empty_input_returns_empty_result() -> None:
     assert result.elements == []
 
 
-def test_missing_entity_dropped_in_include_mode() -> None:
+def test_unresolvable_entity_dropped_with_warning() -> None:
+    """A reference that cannot be resolved is dropped with a warning.
+
+    Entity 999 is not in the model and has no boundaries, so the no-space gate
+    warns and drops it. (Distinct from an entity that is missing from the model
+    but still has a boundary — see test_missing_entity_kept_as_unknown_with_empty_guid.)
+    """
     wall = _wall(1)
     space = _space(2)
     model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
@@ -276,6 +269,7 @@ def test_missing_entity_dropped_in_include_mode() -> None:
 
     assert result.express_ids == [_ref(1)]
     assert len(result.elements) == 1
+    assert _ref(999) in result.warnings
 
 
 def test_element_without_global_id_kept_with_empty_guid_and_warning() -> None:
@@ -298,6 +292,36 @@ def test_element_without_global_id_kept_with_empty_guid_and_warning() -> None:
     assert result.guids == [""]
     assert len(result.elements) == 1
     assert any("no GlobalId" in warning for warning in result.warnings)
+
+
+def test_duplicate_input_express_ids_are_deduplicated() -> None:
+    """A reference listed twice is processed once (N5)."""
+    wall = _wall(1, global_id="w1")
+    space = _space(2)
+    model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
+    result = _run(
+        FilterElementsByAdjacentSpacesSettings(),
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+    assert result.guids == ["main:guid:w1"]
+    assert len(result.elements) == 1
+    # No duplicated per-element warning either.
+    assert result.warnings == []
+
+
+def test_class_name_is_upper_cased() -> None:
+    """class_name is normalized to uppercase, matching docs/schema (N4)."""
+    wall = _FakeEntity(1, "IfcWall", name="Wall 1", global_id="w1")
+    space = _space(2)
+    model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
+    result = _run(
+        FilterElementsByAdjacentSpacesSettings(),
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.elements[0].class_name == "IFCWALL"
 
 
 # --- no_keyword_used (fire-risk "any") --------------------------------------
@@ -544,36 +568,37 @@ def test_same_values_comparison_is_case_insensitive(
     assert result.express_ids == [_ref(1)]
 
 
-# --- different_property_values_for_any_element ------------------------------
-
-
-def test_different_values_distinct_units(
+def test_same_values_multiple_rows_all_must_be_uniform(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Every property row must be uniform across the spaces (AND semantics)."""
     _patch_get_psets(monkeypatch)
     settings = FilterElementsByAdjacentSpacesSettings(
-        strategy="different_property_values_for_any_element",
+        strategy="same_property_values_for_all_elements",
         filters=[
-            SpacePropertyFilter(property_set="Pset_SpaceCommon", property_name="UnitId")
+            SpacePropertyFilter(
+                property_set="Pset_SpaceCommon", property_name="UnitId"
+            ),
+            SpacePropertyFilter(property_set="Pset_SpaceCommon", property_name="Zone"),
         ],
     )
-    separator = _wall(1)
-    space_a = _space(2)
-    space_b = _space(3)
-    space_a.psets = {"Pset_SpaceCommon": {"UnitId": "A"}}
-    space_b.psets = {"Pset_SpaceCommon": {"UnitId": "B"}}
-    same_wall = _wall(4)
-    space_c = _space(5)
-    space_d = _space(6)
-    space_c.psets = {"Pset_SpaceCommon": {"UnitId": "A"}}
-    space_d.psets = {"Pset_SpaceCommon": {"UnitId": "A"}}
+    good = _wall(1)
+    a = _space(2)
+    b = _space(3)
+    a.psets = {"Pset_SpaceCommon": {"UnitId": "1", "Zone": "X"}}
+    b.psets = {"Pset_SpaceCommon": {"UnitId": "1", "Zone": "X"}}
+    bad = _wall(4)
+    c = _space(5)
+    d = _space(6)
+    c.psets = {"Pset_SpaceCommon": {"UnitId": "1", "Zone": "X"}}
+    d.psets = {"Pset_SpaceCommon": {"UnitId": "1", "Zone": "Y"}}
     model = _FakeModel(
-        [separator, space_a, space_b, same_wall, space_c, space_d],
+        [good, a, b, bad, c, d],
         [
-            _FakeBoundary(separator, space_a),
-            _FakeBoundary(separator, space_b),
-            _FakeBoundary(same_wall, space_c),
-            _FakeBoundary(same_wall, space_d),
+            _FakeBoundary(good, a),
+            _FakeBoundary(good, b),
+            _FakeBoundary(bad, c),
+            _FakeBoundary(bad, d),
         ],
     )
     result = _run(
@@ -581,6 +606,53 @@ def test_different_values_distinct_units(
         FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(4)]),
         _context(model),
     )
+    # Only the wall whose spaces are uniform in BOTH rows is kept.
+    assert result.express_ids == [_ref(1)]
+
+
+# --- different_property_values_for_any_element ------------------------------
+
+
+def test_different_values_multiple_rows_each_must_differ(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each property row must show a difference on its own."""
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="different_property_values_for_any_element",
+        filters=[
+            SpacePropertyFilter(
+                property_set="Pset_SpaceCommon", property_name="UnitId"
+            ),
+            SpacePropertyFilter(property_set="Pset_SpaceCommon", property_name="Zone"),
+        ],
+    )
+    good = _wall(1)
+    a = _space(2)
+    b = _space(3)
+    a.psets = {"Pset_SpaceCommon": {"UnitId": "1", "Zone": "X"}}
+    b.psets = {"Pset_SpaceCommon": {"UnitId": "2", "Zone": "Y"}}
+    bad = _wall(4)
+    c = _space(5)
+    d = _space(6)
+    c.psets = {"Pset_SpaceCommon": {"UnitId": "1", "Zone": "X"}}
+    d.psets = {"Pset_SpaceCommon": {"UnitId": "1", "Zone": "Y"}}
+    model = _FakeModel(
+        [good, a, b, bad, c, d],
+        [
+            _FakeBoundary(good, a),
+            _FakeBoundary(good, b),
+            _FakeBoundary(bad, c),
+            _FakeBoundary(bad, d),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(4)]),
+        _context(model),
+    )
+    # Wall 1 differs on both rows -> kept. Wall 2 is uniform on UnitId, so the
+    # difference on Zone is not enough -> dropped.
     assert result.express_ids == [_ref(1)]
 
 
@@ -732,7 +804,12 @@ def test_different_elements_per_filter_between_staircase_and_flat() -> None:
     assert result.express_ids == [_ref(1)]
 
 
-def test_different_elements_per_filter_needs_distinct_spaces() -> None:
+def test_different_elements_per_filter_fails_when_value_absent() -> None:
+    """One row whose value matches no space makes the whole strategy fail.
+
+    (The distinctness requirement is covered by the no-reallocation and
+    backtracking tests.)
+    """
     settings = FilterElementsByAdjacentSpacesSettings(
         strategy="different_elements_for_each_property_value",
         filters=[
@@ -817,6 +894,44 @@ def test_different_elements_per_filter_no_reallocation_possible(
     assert result.express_ids == []
 
 
+def test_different_elements_per_filter_with_mixed_rows() -> None:
+    """A predefined_type row and a property row share one assignment.
+
+    The type row takes the INTERNAL space, the property row the corridor
+    space; a wall whose spaces cannot satisfy both rows is dropped.
+    """
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="different_elements_for_each_property_value",
+        filters=[
+            SpacePropertyFilter(predefined_type="INTERNAL"),
+            SpacePropertyFilter(property_name="RoomType", value="Corridor"),
+        ],
+    )
+    partition = _wall(1)
+    internal_office = _space(2, PredefinedType="INTERNAL", RoomType="Office")
+    external_corridor = _space(3, PredefinedType="EXTERNAL", RoomType="Corridor")
+    stuck = _wall(4)
+    internal_a = _space(5, PredefinedType="INTERNAL", RoomType="Office")
+    internal_b = _space(6, PredefinedType="INTERNAL", RoomType="Office")
+    model = _FakeModel(
+        [partition, internal_office, external_corridor, stuck, internal_a, internal_b],
+        [
+            _FakeBoundary(partition, internal_office),
+            _FakeBoundary(partition, external_corridor),
+            _FakeBoundary(stuck, internal_a),
+            _FakeBoundary(stuck, internal_b),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(4)]),
+        _context(model),
+    )
+    # Only the partition wall: the corridor row finds no distinct space on
+    # the stuck wall (both of its spaces are INTERNAL offices).
+    assert result.express_ids == [_ref(1)]
+
+
 # --- filter validation -------------------------------------------------------
 
 
@@ -881,6 +996,13 @@ def test_different_values_forbids_non_equality_operator() -> None:
 def test_all_requires_filter() -> None:
     with pytest.raises(ValueError):
         FilterElementsByAdjacentSpacesSettings(strategy="all_elements_must_comply")
+
+
+def test_different_values_requires_filter() -> None:
+    with pytest.raises(ValueError):
+        FilterElementsByAdjacentSpacesSettings(
+            strategy="different_property_values_for_any_element"
+        )
 
 
 def test_filter_requires_predefined_type_or_property_name() -> None:
@@ -948,20 +1070,25 @@ def test_predefined_type_gate_is_case_insensitive() -> None:
     assert result.express_ids == [_ref(1)]
 
 
-def test_predefined_type_combined_with_property() -> None:
+def test_predefined_type_and_property_rows_both_apply() -> None:
+    """A predefined_type gate and a property condition are separate rows now.
+
+    Under the row model each row is either a predefined_type row or a property
+    row, so a combined condition uses two rows (AND semantics) — here under
+    all_elements_must_comply both rows must hold for every adjacent space.
+    """
     settings = FilterElementsByAdjacentSpacesSettings(
         strategy="all_elements_must_comply",
         filters=[
-            SpacePropertyFilter(
-                predefined_type="INTERNAL", property_name="RoomType", value="Office"
-            )
+            SpacePropertyFilter(predefined_type="INTERNAL"),
+            SpacePropertyFilter(property_name="RoomType", value="Office"),
         ],
     )
     good_wall = _wall(1)
     office_internal = _space(2, PredefinedType="INTERNAL", RoomType="Office")
-    # Right type but wrong room type -> gate passes, property fails.
+    # Right type but wrong room type -> type row passes, property row fails.
     corridor_internal = _space(3, PredefinedType="INTERNAL", RoomType="Corridor")
-    # Right room type but wrong predefined type -> gate fails.
+    # Right room type but wrong predefined type -> property row passes, type row fails.
     office_external = _space(4, PredefinedType="EXTERNAL", RoomType="Office")
 
     mixed_wall = _wall(5)
@@ -978,7 +1105,7 @@ def test_predefined_type_combined_with_property() -> None:
         FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(5)]),
         _context(model),
     )
-    # Only the wall whose single adjacent space satisfies both gate and property.
+    # Only the wall whose single adjacent space satisfies both rows.
     assert result.express_ids == [_ref(1)]
 
 
@@ -1004,6 +1131,297 @@ def test_bare_predefined_type_property_keeps_original_case() -> None:
     adjacent = result.elements[0].adjacent_spaces[0]
     assert adjacent.properties["PredefinedType"] == "Internal"
     assert adjacent.properties["__PredefinedType__"] == "INTERNAL"
+
+
+# --- predefined_type row model (type rows are exclusive of property rows) ----
+
+
+@pytest.mark.parametrize(
+    "combined_fields",
+    [
+        {"property_name": "RoomType"},
+        {"property_set": "Pset_SpaceCommon"},
+        {"value": "A"},
+        {"operator": "contains"},
+    ],
+    ids=["property_name", "property_set", "value", "operator"],
+)
+def test_type_row_cannot_be_combined_with_property_fields(
+    combined_fields: dict[str, Any],
+) -> None:
+    """A filter row is either a predefined_type row or a property row."""
+    with pytest.raises(
+        ValueError, match="either a predefined_type row or a property row"
+    ):
+        SpacePropertyFilter(predefined_type="INTERNAL", **combined_fields)
+
+
+# --- predefined_type rows in the equality strategies (B1) -------------------
+
+
+def test_same_values_type_row_keeps_only_configured_type() -> None:
+    """Two EXTERNAL spaces must not match a configured INTERNAL type row."""
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="same_property_values_for_all_elements",
+        filters=[SpacePropertyFilter(predefined_type="INTERNAL")],
+    )
+    both_internal = _wall(1)
+    internal_a = _space(2, PredefinedType="INTERNAL")
+    internal_b = _space(3, PredefinedType="INTERNAL")
+    both_external = _wall(4)
+    external_a = _space(5, PredefinedType="EXTERNAL")
+    external_b = _space(6, PredefinedType="EXTERNAL")
+    model = _FakeModel(
+        [
+            both_internal,
+            internal_a,
+            internal_b,
+            both_external,
+            external_a,
+            external_b,
+        ],
+        [
+            _FakeBoundary(both_internal, internal_a),
+            _FakeBoundary(both_internal, internal_b),
+            _FakeBoundary(both_external, external_a),
+            _FakeBoundary(both_external, external_b),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(4)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+
+
+def test_same_values_type_row_without_predefined_type_fails() -> None:
+    """A space without a PredefinedType (empty type) is never a match."""
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="same_property_values_for_all_elements",
+        filters=[SpacePropertyFilter(predefined_type="INTERNAL")],
+    )
+    wall = _wall(1)
+    no_type = _space(2)  # no PredefinedType attribute -> "" != INTERNAL
+    internal = _space(3, PredefinedType="INTERNAL")
+    model = _FakeModel(
+        [wall, no_type, internal],
+        [_FakeBoundary(wall, no_type), _FakeBoundary(wall, internal)],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == []
+
+
+def test_different_values_type_row_mixed_types_kept() -> None:
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="different_property_values_for_any_element",
+        filters=[SpacePropertyFilter(predefined_type="INTERNAL")],
+    )
+    mixed_wall = _wall(1)
+    internal = _space(2, PredefinedType="INTERNAL")
+    external = _space(3, PredefinedType="EXTERNAL")
+    both_internal_wall = _wall(4)
+    internal_a = _space(5, PredefinedType="INTERNAL")
+    internal_b = _space(6, PredefinedType="INTERNAL")
+    model = _FakeModel(
+        [mixed_wall, internal, external, both_internal_wall, internal_a, internal_b],
+        [
+            _FakeBoundary(mixed_wall, internal),
+            _FakeBoundary(mixed_wall, external),
+            _FakeBoundary(both_internal_wall, internal_a),
+            _FakeBoundary(both_internal_wall, internal_b),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(4)]),
+        _context(model),
+    )
+    # mixed types = at least one INTERNAL and at least one other type -> kept
+    assert result.express_ids == [_ref(1)]
+
+
+def test_different_values_type_row_missing_type_is_no_match() -> None:
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="different_property_values_for_any_element",
+        filters=[SpacePropertyFilter(predefined_type="INTERNAL")],
+    )
+    wall = _wall(1)
+    internal = _space(2, PredefinedType="INTERNAL")
+    no_type = _space(3)  # missing PredefinedType -> "" is filtered out
+    model = _FakeModel(
+        [wall, internal, no_type],
+        [_FakeBoundary(wall, internal), _FakeBoundary(wall, no_type)],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    # present = ["internal"] only (the empty type is filtered) -> no match
+    assert result.express_ids == []
+
+
+def test_different_elements_type_rows_need_no_value() -> None:
+    """Two predefined-type rows satisfy different_elements without any value."""
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="different_elements_for_each_property_value",
+        filters=[
+            SpacePropertyFilter(predefined_type="INTERNAL"),
+            SpacePropertyFilter(predefined_type="EXTERNAL"),
+        ],
+    )
+    partition = _wall(1)
+    internal = _space(2, PredefinedType="INTERNAL")
+    external = _space(3, PredefinedType="EXTERNAL")
+    model = _FakeModel(
+        [partition, internal, external],
+        [_FakeBoundary(partition, internal), _FakeBoundary(partition, external)],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+
+
+# --- missing property values in different_property_values (B2) --------------
+
+
+def test_different_values_missing_property_is_not_distinct_and_warns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="different_property_values_for_any_element",
+        filters=[
+            SpacePropertyFilter(property_set="Pset_SpaceCommon", property_name="UnitId")
+        ],
+    )
+    wall = _wall(1)
+    with_unit = _space(2)
+    without = _space(3)  # no UnitId at all
+    with_unit.psets = {"Pset_SpaceCommon": {"UnitId": "A"}}
+    model = _FakeModel(
+        [wall, with_unit, without],
+        [_FakeBoundary(wall, with_unit), _FakeBoundary(wall, without)],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    # Missing data must not count as a "different value", so no match.
+    assert result.express_ids == []
+    assert any(
+        "no value for" in warning and _ref(3) in warning for warning in result.warnings
+    )
+
+
+def test_different_values_specified_value_missing_is_no_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="different_property_values_for_any_element",
+        filters=[
+            SpacePropertyFilter(
+                property_set="Pset_SpaceCommon", property_name="UnitId", value="A"
+            )
+        ],
+    )
+    wall = _wall(1)
+    with_unit = _space(2)
+    without = _space(3)  # missing UnitId
+    with_unit.psets = {"Pset_SpaceCommon": {"UnitId": "A"}}
+    model = _FakeModel(
+        [wall, with_unit, without],
+        [_FakeBoundary(wall, with_unit), _FakeBoundary(wall, without)],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    # expected "A" is present but the missing value is not counted as a
+    # differing value, so there is no match.
+    assert result.express_ids == []
+    assert any(
+        "no value for" in warning and _ref(3) in warning for warning in result.warnings
+    )
+
+
+# --- whitespace normalization (B4) ------------------------------------------
+
+
+def test_filter_fields_are_stripped() -> None:
+    """The free-text fields are normalized once at validation time."""
+    filter = SpacePropertyFilter(
+        property_set=" Pset_SpaceCommon ", property_name=" UnitId ", value=" A "
+    )
+    assert filter.property_set == "Pset_SpaceCommon"
+    assert filter.property_name == "UnitId"
+    assert filter.value == "A"
+
+
+def test_whitespace_padded_property_and_value_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """' UnitId ' / ' A ' must resolve and compare after normalization."""
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[
+            SpacePropertyFilter(
+                property_set=" Pset_SpaceCommon ",
+                property_name=" UnitId ",
+                value=" A ",
+            )
+        ],
+    )
+    wall = _wall(1)
+    space = _space(2)
+    space.psets = {"Pset_SpaceCommon": {"UnitId": "A"}}
+    model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+
+
+def test_padded_pset_value_matches_and_is_trimmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A PropertySet value with surrounding whitespace still compares."""
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[
+            SpacePropertyFilter(
+                property_set="Pset_SpaceCommon", property_name="UnitId", value="A"
+            )
+        ],
+    )
+    wall = _wall(1)
+    space = _space(2)
+    space.psets = {"Pset_SpaceCommon": {"UnitId": "  A  "}}
+    model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+    # The stored property value is reported trimmed.
+    adjacent = result.elements[0].adjacent_spaces[0]
+    assert adjacent.properties["Pset_SpaceCommon.UnitId"] == "A"
 
 
 # --- operators ---------------------------------------------------------------
@@ -1091,6 +1509,251 @@ def test_numeric_operator_with_non_numeric_value_never_matches(
     assert result.express_ids == []
 
 
+# --- empty value as a presence check -----------------------------------------
+
+
+def test_empty_value_with_equality_keeps_space_having_property(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """'==' with an empty value means 'the space HAS the property'.
+
+    A space without the property no longer satisfies the row; the old
+    literal-comparison behaviour matched exactly the spaces without it.
+    """
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[SpacePropertyFilter(property_name="UnitId")],
+    )
+    with_unit_wall = _wall(1, global_id="w1")
+    without_unit_wall = _wall(2, global_id="w2")
+    with_unit = _space(3, UnitId="A")
+    without_unit = _space(4)
+    model = _FakeModel(
+        [with_unit_wall, without_unit_wall, with_unit, without_unit],
+        [
+            _FakeBoundary(with_unit_wall, with_unit),
+            _FakeBoundary(without_unit_wall, without_unit),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(2)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+    # Dropped by the presence check, not by the no-space gate.
+    assert result.warnings == []
+    # The evaluated value is still reported for traceability.
+    adjacent = result.elements[0].adjacent_spaces[0]
+    assert adjacent.properties["UnitId"] == "A"
+
+
+def test_empty_value_with_not_operator_matches_space_missing_property(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """'!=' with an empty value means 'the space does NOT have the property'."""
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[SpacePropertyFilter(property_name="UnitId", operator="!=")],
+    )
+    missing_wall = _wall(1, global_id="w1")
+    present_wall = _wall(2, global_id="w2")
+    without_unit = _space(3)
+    with_unit = _space(4, UnitId="A")
+    model = _FakeModel(
+        [missing_wall, present_wall, without_unit, with_unit],
+        [
+            _FakeBoundary(missing_wall, without_unit),
+            _FakeBoundary(present_wall, with_unit),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(2)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+
+
+def test_all_elements_empty_value_requires_property_on_every_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="all_elements_must_comply",
+        filters=[SpacePropertyFilter(property_name="UnitId")],
+    )
+    good = _wall(1)
+    space_a = _space(2, UnitId="A")
+    space_b = _space(3, UnitId="B")
+    mixed = _wall(4)
+    space_c = _space(5, UnitId="C")
+    space_d = _space(6)  # no UnitId -> the presence check fails here
+    model = _FakeModel(
+        [good, space_a, space_b, mixed, space_c, space_d],
+        [
+            _FakeBoundary(good, space_a),
+            _FakeBoundary(good, space_b),
+            _FakeBoundary(mixed, space_c),
+            _FakeBoundary(mixed, space_d),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(4)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+
+
+def test_no_element_empty_value_requires_no_space_having_property(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_element_may_comply",
+        filters=[SpacePropertyFilter(property_name="UnitId")],
+    )
+    plain_wall = _wall(1)
+    plain_a = _space(2)
+    plain_b = _space(3)
+    unit_wall = _wall(4)
+    with_unit = _space(5, UnitId="A")
+    model = _FakeModel(
+        [plain_wall, plain_a, plain_b, unit_wall, with_unit],
+        [
+            _FakeBoundary(plain_wall, plain_a),
+            _FakeBoundary(plain_wall, plain_b),
+            _FakeBoundary(unit_wall, with_unit),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(4)]),
+        _context(model),
+    )
+    # no_element_may_comply keeps the wall when no space satisfies the row:
+    # the plain wall (no UnitId anywhere), not the wall with a UnitId space.
+    assert result.express_ids == [_ref(1)]
+
+
+@pytest.mark.parametrize(
+    "strategy",
+    ["no_keyword_used", "all_elements_must_comply", "no_element_may_comply"],
+)
+def test_empty_value_with_other_operator_is_rejected(
+    strategy: MatchStrategy,
+) -> None:
+    """An empty value is only a presence check for '==' and '!='."""
+    with pytest.raises(ValueError, match="only allowed with"):
+        FilterElementsByAdjacentSpacesSettings(
+            strategy=strategy,
+            filters=[
+                SpacePropertyFilter(
+                    property_name="UnitId", operator=cast(Any, "contains")
+                )
+            ],
+        )
+
+
+def test_not_operator_with_explicit_value_matches_missing_property(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Contrast to the presence check: with an explicit value, '!=' counts a
+    missing property as different ("" != "office"), so the row is satisfied.
+    """
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[
+            SpacePropertyFilter(property_name="RoomType", value="Office", operator="!=")
+        ],
+    )
+    wall = _wall(1)
+    unnamed_space = _space(2)  # no RoomType attribute at all
+    model = _FakeModel([wall, unnamed_space], [_FakeBoundary(wall, unnamed_space)])
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+
+
+# --- property reading: direct attribute vs. pset fallback --------------------
+
+
+def test_property_row_prefers_direct_attribute_over_pset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A direct IFC attribute wins over a same-named property in a pset."""
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[SpacePropertyFilter(property_name="UnitId", value="X")],
+    )
+    wall = _wall(1)
+    space = _space(2, UnitId="X")
+    space.psets = {"Pset_SpaceCommon": {"UnitId": "Y"}}
+    model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+    assert result.elements[0].adjacent_spaces[0].properties["UnitId"] == "X"
+
+
+def test_property_row_falls_back_to_pset_search_when_no_attribute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty property_set + no direct attribute searches every pset (case-insensitive)."""
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[SpacePropertyFilter(property_name="UnitId", value="A")],
+    )
+    wall = _wall(1)
+    space = _space(2)  # no UnitId attribute
+    space.psets = {"Pset_A": {"Other": 1}, "Pset_B": {"unitid": "A"}}
+    model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+    assert result.elements[0].adjacent_spaces[0].properties["UnitId"] == "A"
+
+
+def test_property_row_none_direct_attribute_falls_back_to_pset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A None direct attribute must not block the PropertySet search (N1).
+
+    An optional IFC attribute like ObjectType that exists but is None is a
+    common case; the value must still fall through to the PropertySet lookup.
+    """
+    _patch_get_psets(monkeypatch)
+    settings = FilterElementsByAdjacentSpacesSettings(
+        strategy="no_keyword_used",
+        filters=[SpacePropertyFilter(property_name="ObjectType", value="Corridor")],
+    )
+    wall = _wall(1)
+    space = _space(2, ObjectType=None)  # a common unset direct IFC attribute
+    space.psets = {"Pset_SpaceCommon": {"ObjectType": "Corridor"}}
+    model = _FakeModel([wall, space], [_FakeBoundary(wall, space)])
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    assert result.express_ids == [_ref(1)]
+
+
 # --- output traceability ----------------------------------------------------
 
 
@@ -1132,7 +1795,9 @@ def test_space_properties_evaluated_once_per_space(
     settings = FilterElementsByAdjacentSpacesSettings(
         strategy="no_keyword_used",
         filters=[
-            SpacePropertyFilter(property_set="Pset_SpaceCommon", property_name="UnitId")
+            SpacePropertyFilter(
+                property_set="Pset_SpaceCommon", property_name="UnitId", value="A"
+            )
         ],
     )
     wall_a = _wall(1)
@@ -1153,6 +1818,8 @@ def test_space_properties_evaluated_once_per_space(
         _context(model),
     )
     assert calls["count"] == 1
+    # Both walls match: with a filter value the comparison is not vacuous.
+    assert len(result.elements) == 2
     for element in result.elements:
         assert len(element.adjacent_spaces) == 1
 
@@ -1202,6 +1869,34 @@ def test_mode_exclude_inverts_strategy() -> None:
     assert result.warnings == []
 
 
+def test_mode_exclude_inverts_all_elements_strategy() -> None:
+    """The inversion also applies to strategies beyond 'no_keyword_used'."""
+    settings = FilterElementsByAdjacentSpacesSettings(
+        mode="exclude",
+        strategy="all_elements_must_comply",
+        filters=[SpacePropertyFilter(property_name="RoomType", value="Balcony")],
+    )
+    balcony_wall = _wall(1)
+    balcony = _space(2, RoomType="Balcony")
+    office_wall = _wall(3, global_id="w3")
+    office = _space(4, RoomType="Office")
+    model = _FakeModel(
+        [balcony_wall, balcony, office_wall, office],
+        [
+            _FakeBoundary(balcony_wall, balcony),
+            _FakeBoundary(office_wall, office),
+        ],
+    )
+    result = _run(
+        settings,
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1), _ref(3)]),
+        _context(model),
+    )
+    # exclude keeps the wall whose spaces do NOT all comply: the office wall.
+    assert result.express_ids == [_ref(3)]
+    assert result.warnings == []
+
+
 # --- error resilience --------------------------------------------------------
 
 
@@ -1239,6 +1934,32 @@ def test_boundary_with_none_element_or_space_is_skipped() -> None:
     # drops it with the usual per-element warning (the element reference).
     assert result.express_ids == []
     assert _ref(1) in result.warnings
+
+
+def test_external_spatial_element_is_skipped_and_warned() -> None:
+    """An IfcExternalSpatialElement boundary is not an adjacent IFCSPACE.
+
+    Only the IFCSPACE is kept; the external spatial element is skipped and a
+    model-level warning reports it (B5).
+    """
+    wall = _wall(1)
+    space = _space(2)
+    outdoor = _FakeEntity(3, "IFCEXTERNALSPATIALELEMENT", name="Outdoor air")
+    model = _FakeModel(
+        [wall, space, outdoor],
+        [_FakeBoundary(wall, space), _FakeBoundary(wall, outdoor)],
+    )
+    result = _run(
+        FilterElementsByAdjacentSpacesSettings(),
+        FilterElementsByAdjacentSpacesInputs(express_ids=[_ref(1)]),
+        _context(model),
+    )
+    # The wall still has one adjacent space (the IFCSPACE), so it is kept ...
+    assert result.express_ids == [_ref(1)]
+    refs = [adjacent.space_reference for adjacent in result.elements[0].adjacent_spaces]
+    assert refs == [_ref(2)]
+    # ... and the skipped external spatial element is reported once.
+    assert any("external spatial" in warning.lower() for warning in result.warnings)
 
 
 def test_missing_entity_kept_as_unknown_with_empty_guid() -> None:
@@ -1280,9 +2001,15 @@ def test_real_model_keeps_exactly_the_bound_walls(
     expected: set[int] = set()
     for rel in real_model.by_type("IfcRelSpaceBoundary"):
         element = rel.RelatedBuildingElement
-        if element is None or not element.is_a("IfcWall"):
+        space = rel.RelatingSpace
+        if element is None or space is None:
+            continue
+        if not element.is_a("IfcWall") or not space.is_a("IfcSpace"):
             continue
         expected.add(element.id())
+    # The pinned test model must contain bounded walls; otherwise this
+    # cross-check would vacuously pass on two empty sets.
+    assert expected
 
     all_walls = [wall.id() for wall in real_model.by_type("IfcWall")]
     result = _run(
@@ -1306,3 +2033,63 @@ def test_real_model_keeps_exactly_the_bound_walls(
     # adjacent space, so there is exactly one warning per dropped wall.
     dropped_count = len(all_walls) - len(expected)
     assert len(result.warnings) == dropped_count
+
+
+def test_real_model_same_space_category_strategy(
+    real_model: ifcopenshell.file,
+) -> None:
+    """same_property_values_for_all_elements over a real ZDB_SpaceData pset.
+
+    Exercises real get_psets() extraction plus a non-default strategy against
+    the pinned model. Every retained element must have all adjacent spaces
+    sharing one non-empty SpaceCategory.
+    """
+    context = ExecutionContext(ifc_model=real_model, node_outputs={})
+    all_walls = [wall.id() for wall in real_model.by_type("IfcWall")]
+    result = _run(
+        FilterElementsByAdjacentSpacesSettings(
+            strategy="same_property_values_for_all_elements",
+            filters=[
+                SpacePropertyFilter(
+                    property_set="ZDB_SpaceData", property_name="SpaceCategory"
+                )
+            ],
+        ),
+        FilterElementsByAdjacentSpacesInputs(
+            express_ids=[_ref(expr) for expr in all_walls]
+        ),
+        context,
+    )
+    assert len(result.express_ids) == 109
+    for element in result.elements:
+        categories = {
+            adjacent.properties["ZDB_SpaceData.SpaceCategory"]
+            for adjacent in element.adjacent_spaces
+        }
+        assert len(categories) == 1
+        assert next(iter(categories))
+
+
+def test_real_model_no_traffic_area_strategy(
+    real_model: ifcopenshell.file,
+) -> None:
+    """no_element_may_comply over a real ZDB_SpaceData pset on the model."""
+    context = ExecutionContext(ifc_model=real_model, node_outputs={})
+    all_walls = [wall.id() for wall in real_model.by_type("IfcWall")]
+    result = _run(
+        FilterElementsByAdjacentSpacesSettings(
+            strategy="no_element_may_comply",
+            filters=[
+                SpacePropertyFilter(
+                    property_set="ZDB_SpaceData",
+                    property_name="SpaceCategory",
+                    value="Traffic area",
+                )
+            ],
+        ),
+        FilterElementsByAdjacentSpacesInputs(
+            express_ids=[_ref(expr) for expr in all_walls]
+        ),
+        context,
+    )
+    assert len(result.express_ids) == 143

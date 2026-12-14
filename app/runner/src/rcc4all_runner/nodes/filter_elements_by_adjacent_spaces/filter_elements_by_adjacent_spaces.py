@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from rcc4all_runner.nodes.base import ExecutionContext, NodeModel, node
 from rcc4all_runner.util.ifc_properties import build_property_key, get_property_value
@@ -75,20 +75,68 @@ class SpacePropertyFilter(NodeModel):
         default="",
         title="Value",
         description=(
-            "Expected value to compare against. Required for "
-            "'different_elements_for_each_property_value'; optional for "
+            "Expected value to compare against. Required for property rows of "
+            "'different_elements_for_each_property_value' (predefined-type rows "
+            "need no value); optional for "
             "'different_property_values_for_any_element'; unused (forbidden) for "
-            "'same_property_values_for_all_elements'."
+            "'same_property_values_for_all_elements'. In 'no_keyword_used', "
+            "'all_elements_must_comply', and 'no_element_may_comply' an empty "
+            "value is a presence check: with '==' the space must have the "
+            "property (a non-empty value, since values are trimmed), with '!=' "
+            "it must not; every other operator requires a value."
         ),
     )
 
+    @field_validator("predefined_type", "property_set", "property_name", "value")
+    @classmethod
+    def _strip_fields(cls, value: str) -> str:
+        # Normalize the free-text fields once so downstream lookups, property
+        # keys, and comparisons (and the XOR / value-required checks) all see
+        # clean values. The operator is a controlled literal and is not stripped.
+        return value.strip()
+
     @model_validator(mode="after")
     def _validate_filter(self) -> SpacePropertyFilter:
-        if not self.predefined_type.strip() and not self.property_name.strip():
+        # Fields are already normalized by _strip_fields; plain truthiness is
+        # enough to tell a configured field from an empty one.
+        has_type = bool(self.predefined_type)
+        has_property = bool(self.property_name)
+        if has_type and (
+            has_property or self.property_set or self.value or self.operator != "=="
+        ):
+            raise ValueError(
+                "A filter row is either a predefined_type row or a property row; "
+                "'predefined_type' cannot be combined with 'property_set', "
+                "'property_name', 'operator', or 'value'. Use one row per condition."
+            )
+        if not has_type and not has_property:
             raise ValueError(
                 "A filter needs at least one of 'predefined_type' or 'property_name'."
             )
         return self
+
+
+def _reject_empty_value_for_unsupported_operators(
+    filters: list[SpacePropertyFilter],
+) -> None:
+    """Reject an empty 'value' unless it can act as a presence check.
+
+    In the per-space strategies an empty value means "the space has the
+    property" ('==') or "the space does not have it" ('!='); every other
+    operator compares against a value and would silently never match (or
+    always match) without one. Fields are already normalized by
+    ``_strip_fields``, so plain truthiness is enough.
+    """
+    for filter in filters:
+        if (
+            filter.property_name
+            and not filter.value
+            and filter.operator not in ("==", "!=")
+        ):
+            raise ValueError(
+                "An empty 'value' is only allowed with the '==' (the space has "
+                "the property) or '!=' (the space does not have it) operator."
+            )
 
 
 class FilterElementsByAdjacentSpacesSettings(NodeModel):
@@ -158,17 +206,20 @@ class FilterElementsByAdjacentSpacesSettings(NodeModel):
             if len(filters) < 2:
                 raise ValueError(
                     "'different_elements_for_each_property_value' requires at least two "
-                    "filter rows, each with a value."
+                    "filter rows, each property row with a value."
                 )
             for filter in filters:
-                if not filter.value:
+                if not filter.predefined_type and not filter.value:
                     raise ValueError(
                         "'different_elements_for_each_property_value' requires a value "
-                        "for every filter row."
+                        "for every property row."
                     )
         elif self.strategy in ("all_elements_must_comply", "no_element_may_comply"):
             if not filters:
                 raise ValueError(f"'{self.strategy}' requires at least one filter row.")
+            _reject_empty_value_for_unsupported_operators(filters)
+        elif self.strategy == "no_keyword_used":
+            _reject_empty_value_for_unsupported_operators(filters)
         return self
 
 
@@ -247,8 +298,10 @@ class FilterElementsByAdjacentSpacesResult(NodeModel):
             "has no adjacent space via IfcRelSpaceBoundary (such elements are dropped "
             "from the result regardless of mode/strategy), a per-element warning when "
             "a kept element has no GlobalId (its aligned guid entry is left empty), "
-            "and a model-level warning when a model has no IfcRelSpaceBoundary "
-            "relationships at all."
+            "a model-level warning when a model has no IfcRelSpaceBoundary "
+            "relationships at all, and a per-model warning when "
+            "IfcExternalSpatialElement space boundaries are skipped (only IFCSPACE "
+            "entities are used as adjacent spaces)."
         ),
     )
 
@@ -259,12 +312,16 @@ def _as_string(value: object | None) -> str:
 
 
 def _stringify(value: Any) -> str:
-    """Convert a property value to a comparison/output string ('' for missing)."""
+    """Convert a property value to a comparison/output string ('' for missing).
+
+    Surrounding whitespace is trimmed so padded PropertySet values compare
+    (and are reported) cleanly, mirroring the filter-field normalization.
+    """
     if value is None:
         return ""
     if isinstance(value, bool):
         return str(value).lower()
-    return str(value)
+    return str(value).strip()
 
 
 def _to_number(value: Any) -> float | None:
@@ -310,9 +367,17 @@ def _read_value(
     property_set: str,
     property_name: str,
 ) -> Any:
-    """Read a value: a direct IFC attribute first, then a (lazy) PropertySet lookup."""
-    if not property_set and hasattr(entity, property_name):
-        return getattr(entity, property_name)
+    """Read a value: a direct IFC attribute first, then a (lazy) PropertySet lookup.
+
+    An existing-but-``None`` direct attribute (a common unset IFC attribute such
+    as ``ObjectType``) does not short-circuit: the value falls through to the
+    PropertySet search, matching the documented "attribute first, then every
+    PropertySet" behaviour.
+    """
+    if not property_set:
+        direct = getattr(entity, property_name, None)
+        if direct is not None:
+            return direct
     return get_property_value(entity, load_psets(), property_set, property_name)
 
 
@@ -338,12 +403,12 @@ def _space_properties(
 
     props: dict[str, str] = {}
     for filter in filters:
-        if filter.property_name.strip():
+        if filter.property_name:
             value = _read_value(
                 space, _load_psets, filter.property_set, filter.property_name
             )
             props[_property_key(filter)] = _stringify(value)
-        if filter.predefined_type.strip():
+        if filter.predefined_type:
             # Store the space's PredefinedType under a reserved key so the gate
             # and any predefined-type-only filter read through the same entry
             # without colliding with a bare 'PredefinedType' property.
@@ -353,39 +418,52 @@ def _space_properties(
     return props
 
 
+def _is_ifc_space(space: Any) -> bool:
+    """True when ``space`` is an IFCSPACE (not an IfcExternalSpatialElement)."""
+    return bool(space.is_a("IfcSpace"))
+
+
 def _build_adjacency_map(
     model: Any,
     slug: str,
     settings: FilterElementsByAdjacentSpacesSettings,
-) -> tuple[dict[int, list[AdjacentSpace]], str | None]:
+) -> tuple[dict[int, list[AdjacentSpace]], list[str]]:
     """Build ``element_id -> [adjacent spaces]`` from ``IfcRelSpaceBoundary``.
 
-    Returns ``(map, warning)``. The warning is non-``None`` only when the query is
-    vacuous (no boundaries at all). A space usually appears in several
-    boundaries, so its name and property values are evaluated once per space
-    and the ``AdjacentSpace`` object is shared across elements.
+    Returns ``(map, warnings)``. Only IFCSPACE entities count as adjacent
+    spaces; IfcExternalSpatialElement boundaries (e.g. outdoor air) are skipped
+    and reported. A space usually appears in several boundaries, so its name
+    and property values are evaluated once per space and the ``AdjacentSpace``
+    object is shared across elements.
     """
     try:
         relationships = model.by_type("IfcRelSpaceBoundary")
     except (AttributeError, RuntimeError, TypeError):
-        return {}, (
+        return {}, [
             f"model '{slug}' could not resolve IfcRelSpaceBoundary "
             "relationships; the filter result is empty."
-        )
+        ]
     if not relationships:
-        return {}, (
+        return {}, [
             f"model '{slug}' contains no IfcRelSpaceBoundary "
             "relationships; the filter result is empty."
-        )
+        ]
 
     adjacency: dict[int, list[AdjacentSpace]] = {}
     filters = settings.filters
     space_cache: dict[int, AdjacentSpace] = {}
+    skipped_external = 0
     for rel in relationships:
         try:
             element = rel.RelatedBuildingElement
             space = rel.RelatingSpace
             if element is None or space is None:
+                continue
+            if not _is_ifc_space(space):
+                # IfcRelSpaceBoundary.RelatingSpace may also be an
+                # IfcExternalSpatialElement (outdoor air, ground); only IFCSPACE
+                # entities are treated as adjacent spaces.
+                skipped_external += 1
                 continue
 
             space_id = space.id()
@@ -405,28 +483,39 @@ def _build_adjacency_map(
         except (AttributeError, RuntimeError, TypeError):
             continue
 
-    return adjacency, None
+    model_warnings: list[str] = []
+    if skipped_external:
+        model_warnings.append(
+            f"model '{slug}': {skipped_external} external spatial element(s) "
+            "skipped; only IFCSPACE boundaries are used as adjacent spaces."
+        )
+    return adjacency, model_warnings
 
 
 def _value(space: AdjacentSpace, filter: SpacePropertyFilter) -> str:
-    if filter.property_name.strip():
-        return space.properties.get(_property_key(filter), "")
-    if filter.predefined_type.strip():
-        return space.properties.get(_PREDEFINED_TYPE_KEY, "")
-    return ""
+    # Only called for property rows (property_name is non-empty); predefined
+    # type rows are evaluated directly against the reserved type key.
+    return space.properties.get(_property_key(filter), "")
 
 
 def _satisfies(space: AdjacentSpace, filter: SpacePropertyFilter) -> bool:
     # The filter is a conjunction over the adjacent space: an optional
     # PredefinedType gate (case-insensitive equality) followed by the property
     # comparison when a property_name is configured.
-    if filter.predefined_type.strip():
+    if filter.predefined_type:
         actual = space.properties.get(_PREDEFINED_TYPE_KEY, "")
-        expected = filter.predefined_type.strip().upper()
+        expected = filter.predefined_type.upper()
         if actual.upper() != expected:
             return False
-    if not filter.property_name.strip():
+    if not filter.property_name:
         return True
+    if not filter.value:
+        # An empty value is a presence check: '==' keeps spaces that have the
+        # property (any value), '!=' keeps spaces that do not. The settings
+        # validator rejects every other operator with an empty value, so the
+        # comparison below is only reached with a real value.
+        has_property = bool(_value(space, filter))
+        return has_property if filter.operator == "==" else not has_property
     return _compare(_value(space, filter), filter.operator, filter.value)
 
 
@@ -439,29 +528,75 @@ def _same_values(
     filters: list[SpacePropertyFilter],
 ) -> bool:
     for filter in filters:
-        # Case-insensitive, consistent with the '==' operator semantics.
-        values = {_value(space, filter).lower() for space in spaces}
-        if len(values) != 1:
-            return False
-        if next(iter(values)) == "":
-            return False
+        if filter.predefined_type:
+            # Type row: every adjacent space must carry the configured type.
+            # A space without a PredefinedType yields "" and thus fails, so
+            # missing data never counts as a match.
+            expected = filter.predefined_type.lower()
+            if any(
+                space.properties.get(_PREDEFINED_TYPE_KEY, "").lower() != expected
+                for space in spaces
+            ):
+                return False
+        else:
+            # Case-insensitive, consistent with the '==' operator semantics.
+            values = {_value(space, filter).lower() for space in spaces}
+            if len(values) != 1 or next(iter(values)) == "":
+                return False
     return True
 
 
 def _different_values(
     spaces: list[AdjacentSpace],
     filters: list[SpacePropertyFilter],
-) -> bool:
+) -> tuple[bool, list[str]]:
+    diagnostics: list[str] = []
     for filter in filters:
-        # Case-insensitive, consistent with the '==' operator semantics.
-        expected = filter.value.strip().lower()
-        values = [_value(space, filter).lower() for space in spaces]
-        if expected:
-            if not (expected in values and any(v != expected for v in values)):
-                return False
-        elif len(set(values)) < 2:
-            return False
-    return True
+        if filter.predefined_type:
+            # Type row: mixed types required — at least one space with the
+            # configured type and at least one with a different (present) type.
+            # A space without a PredefinedType is reported, not silently dropped.
+            expected = filter.predefined_type.lower()
+            types = [
+                space.properties.get(_PREDEFINED_TYPE_KEY, "").lower()
+                for space in spaces
+            ]
+            missing_types = [
+                f"'{space.space_reference}'"
+                for space, type_value in zip(spaces, types, strict=True)
+                if not type_value
+            ]
+            if missing_types:
+                diagnostics.append(
+                    f"no PredefinedType in adjacent space(s) "
+                    f"{', '.join(missing_types)}; missing types are not "
+                    "counted as distinct"
+                )
+            present = [t for t in types if t]
+            if not (expected in present and any(t != expected for t in present)):
+                return False, diagnostics
+        else:
+            # Case-insensitive, consistent with the '==' operator semantics.
+            values = [_value(space, filter).lower() for space in spaces]
+            missing = [
+                f"'{space.space_reference}'"
+                for space, value in zip(spaces, values, strict=True)
+                if not value
+            ]
+            if missing:
+                diagnostics.append(
+                    f"no value for '{_property_key(filter)}' in adjacent space(s) "
+                    f"{', '.join(missing)}; missing values are not counted "
+                    "as distinct"
+                )
+            present = [v for v in values if v]
+            expected = filter.value.lower()
+            if expected:
+                if not (expected in present and any(v != expected for v in present)):
+                    return False, diagnostics
+            elif len(set(present)) < 2:
+                return False, diagnostics
+    return True, diagnostics
 
 
 def _different_elements_per_filter(
@@ -495,29 +630,33 @@ def _different_elements_per_filter(
 def _keyword_matches(
     spaces: list[AdjacentSpace],
     settings: FilterElementsByAdjacentSpacesSettings,
-) -> bool:
+) -> tuple[bool, list[str]]:
     """Evaluate the configured strategy over a wall's adjacent spaces.
 
     The caller guarantees a non-empty ``spaces`` list: a wall with no adjacent
     space is handled by the gate in ``filter_elements_by_adjacent_spaces``
     (warned and dropped) before this function is reached.
+
+    Returns ``(match, diagnostics)``. ``diagnostics`` holds per-element
+    warnings about data-quality issues (e.g. an adjacent space missing a
+    requested property value).
     """
     filters = settings.filters
     if settings.strategy == "no_keyword_used":
         if not filters:
-            return True
-        return any(_satisfies_all(space, filters) for space in spaces)
+            return True, []
+        return any(_satisfies_all(space, filters) for space in spaces), []
     if settings.strategy == "all_elements_must_comply":
-        return all(_satisfies_all(space, filters) for space in spaces)
+        return all(_satisfies_all(space, filters) for space in spaces), []
     if settings.strategy == "no_element_may_comply":
-        return not any(_satisfies_all(space, filters) for space in spaces)
+        return not any(_satisfies_all(space, filters) for space in spaces), []
     if settings.strategy == "same_property_values_for_all_elements":
-        return _same_values(spaces, filters)
+        return _same_values(spaces, filters), []
     if settings.strategy == "different_property_values_for_any_element":
         return _different_values(spaces, filters)
     if settings.strategy == "different_elements_for_each_property_value":
-        return _different_elements_per_filter(spaces, filters)
-    return False
+        return _different_elements_per_filter(spaces, filters), []
+    return False, []
 
 
 @node()
@@ -534,25 +673,31 @@ async def filter_elements_by_adjacent_spaces(
 
     def adjacency_for(slug: str) -> dict[int, list[AdjacentSpace]]:
         if slug not in adjacency_maps:
-            models_map, warning = _build_adjacency_map(
+            models_map, model_warnings = _build_adjacency_map(
                 context.resolve_model(slug), slug, settings
             )
             adjacency_maps[slug] = models_map
-            if warning is not None:
-                warnings.append(warning)
+            warnings.extend(model_warnings)
         return adjacency_maps[slug]
 
     kept: list[tuple[ElementRef, str, list[AdjacentSpace], Any]] = []
+    seen: set[tuple[str, int]] = set()
     for element, model in iter_resolved_elements(
         inputs.express_ids, context, node="filter_elements_by_adjacent_spaces"
     ):
+        # De-duplicate the input list so a reference listed twice is not
+        # processed twice (which would duplicate output entries and warnings).
+        if (element.slug, element.express_id) in seen:
+            continue
+        seen.add((element.slug, element.express_id))
+
         try:
             entity = model.by_id(element.express_id)
         except RuntimeError:
             class_name = "unknown"
             entity = None
         else:
-            class_name = entity.is_a()
+            class_name = entity.is_a().upper()
 
         spaces = adjacency_for(element.slug).get(element.express_id, [])
         # Gate (independent of mode/strategy): a wall with no discovered
@@ -562,8 +707,10 @@ async def filter_elements_by_adjacent_spaces(
             # documented in the node docs; the warning only names the element.
             warnings.append(element.reference)
             continue
-        strategy_match = _keyword_matches(spaces, settings)
+        strategy_match, diagnostics = _keyword_matches(spaces, settings)
         matches = strategy_match if settings.mode == "include" else not strategy_match
+        for message in diagnostics:
+            warnings.append(f"element '{element.reference}': {message}")
         if matches:
             kept.append((element, class_name, spaces, entity))
 

@@ -115,15 +115,11 @@ function getPropertiesForFilter(filter: Filter): IfcFilterProperty[] {
   if (propertySet)
     return propertySet.properties
 
-  const sets = spacePropertySets()
-  if (filter.property_set) {
-    return uniqueByCode(
-      sets
-        .filter(candidate => candidate.code === filter.property_set)
-        .flatMap(candidate => candidate.properties),
-    )
-  }
-  return uniqueByCode(sets.flatMap(candidate => candidate.properties))
+  // A non-empty property_set that is not in the index yields no suggestions.
+  if (filter.property_set)
+    return []
+
+  return uniqueByCode(spacePropertySets().flatMap(candidate => candidate.properties))
 }
 
 function getPropertyForFilter(filter: Filter): IfcFilterProperty | undefined {
@@ -179,12 +175,46 @@ function forbidsValue(strategy: Strategy | undefined) {
   return strategy === 'same_property_values_for_all_elements'
 }
 
+// In these strategies an empty value is a presence check: with '==' the
+// space must have the property, with '!=' it must not.
+function allowsEmptyValueHint(strategy: Strategy | undefined) {
+  return (
+    strategy === 'no_keyword_used'
+    || strategy === 'all_elements_must_comply'
+    || strategy === 'no_element_may_comply'
+  )
+}
+
+// Both equality strategies compare values against each other and only accept
+// the '==' operator; any other operator is rejected by the backend validator.
+function forbidsOtherOperators(strategy: Strategy | undefined) {
+  return strategy === 'same_property_values_for_all_elements' || strategy === 'different_property_values_for_any_element'
+}
+
+// A filter row is either a predefined_type row or a property row (never both).
+// When one side is set the other inputs are disabled so the backend validator
+// never sees a combined row.
+function hasPredefinedType(filter: Filter): boolean {
+  return Boolean(filter.predefined_type?.trim())
+}
+
+function hasPropertyRow(filter: Filter): boolean {
+  return Boolean(filter.property_set?.trim() || filter.property_name?.trim())
+}
+
 function onStrategyChange() {
   // `same_property_values_for_all_elements` compares for equality and does not
   // accept a filter value, so clear any entered values to keep the model valid.
   if (forbidsValue(settings.value.strategy)) {
     filters().forEach((filter) => {
       filter.value = ''
+    })
+  }
+  // Both equality strategies only allow the '==' operator; reset any other
+  // operator so the backend validator never sees an invalid combination.
+  if (forbidsOtherOperators(settings.value.strategy)) {
+    filters().forEach((filter) => {
+      filter.operator = '=='
     })
   }
 }
@@ -288,7 +318,8 @@ function operatorLabel(operator: FilterOperator): string {
                 v-model="filter.predefined_type"
                 :list="`filters-by-adjacent-spaces-predefined-${index}`"
                 :placeholder="t('node.property.any')"
-                class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800"
+                :disabled="hasPropertyRow(filter)"
+                class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
               >
               <datalist :id="`filters-by-adjacent-spaces-predefined-${index}`">
                 <option
@@ -304,7 +335,8 @@ function operatorLabel(operator: FilterOperator): string {
                 v-model="filter.property_set"
                 :list="`filters-by-adjacent-spaces-pset-${index}`"
                 :placeholder="t('node.ifcElementFilter.optional')"
-                class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800"
+                :disabled="hasPredefinedType(filter)"
+                class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
                 @change="updatePropertySet(filter)"
                 @blur="updatePropertySet(filter)"
               >
@@ -321,7 +353,8 @@ function operatorLabel(operator: FilterOperator): string {
                 v-model="filter.property_name"
                 :list="`filters-by-adjacent-spaces-property-${index}`"
                 :placeholder="t('node.filterElementsByAdjacentSpaces.propertyNamePlaceholder')"
-                class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800"
+                :disabled="hasPredefinedType(filter)"
+                class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
                 @change="updatePropertyName(filter)"
                 @blur="updatePropertyName(filter)"
               >
@@ -337,7 +370,8 @@ function operatorLabel(operator: FilterOperator): string {
             <div class="bg-white p-1">
               <select
                 v-model="filter.operator"
-                class="w-full rounded border border-slate-200 bg-white px-1 py-1 text-xs text-slate-800"
+                :disabled="hasPredefinedType(filter) || forbidsOtherOperators(settings.strategy)"
+                class="w-full rounded border border-slate-200 bg-white px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
               >
                 <option v-for="operator in operators" :key="operator" :value="operator">
                   {{ operatorLabel(operator) }}
@@ -348,7 +382,7 @@ function operatorLabel(operator: FilterOperator): string {
               <select
                 v-if="getPropertyForFilter(filter)?.allowedValues.length"
                 v-model="filter.value"
-                :disabled="forbidsValue(settings.strategy)"
+                :disabled="hasPredefinedType(filter) || forbidsValue(settings.strategy)"
                 class="w-full rounded border border-slate-200 bg-white px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
               >
                 <option value="">
@@ -365,7 +399,7 @@ function operatorLabel(operator: FilterOperator): string {
               <select
                 v-else-if="isBooleanProperty(getPropertyForFilter(filter))"
                 v-model="filter.value"
-                :disabled="forbidsValue(settings.strategy)"
+                :disabled="hasPredefinedType(filter) || forbidsValue(settings.strategy)"
                 class="w-full rounded border border-slate-200 bg-white px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
               >
                 <option value="">
@@ -382,7 +416,7 @@ function operatorLabel(operator: FilterOperator): string {
                 v-else-if="isNumberProperty(getPropertyForFilter(filter))"
                 :value="filter.value"
                 type="number"
-                :disabled="forbidsValue(settings.strategy)"
+                :disabled="hasPredefinedType(filter) || forbidsValue(settings.strategy)"
                 :placeholder="t('node.property.value')"
                 class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
                 @input="filter.value = (($event.target as HTMLInputElement).value)"
@@ -390,7 +424,7 @@ function operatorLabel(operator: FilterOperator): string {
               <input
                 v-else
                 v-model="filter.value"
-                :disabled="forbidsValue(settings.strategy)"
+                :disabled="hasPredefinedType(filter) || forbidsValue(settings.strategy)"
                 :placeholder="t('node.property.value')"
                 class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800 disabled:bg-slate-100"
               >
@@ -423,6 +457,9 @@ function operatorLabel(operator: FilterOperator): string {
         <p v-else-if="forbidsValue(settings.strategy)" class="text-xs text-slate-500">
           {{ t('node.filterElementsByAdjacentSpaces.valueForbiddenHint') }}
         </p>
+        <p v-else-if="allowsEmptyValueHint(settings.strategy)" class="text-xs text-slate-500">
+          {{ t('node.filterElementsByAdjacentSpaces.valuePresenceHint') }}
+        </p>
       </div>
     </div>
 
@@ -431,6 +468,7 @@ function operatorLabel(operator: FilterOperator): string {
       <div class="flex flex-wrap gap-2">
         <span class="rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700">express_ids</span>
         <span class="rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700">guids</span>
+        <span class="rounded-full bg-green-50 px-2 py-1 text-xs font-medium text-green-700">elements</span>
         <span class="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">warnings</span>
       </div>
     </div>
