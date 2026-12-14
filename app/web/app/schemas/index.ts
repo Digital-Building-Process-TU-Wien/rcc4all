@@ -831,7 +831,7 @@ export function getOutputSocketTargets(
   context?: PortResolutionContext,
 ): OutputSocketTarget[] {
   const nodeName = node.data?.nodeName
-  if (!nodeName || nodeName === 'bcf_output')
+  if (!nodeName || nodeName === 'bcf_output' || nodeName === 'light_exposure')
     return []
 
   const outputSchemas = getNodeOutputPorts(node, context)

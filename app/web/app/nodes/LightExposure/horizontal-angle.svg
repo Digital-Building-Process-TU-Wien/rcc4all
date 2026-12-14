@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 250" role="img">
+  <!-- wall: split into two grey parts by the window band -->
+  <rect x="118" y="0" width="42" height="95" fill="#d7d7d7" stroke="#2b2b2b" stroke-width="1.6"/>
+  <rect x="118" y="150" width="42" height="100" fill="#d7d7d7" stroke="#2b2b2b" stroke-width="1.6"/>
+
+  <!-- window band (white), flush with the wall's outer lines -->
+  <rect x="118" y="95" width="42" height="55" fill="#ffffff" stroke="#2b2b2b" stroke-width="1.6"/>
+  <!-- two vertical lines representing the window -->
+  <line x1="134" y1="95" x2="134" y2="150" stroke="#2b2b2b" stroke-width="1.4"/>
+  <line x1="145" y1="95" x2="145" y2="150" stroke="#2b2b2b" stroke-width="1.4"/>
+
+  <!-- yellow area between the outer dashed lines -->
+  <polygon points="118,95 6,30.3 6,214.7 118,150" fill="#f7e6ae"/>
+
+  <!-- two continuous horizontal blue lines from the opening edges -->
+  <line x1="118" y1="95" x2="6" y2="95" stroke="#3b6bd6" stroke-width="2"/>
+  <line x1="118" y1="150" x2="6" y2="150" stroke="#3b6bd6" stroke-width="2"/>
+
+  <!-- 4 dashed rays: from the top edge, 30 up + 30 down -->
+  <line x1="118" y1="95" x2="6" y2="30.3" stroke="#3b6bd6" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <line x1="118" y1="95" x2="6" y2="159.7" stroke="#3b6bd6" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <!-- from the bottom edge, 30 up + 30 down -->
+  <line x1="118" y1="150" x2="6" y2="85.3" stroke="#3b6bd6" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <line x1="118" y1="150" x2="6" y2="214.7" stroke="#3b6bd6" stroke-width="1.6" stroke-dasharray="6 4"/>
+
+  <!-- angle arc beta -->
+  <path d="M 68 95 A 50 50 0 0 1 74.7 70" fill="none" stroke="#e50000" stroke-width="1.6"/>
+  <text x="50" y="78" font-size="15.5" font-style="italic" fill="#e50000" font-family="Arial, Helvetica, sans-serif">β</text>
+</svg>

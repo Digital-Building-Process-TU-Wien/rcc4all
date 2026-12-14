@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 649 240" role="img">
+  <defs>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#e50000"/>
+    </marker>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#3b6bd6"/>
+    </marker>
+    <marker id="arrPurple" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8e44ad"/>
+    </marker>
+  </defs>
+
+  <!-- legend -->
+  <text x="10" y="16" font-size="12" fill="#3b6bd6" font-weight="700">a</text>
+  <text x="24" y="16" font-size="12" fill="#1f1f1f">Calculated room depth</text>
+  <text x="10" y="32" font-size="12" fill="#e50000" font-weight="700">b</text>
+  <text x="24" y="32" font-size="12" fill="#1f1f1f">Actual room depth</text>
+  <text x="10" y="48" font-size="12" fill="#8e44ad" font-weight="700">c</text>
+  <text x="24" y="48" font-size="12" fill="#1f1f1f">Max distance between two vertices</text>
+
+  <!-- LEFT: rectangular room, double-line walls -->
+  <rect x="25" y="118" width="222" height="104" fill="#c9c9c9" stroke="#1f1f1f" stroke-width="1.2"/>
+  <rect x="36" y="129" width="200" height="82" fill="#ffffff" stroke="#1f1f1f" stroke-width="1.2"/>
+  <!-- a (blue, vertical) points down -->
+  <line x1="95" y1="138" x2="95" y2="201" stroke="#3b6bd6" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <text x="99" y="176" font-size="13" fill="#3b6bd6" font-weight="700">a</text>
+  <!-- b (red, horizontal) double-headed -->
+  <line x1="42" y1="142" x2="234" y2="142" stroke="#e50000" stroke-width="1.8" marker-start="url(#arrRed)" marker-end="url(#arrRed)"/>
+  <text x="132" y="136" font-size="13" fill="#e50000" font-weight="700">b</text>
+  <!-- c (purple, dashed) top-left -> bottom-right, arrow at bottom-right -->
+  <line x1="42" y1="136" x2="234" y2="206" stroke="#8e44ad" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrPurple)"/>
+  <text x="172" y="184" font-size="13" fill="#8e44ad" font-weight="700">c</text>
+
+  <!-- RIGHT: irregular room, double-line walls (notched bottom) -->
+  <polygon points="300,118 638,118 638,214 558,214 558,170 378,170 378,214 300,214" fill="#c9c9c9" stroke="#1f1f1f" stroke-width="1.2"/>
+  <polygon points="309,127 629,127 629,205 567,205 567,179 369,179 369,205 309,205" fill="#ffffff" stroke="#1f1f1f" stroke-width="1.2"/>
+  <!-- b (red, vertical) on the left, points down -->
+  <line x1="326" y1="132" x2="326" y2="203" stroke="#e50000" stroke-width="1.8" marker-end="url(#arrRed)"/>
+  <text x="316" y="152" font-size="13" fill="#e50000" font-weight="700">b</text>
+  <!-- a (blue, vertical) deep column, points down -->
+  <line x1="462" y1="132" x2="462" y2="200" stroke="#3b6bd6" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <text x="466" y="152" font-size="13" fill="#3b6bd6" font-weight="700">a</text>
+  <!-- a (blue, vertical) shallow arm, points down -->
+  <line x1="585" y1="132" x2="585" y2="162" stroke="#3b6bd6" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <text x="589" y="150" font-size="13" fill="#3b6bd6" font-weight="700">a</text>
+  <!-- c (purple, dashed) top-left -> bottom-right, arrow at bottom-right -->
+  <line x1="315" y1="126" x2="628" y2="204" stroke="#8e44ad" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrPurple)"/>
+  <text x="470" y="184" font-size="13" fill="#8e44ad" font-weight="700">c</text>
+</svg>

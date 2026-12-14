@@ -1,25 +1,44 @@
-"""Adjacent-space lookup: which side of a host element a given space faces.
+"""Adjacent-space lookup and room merging for spaces.
 
 ``IfcRelSpaceBoundary`` relates a space to the building element it bounds. The
 boundary plane's normal is stored in the space's local coordinate system, so
 `build_space_boundary_map` rotates it into world coordinates. Consumers then
 resolve which side of a host (a wall's two faces, an opening's two caps) the
 given spaces lie on and select their geometry accordingly.
+
+Rooms are a separate concern: `merge_rooms` groups a set of seed spaces into
+rooms by union-find, expanding through *open* boundaries and volume overlap so
+windowless connector spaces join the room without scanning the whole model.
 """
 
 from __future__ import annotations
 
 import math
+import warnings
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from itertools import combinations
 from typing import Any
 
 import numpy as np
+import trimesh
+import trimesh.boolean
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import unary_union
 
-from rcc4all_runner.util.references import parse_element_refs
+from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.util.geometry import aabb_overlap, safe_volume
+from rcc4all_runner.util.references import expr_key, parse_element_refs, split_expr_key
 
 # A boundary counts as facing a side of the host when its normal runs parallel
 # to the side axis within ~25 degrees. Perpendicular boundaries (a host bounded
 # on its end faces or top) never select a side.
 SPACE_PARALLEL_COS = math.cos(math.radians(25.0))
+
+# Spaces merge when their volumes intersect by more than this (m³).
+VOLUME_MERGE_TOLERANCE = 1e-6
+# Element-less boundary planes pair when their origins are within this (m).
+BOUNDARY_ORIGIN_TOLERANCE = 1.0
 
 
 def resolve_facing_sides(
@@ -191,9 +210,310 @@ def _placement_matrix(placement: Any) -> np.ndarray:
     return np.identity(4)
 
 
+# --- room merging -------------------------------------------------------------------
+
+
+@dataclass
+class SpaceEntry:
+    """One space of a room: its reference, mesh, footprint and z-extent."""
+
+    reference: str
+    mesh: trimesh.Trimesh | None
+    solid: trimesh.Trimesh | None  # watertight repair, for volume merging
+    footprint: BaseGeometry | None
+    centroid: np.ndarray | None
+    bottom: float
+    top: float
+
+
+@dataclass
+class Room:
+    """A room: one or more merged spaces with its footprint."""
+
+    spaces: list[SpaceEntry]
+    footprint: BaseGeometry | None
+    floor_area: float
+    complete: bool
+
+    @property
+    def references(self) -> list[str]:
+        return [space.reference for space in self.spaces]
+
+
+def _is_open_boundary(element: Any) -> bool:
+    """True when a boundary does not separate the space from a real element.
+
+    A boundary to ``None`` (no related building element) or to an
+    ``IfcVirtualElement`` is open — the two spaces on its sides are the same
+    room. A boundary to a real building element (a wall, slab, window) is
+    closed and never merges spaces.
+    """
+    return element is None or element.is_a("IfcVirtualElement")
+
+
+def _boundary_plane(
+    rel: Any, space: Any
+) -> tuple[tuple[float, ...], np.ndarray] | None:
+    """An element-less boundary's quantized plane key and world origin, or None.
+
+    The key is the sign-normalized normal and the plane offset, both
+    quantized, so boundaries two spaces share on one wall match regardless of
+    each space's local frame.
+    """
+    geometry = getattr(rel, "ConnectionGeometry", None)
+    if geometry is None:
+        return None
+    plane = _plane_basis(geometry.SurfaceOnRelatingElement) or _plane_basis(
+        geometry.SurfaceOnRelatedElement
+    )
+    if plane is None:
+        return None
+    position = getattr(plane, "Position", None)
+    location = getattr(position, "Location", None) if position is not None else None
+    if position is None or location is None:
+        return None
+    axis = getattr(position, "Axis", None)
+    if axis is None:
+        normal = np.array([0.0, 0.0, 1.0])
+    else:
+        normal = np.array(list(axis.DirectionRatios), dtype=np.float64)
+    length = float(np.linalg.norm(normal))
+    if length <= 1e-10:
+        return None
+    normal = normal / length
+    point = np.array(list(location.Coordinates), dtype=np.float64)
+    placement = getattr(space, "ObjectPlacement", None)
+    if placement is not None:
+        matrix = _placement_matrix(placement)
+        point = (matrix @ np.append(point, 1.0))[:3]
+        rotated = matrix[:3, :3] @ normal
+        rotated_length = float(np.linalg.norm(rotated))
+        if rotated_length <= 1e-10:
+            return None
+        normal = rotated / rotated_length
+    for component in normal:
+        if abs(float(component)) > 1e-9:
+            if component < 0.0:
+                normal = -normal
+            break
+    key = (
+        round(float(normal[0]), 3),
+        round(float(normal[1]), 3),
+        round(float(normal[2]), 3),
+        round(float(point @ normal), 2),
+    )
+    return key, point
+
+
+def _open_neighbor_ids(model: Any) -> dict[int, set[int]]:
+    """Open-boundary neighbors (space express ids) per space, or an empty map.
+
+    Two spaces are open neighbours when they bound the same ``IfcVirtualElement``
+    or share an element-less boundary plane at close origins. Boundaries to real
+    building elements never connect spaces. Any model query failure degrades to
+    an empty map (best effort, mirroring the node's other boundary scans).
+    """
+    try:
+        rels = list(model.by_type("IfcRelSpaceBoundary"))
+    except Exception:
+        return {}
+    virtual_spaces: dict[int, set[int]] = {}
+    plane_origins: dict[tuple[float, ...], list[tuple[int, np.ndarray]]] = {}
+    for rel in rels:
+        space = getattr(rel, "RelatingSpace", None)
+        if space is None:
+            continue
+        element = getattr(rel, "RelatedBuildingElement", None)
+        if element is not None and element.is_a("IfcVirtualElement"):
+            virtual_spaces.setdefault(element.id(), set()).add(space.id())
+            continue
+        if not _is_open_boundary(element):
+            continue  # a real element : closed boundary
+        plane = _boundary_plane(rel, space)
+        if plane is None:
+            continue
+        key, point = plane
+        plane_origins.setdefault(key, []).append((space.id(), point))
+
+    neighbors: dict[int, set[int]] = {}
+
+    def link(a: int, b: int) -> None:
+        if a != b:
+            neighbors.setdefault(a, set()).add(b)
+            neighbors.setdefault(b, set()).add(a)
+
+    for members in virtual_spaces.values():
+        for a, b in combinations(sorted(members), 2):
+            link(a, b)
+    for members in plane_origins.values():
+        for (a, point_a), (b, point_b) in combinations(members, 2):
+            if a != b and (
+                float(np.linalg.norm(point_a - point_b)) <= BOUNDARY_ORIGIN_TOLERANCE
+            ):
+                link(a, b)
+    return neighbors
+
+
+def _volumes_intersect(a: SpaceEntry, b: SpaceEntry) -> bool:
+    """True when both solids are available and intersect with volume."""
+    if a.solid is None or b.solid is None:
+        return False
+    if not aabb_overlap(a.solid, b.solid):
+        return False
+    intersection: trimesh.Trimesh | None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            intersection = trimesh.boolean.intersection(
+                [a.solid, b.solid],
+                engine="manifold",
+                check_volume=False,
+            )
+    except Exception:
+        return False
+    return (
+        intersection is not None and safe_volume(intersection) > VOLUME_MERGE_TOLERANCE
+    )
+
+
+def _room(spaces: list[SpaceEntry]) -> Room:
+    """A room from its member spaces; incomplete when any footprint is unusable."""
+    polygons = [space.footprint for space in spaces if space.footprint is not None]
+    complete = len(polygons) == len(spaces)
+    footprint: BaseGeometry | None = None
+    area = 0.0
+    if polygons:
+        unioned = polygons[0] if len(polygons) == 1 else unary_union(polygons)
+        if not unioned.is_empty and unioned.area > 0.0:
+            footprint = unioned
+            area = float(unioned.area)
+    if footprint is None:
+        complete = False
+    return Room(spaces=spaces, footprint=footprint, floor_area=area, complete=complete)
+
+
+def merge_rooms(
+    context: ExecutionContext,
+    space_refs: Sequence[str],
+    *,
+    resolve_entry: Callable[[str], SpaceEntry],
+) -> list[Room]:
+    """Merge the given spaces into rooms, expanding through open boundaries (BFS).
+
+    A room is one or more interconnected spaces of the same model. Two spaces
+    merge when:
+
+    - their watertight volumes intersect beyond ``VOLUME_MERGE_TOLERANCE`` and
+      their elevations overlap; or
+    - they share an open boundary — an ``IfcRelSpaceBoundary`` to an
+      ``IfcVirtualElement`` (both spaces bound the same virtual element) or two
+      element-less boundaries on the same plane — and their elevations overlap.
+
+    The merge seeds from ``space_refs`` (the opening-bearing spaces) and
+    expands transitively through open boundaries, so windowless connector
+    spaces join the room without scanning the whole model. ``resolve_entry``
+    builds the geometric ``SpaceEntry`` for any reference, including connector
+    spaces discovered along the way — best effort, so an unresolvable space
+    joins the room but marks it incomplete. Spaces sharing only a real building
+    element (a wall) never merge: the wall closes the boundary.
+    """
+    refs = list(dict.fromkeys(space_refs))
+    entries = [resolve_entry(ref) for ref in refs]
+    index = {ref: i for i, ref in enumerate(refs)}
+    parent = list(range(len(refs)))
+
+    def entry_for(ref: str) -> SpaceEntry:
+        return resolve_entry(ref)
+
+    def add(ref: str, entry: SpaceEntry) -> int:
+        if ref not in index:
+            index[ref] = len(refs)
+            refs.append(ref)
+            entries.append(entry)
+            parent.append(len(parent))
+        return index[ref]
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(a: int, b: int) -> None:
+        root_a, root_b = find(a), find(b)
+        if root_a != root_b:
+            parent[max(root_a, root_b)] = min(root_a, root_b)
+
+    def overlaps(a: SpaceEntry, b: SpaceEntry) -> bool:
+        return a.bottom < b.top and b.bottom < a.top
+
+    slug_neighbors: dict[str, dict[int, set[int]]] = {}
+
+    def neighbors_of(slug: str) -> dict[int, set[int]]:
+        if slug not in slug_neighbors:
+            try:
+                model = context.resolve_model(slug)
+            except Exception:
+                slug_neighbors[slug] = {}
+            else:
+                slug_neighbors[slug] = _open_neighbor_ids(model)
+        return slug_neighbors[slug]
+
+    # BFS discovery from the seeds: a neighbour joins the room only when it
+    # overlaps the space in elevation (so a space separated by a stairwell or
+    # a different storey is never pulled in). Each open-boundary edge reached
+    # unions the two spaces.
+    expanded: set[int] = set()
+    queue = list(range(len(refs)))
+    while queue:
+        i = queue.pop()
+        if i in expanded:
+            continue
+        expanded.add(i)
+        parsed = split_expr_key(refs[i])
+        if parsed is None:
+            continue
+        slug, space_id = parsed
+        for neighbour_id in sorted(neighbors_of(slug).get(space_id, ())):
+            neighbour_ref = expr_key(slug, neighbour_id)
+            j = index.get(neighbour_ref)
+            if j is None:
+                neighbour_entry = entry_for(neighbour_ref)
+                if not overlaps(entries[i], neighbour_entry):
+                    continue
+                j = add(neighbour_ref, neighbour_entry)
+                union(i, j)
+                queue.append(j)
+            elif overlaps(entries[i], entries[j]):
+                union(i, j)
+
+    # Volume-intersection union among all candidate spaces, per model.
+    by_slug: dict[str, list[int]] = {}
+    for i, ref in enumerate(refs):
+        parsed = split_expr_key(ref)
+        if parsed is not None:
+            by_slug.setdefault(parsed[0], []).append(i)
+    for indices in by_slug.values():
+        for a, b in combinations(indices, 2):
+            if overlaps(entries[a], entries[b]) and _volumes_intersect(
+                entries[a], entries[b]
+            ):
+                union(a, b)
+
+    components: dict[int, list[SpaceEntry]] = {}
+    for i in range(len(refs)):
+        components.setdefault(find(i), []).append(entries[i])
+    return [_room(spaces) for spaces in components.values()]
+
+
 __all__ = [
+    "BOUNDARY_ORIGIN_TOLERANCE",
     "SPACE_PARALLEL_COS",
+    "VOLUME_MERGE_TOLERANCE",
+    "Room",
+    "SpaceEntry",
     "bound_space_ids_by_slug",
     "build_space_boundary_map",
+    "merge_rooms",
     "resolve_facing_sides",
 ]
