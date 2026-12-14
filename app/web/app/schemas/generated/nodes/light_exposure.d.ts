@@ -402,7 +402,7 @@ export interface LightExposureNodeSchema {
       adjacent_space_ref?: (string | null)
     }[]
     /**
-     * Qualified element references (`<slug>:expr:<id>`) of potentially obstructing elements (walls, slabs, roofs, columns, balconies, neighbouring buildings). Bind ifc_element_filter output here. Explicit binding only — no whole-model fallback.
+     * Qualified element references (`<slug>:expr:<id>`) of potentially obstructing elements (walls, slabs, roofs, columns, neighbouring buildings). Bind ifc_element_filter output here. Explicit binding only — no whole-model fallback.
      */
     obstacles: string[]
     /**
