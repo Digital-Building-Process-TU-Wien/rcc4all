@@ -305,7 +305,7 @@ export interface LightExposureIfcGeneratorNodeSchema {
        */
       space_names?: string[]
       /**
-       * Room depth in metres of the opening whose required ratio decided the room's check, or None when not determinable.
+       * Maximum room depth in metres among the openings the room's check used, or None when not determinable.
        */
       room_depth?: (number | null)
       /**

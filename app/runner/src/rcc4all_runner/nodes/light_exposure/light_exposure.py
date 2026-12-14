@@ -394,7 +394,9 @@ async def light_exposure(
 
     # Room checks: greedy used-set accumulation with planar escalation,
     # harmonized output per room.
-    openings_by_ref = {entry.express_id: entry for entry in openings_result}
+    openings_by_ref = {
+        (entry.express_id, entry.adjacent_space_ref): entry for entry in openings_result
+    }
     floor_resolver = FloorResolver(context)
     elements: list[LightExposureSpace] = []
     passed_ids: list[str] = []
@@ -470,7 +472,9 @@ async def light_exposure(
         check = outcome.check
         used_entries = [room_entries[used.index] for used in check.used]
         for contribution in used_entries:
-            openings_by_ref[contribution.reference].used_for_check = True
+            openings_by_ref[
+                (contribution.reference, contribution.space_ref)
+            ].used_for_check = True
         checks = [
             HarmonizedCheckResult(
                 key=CHECK_KEY,

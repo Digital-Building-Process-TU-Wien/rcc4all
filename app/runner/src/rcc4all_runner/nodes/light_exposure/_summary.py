@@ -67,15 +67,15 @@ def space_name(context: ExecutionContext, reference: str) -> str:
 def deciding_depth(
     used: Sequence[Contribution], contributions: Sequence[Contribution]
 ) -> float | None:
-    """Room depth of the greedy prefix's last-added opening.
+    """Room depth of the greedily kept used openings (their maximum).
 
-    The Java rule's ``updateLightEntryAreaRatio`` marks every accumulated
-    opening as the relevant one, so at the pass the last-added opening is the
-    relevant object — its room depth decides. Without a used set (floor area
+    Every opening the check keeps (``used``) is genuinely part of the room's
+    light-measuring set, so the room depth is the largest depth among them —
+    the deepest cast into the room footprint. Without a used set (floor area
     not determinable) the largest depth among the contributions wins.
     """
     if used:
-        return used[-1].depth
+        return max(entry.depth for entry in used)
     if not contributions:
         return None
     return max(entry.depth for entry in contributions)

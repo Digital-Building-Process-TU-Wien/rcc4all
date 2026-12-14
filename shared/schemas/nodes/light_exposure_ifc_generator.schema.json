@@ -768,7 +768,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Room depth in metres of the opening whose required ratio decided the room's check, or None when not determinable.",
+                "description": "Maximum room depth in metres among the openings the room's check used, or None when not determinable.",
                 "title": "Room depth"
               },
               "planar_passed_windows": {

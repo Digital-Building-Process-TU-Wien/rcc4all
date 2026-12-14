@@ -861,15 +861,16 @@ def _contribution(
     )
 
 
-def test_summary_deciding_depth_is_the_last_used_opening() -> None:
+def test_summary_deciding_depth_is_max_over_used() -> None:
     contributions = [
         _contribution(1, {0.10: 3.0}, depth=6.0),
         _contribution(2, {0.12: 2.0}, depth=4.0),
     ]
 
-    # The greedy prefix's last-added opening decides the room depth.
+    # The deepest used opening decides the room depth.
     assert deciding_depth([contributions[0]], contributions) == pytest.approx(6.0)
-    assert deciding_depth(contributions, contributions) == pytest.approx(4.0)
+    assert deciding_depth([contributions[1]], contributions) == pytest.approx(4.0)
+    assert deciding_depth(contributions, contributions) == pytest.approx(6.0)
 
 
 def test_summary_deciding_depth_fallbacks() -> None:
@@ -2295,9 +2296,9 @@ def test_real_model_rooms_carry_names_and_deciding_depth(
     assert room1.space_names == ["A.1.1.W04.01"]
     assert room2.space_names == ["A.1.1.W04.01"]
 
-    # Deciding depth: the depth of the last-added used opening — the one whose
-    # entry carries the deciding level into the used set (the highest-level
-    # used opening), not merely the openings at the room's own ratio.
+    # Deciding depth: the deepest used opening — every kept opening genuinely
+    # bounds the room, so the room depth is the maximum used depth, not merely
+    # the opening at the room's own ratio.
     for room in (room1, room2):
         deciding = [
             opening.room_depth or 0.0
@@ -2308,9 +2309,9 @@ def test_real_model_rooms_carry_names_and_deciding_depth(
         assert deciding
         assert room.room_depth == pytest.approx(max(deciding), abs=1e-6)
 
-    # Room 1 decides at 0.14 with 1432 (the last-added, depth 6.2255) carrying
-    # the deciding level; room 2 decides at 0.15 with 2651 (the larger roof
-    # window, depth 7.553) added last.
+    # Room 1's deepest used opening (1432, depth 6.2255) carries the deciding
+    # level; room 2's deepest (2651, the larger roof window, depth 7.553) does.
+    # On this model the deepest used opening coincides with the last-added one.
     assert room1.required_ratio == pytest.approx(0.14, abs=1e-6)
     assert room1.room_depth == pytest.approx(6.2255, abs=0.01)
     assert room2.required_ratio == pytest.approx(0.15, abs=1e-6)
@@ -2444,9 +2445,9 @@ def test_window_classification_overhang_footprint_reference(
     assert result.errors == []
     by_ref = {opening.express_id: opening for opening in result.openings}
 
-    # 1Xqxbw (opening 8097, host Wand-008 8093): the prism reaches 1.6 m past
+    # 1Xqxbw (opening 8088, host Wand-008 8078): the prism reaches 1.6 m past
     # the facade, climbing the ladder through three levels.
-    fenster_003 = by_ref["main:expr:8097"]
+    fenster_003 = by_ref["main:expr:8088"]
     assert fenster_003.overhang_distance == pytest.approx(1.6, abs=0.02)
     assert fenster_003.required_ratio == pytest.approx(0.20)
     assert fenster_003.best_angle == pytest.approx(0.0)
@@ -2457,14 +2458,102 @@ def test_window_classification_overhang_footprint_reference(
     assert levels[0.20] == pytest.approx(2.25, abs=0.02)
     assert levels[0.22] == pytest.approx(2.25, abs=0.02)
 
-    # 2WBjRlv (opening 8152, host Wand-010 8149): the slab reaches 5.2 m past
+    # 2WBjRlv (opening 8169, host Wand-010 8144): the slab reaches 5.2 m past
     # the facade, past the far bound, so the opening starts at step 0.26.
-    fenster_006 = by_ref["main:expr:8152"]
+    fenster_006 = by_ref["main:expr:8169"]
     assert fenster_006.overhang_distance == pytest.approx(5.2, abs=0.02)
     assert fenster_006.required_ratio == pytest.approx(0.26)
     assert [round(level.required_ratio, 2) for level in fenster_006.levels] == [
         pytest.approx(0.26)
     ]
+
+
+def test_window_classification_room_depth_is_max_used_and_clips_hairline(
+    window_classification_pipeline: _RealPipeline,
+) -> None:
+    """Room depth is the max used depth; hairline windows are dropped.
+
+    In room A.1.1.W03.01 the fully-shadowed window DFenst-009 (opening 3554,
+    surviving intersection ~1.7e-6 m²) was the last-used opening and therefore
+    decided the room depth at its own 7.222 m. With the exposed-area epsilon the
+    residue clamps to zero, it leaves the used set, and the room depth becomes
+    the max used depth (Tür-004, 7.796). Room A.1.1.W02.07's failed-cast
+    sentinel (DEPTH_MISS = 100.0) is gone once the door's boundaries resolve
+    against the filled product instead of its long host wall.
+    """
+    result = window_classification_pipeline.result
+    by_ref = {opening.express_id: opening for opening in result.openings}
+
+    room = next(
+        element for element in result.elements if element.space_names == ["A.1.1.W03.01"]
+    )
+    used_depths = [
+        opening.room_depth
+        for opening in result.openings
+        if opening.used_for_check
+        and opening.adjacent_space_ref in room.express_ids
+        and opening.room_depth is not None
+    ]
+    assert used_depths
+    assert room.room_depth == pytest.approx(max(used_depths), abs=1e-9)
+    assert room.room_depth == pytest.approx(7.796, abs=0.01)
+
+    hairline = by_ref["main:expr:3554"]
+    assert hairline.used_for_check is False
+    assert hairline.exposed_area == 0.0
+
+    w02_07 = next(
+        element for element in result.elements if element.space_names == ["A.1.1.W02.07"]
+    )
+    assert w02_07.room_depth == pytest.approx(3.53, abs=0.01)
+    for opening in result.openings:
+        if opening.used_for_check and opening.adjacent_space_ref in w02_07.express_ids:
+            assert opening.room_depth is None or opening.room_depth < 99.0
+
+
+def test_window_classification_shared_opening_sides_are_attributed_separately(
+    window_classification_pipeline: _RealPipeline,
+) -> None:
+    """A shared interior opening's planar result stays on its own side.
+
+    One opening element (door Tür-002, express id 3394) binds two spaces
+    (W02.04 and W02.06), so it emits one cap per adjacent space. The planar
+    sight slab is computed directionally per cap: each side points away from
+    its own adjacent space. An express-id-keyed lookup used to collapse the two
+    sides, so the W02.06 side reported the W02.04 side's slab (pointing back
+    into W02.06). The lookup must be keyed by express id + adjacent space so
+    each side keeps its own slab.
+    """
+    result = window_classification_pipeline.result
+    assert result.errors == []
+
+    # Every sight slab must carry its own adjacent space in its export key —
+    # never a shared-opening sibling's space. (Pre-fix, 3394's W02.06 side
+    # carried the key ..._main:expr:7003_planar_prism.)
+    for opening in result.openings:
+        if opening.planar_prism_key is None:
+            continue
+        assert opening.adjacent_space_ref is not None
+        own_ref = opening.adjacent_space_ref.rsplit(":", 1)[-1]
+        assert f"main:expr:{own_ref}_planar_prism" in opening.planar_prism_key
+
+    # The door 3394 has exactly one cap per bound space.
+    sides = [
+        opening
+        for opening in result.openings
+        if opening.express_id == "main:expr:3394"
+    ]
+    assert len(sides) == 2
+    assert {opening.adjacent_space_ref for opening in sides} == {
+        "main:expr:7003",
+        "main:expr:8061",
+    }
+    # At most one side carries a slab — the other side's room does not use the
+    # door, and the used side's slab is keyed to its OWN adjacent space.
+    slabbed = [opening for opening in sides if opening.planar_prism_key is not None]
+    assert len(slabbed) == 1
+    assert "main:expr:7003_planar_prism" in slabbed[0].planar_prism_key
+    assert slabbed[0].adjacent_space_ref == "main:expr:7003"
 
 
 @pytest.fixture(scope="module")
@@ -2485,47 +2574,47 @@ def _express_ids(room: Room) -> list[int]:
 def test_sub_model_connector_spaces_join_by_open_boundaries(
     window_classification_context: ExecutionContext,
 ) -> None:
-    """Windowless connectors (no openings) join the room through open boundaries.
+    """Connector spaces join the room through open boundaries.
 
-    The opening-bearing spaces W02.01 (6583), W02.03 (7004) and W02.04 (7015)
-    seed the merge; W02.02 (6958) and W02.05 (7016) have no openings but are
-    pulled in through the shared ``IfcVirtualElement`` boundaries.
+    The opening-bearing spaces W02.01 (6446), W02.03 (6994) and W02.04 (7003)
+    seed the merge; W02.02 (6968) and W02.05 (7012) are pulled in through the
+    shared ``IfcVirtualElement`` boundaries.
     """
     rooms = merge_rooms(
         window_classification_context,
-        [_ref(6583), _ref(7004), _ref(7015)],
+        [_ref(6446), _ref(6994), _ref(7003)],
     )
 
     assert len(rooms) == 1
-    assert _express_ids(rooms[0]) == [6583, 6958, 7004, 7015, 7016]
+    assert _express_ids(rooms[0]) == [6446, 6968, 6994, 7003, 7012]
     assert rooms[0].complete is True
 
 
 def test_sub_model_other_w02_spaces_stay_separate(
     window_classification_context: ExecutionContext,
 ) -> None:
-    """W02.06 (8074) and W02.07 (7988) are closed off from the W02.01-05 suite.
+    """W02.06 (8061) and W02.07 (7986) are closed off from the W02.01-05 suite.
 
     Seeding every W02 space (as a full run would when each carries an opening)
-    must keep the six-room cluster at [6583, 6958, 7004, 7015, 7016] and the two
+    must keep the five-room cluster at [6446, 6968, 6994, 7003, 7012] and the two
     neighbouring spaces separate — they share only real walls and closed
     boundaries, never an open connection.
     """
     rooms = merge_rooms(
         window_classification_context,
         [
-            _ref(6583),
-            _ref(6958),
-            _ref(7004),
-            _ref(7015),
-            _ref(7016),
-            _ref(8074),
-            _ref(7988),
+            _ref(6446),
+            _ref(6968),
+            _ref(6994),
+            _ref(7003),
+            _ref(7012),
+            _ref(8061),
+            _ref(7986),
         ],
     )
     room_ids = sorted(_express_ids(room) for room in rooms)
 
-    assert [6583, 6958, 7004, 7015, 7016] in room_ids
-    assert [8074] in room_ids
-    assert [7988] in room_ids
+    assert [6446, 6968, 6994, 7003, 7012] in room_ids
+    assert [8061] in room_ids
+    assert [7986] in room_ids
     assert len(rooms) == 3

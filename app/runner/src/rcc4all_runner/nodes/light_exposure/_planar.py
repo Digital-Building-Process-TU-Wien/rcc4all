@@ -276,7 +276,7 @@ def opening_evaluator(
     context: ExecutionContext,
     resolver: FloorResolver,
     spaces: dict[str, SpaceEntry],
-    openings_by_ref: dict[str, LightExposureOpening],
+    openings_by_ref: dict[tuple[str, str], LightExposureOpening],
     contributions: Sequence[Contribution],
     add_error: Callable[[str, str], None],
     cache_geometry: Callable[
@@ -294,7 +294,7 @@ def opening_evaluator(
 
     def evaluate(index: int, used_level: float) -> str:
         contribution = contributions[index]
-        entry = openings_by_ref[contribution.reference]
+        entry = openings_by_ref[(contribution.reference, contribution.space_ref)]
         space = spaces.get(contribution.space_ref)
         bottom = space.bottom if space is not None else 0.0
         top = space.top if space is not None else float("inf")

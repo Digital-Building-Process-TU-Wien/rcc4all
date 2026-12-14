@@ -230,8 +230,8 @@ node's own room-check architecture.
   silently skipped in Java (same count effect as `wrong_elevation`); zero
   exposed area → `obstructed`; 0.002 m³ threshold → `VOLUME_TOLERANCE`.
 - Rooms without computable floor area: both checks `missing`, planar counts the
-  room as failed; openings get no planar status. `room_depth` = last-added used
-  opening's depth.
+  room as failed; openings get no planar status. `room_depth` = max depth among
+  the used openings.
 
 **As built:** `_roomcheck.py` (`check_room` greedy + forced, `room_outcome`
 escalation), `_planar.py` (`sight_band`/`sight_slab`/`obstructed`/`planar_check`,
@@ -394,6 +394,48 @@ soft errors (was 5) and 129 written / 7 errored parts (was 114 / 22 — all 7
 remaining are genuinely fully-shadowed openings with no `ExposedArea` mesh);
 small model unchanged (51 written / 1 errored — its fully-shadowed opening
 2041).
+
+---
+
+## 2026-12-11 — Reference case: iterative planar escalation on W04.01
+
+**Case.** While verifying the window-classification test model
+(`Testmodell-WindowClassificationForExposureRule.ifc`), the room
+`A.1.1.W04.01` (`main:expr:4132`, floor area 48.53 m²) is the clearest worked
+example of the iterative planar clear-view escalation. Its final used set has
+**four** openings although the ratio alone is satisfied earlier — confirmed
+correct by the user, documented here as the reference case; no behavior change.
+
+The four used openings (caps facing the space) and their statuses:
+
+- `7498` — 4.68 m² at 0.12 — `wrong_elevation`
+- `7595` — 2.82 m² at 0.13 — `wrong_elevation`
+- `7787` — 1.08 m² at 0.13 — `wrong_elevation`
+- `7400` — 2.25 m² at 0.14 — `passed`
+
+**Why the count exceeds the ratio's minimum.** Round 0 (plain greedy, no
+planar) passes at level 0.13 with `{7498, 7595}` — 7.50 m² reaches
+`0.13 × 48.53 = 6.31 m²`. The planar requirement (`planar_min_passed_windows`
+= 1) is unmet: both are `wrong_elevation`. Round 1 adds the unused opening
+with the smallest own level, `7787` (0.13); it too is `wrong_elevation`.
+Round 2 adds `7400` (0.14) — the only opening that provides a passed sight
+band. The re-greedy on that forced set must walk up to level 0.14, which
+re-includes `7787` (its 0.13 level sorts before 7400's 0.14 in the
+level-ascending / area-descending order), so the final used set is
+`{7498, 7595, 7787, 7400}` — 10.83 m², ratio `0.223 ≥ 0.14`, deciding level
+0.14, one passed window (`7400`).
+
+**Why this is intended.** Each escalation round re-derives the greedy on the
+forced set rather than starting from the ratio-passing prefix, so every
+contributing opening at or below the forced opening's level stays in the set.
+The extra `wrong_elevation` opening (`7787`) is therefore not a defect but a
+necessary consequence of walking the ordered contributors up to the forced
+`passed` opening. The room passes both the ratio and the planar check
+(`failed=False`, `planar_passed_windows=1/1`).
+
+**Validation.** Documentation / verification entry only — `uv run pytest`
+count unchanged; the room's `elements` result reports `ratio` 0.223 at deciding
+`required_ratio` 0.14 with `planar_passed_windows=1/1`.
 
 ---
 

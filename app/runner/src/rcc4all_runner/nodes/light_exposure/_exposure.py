@@ -39,6 +39,10 @@ if TYPE_CHECKING:
 VOLUME_TOLERANCE = 1e-9
 # Standalone polygons below this area (m²) are numerical hairlines.
 _POLYGON_AREA_TOLERANCE = 1e-6
+# A full-shadowed cap's surviving intersection (m²) up to this size is pure
+# floating-point residue and is clamped to zero so the opening is treated as
+# not exposing the room.
+AREA_EPSILON = 1e-5
 _UNIT_Z = np.array([0.0, 0.0, 1.0], dtype=np.float64)
 
 
@@ -374,6 +378,8 @@ def opening_exposure(
         light_visible = _visible(plane.outline, shadow)
         exposed = clear_visible.intersection(light_visible)
         area = float(exposed.area)
+        if area < AREA_EPSILON:
+            area = 0.0
         _keep_best(
             levels,
             level_for(settings, overhang, room_depth),

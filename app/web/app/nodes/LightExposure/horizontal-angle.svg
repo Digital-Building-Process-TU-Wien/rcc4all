@@ -24,6 +24,6 @@
   <line x1="118" y1="150" x2="6" y2="214.7" stroke="#3b6bd6" stroke-width="1.6" stroke-dasharray="6 4"/>
 
   <!-- angle arc beta -->
-  <path d="M 68 95 A 50 50 0 0 0 74.7 70" fill="none" stroke="#e50000" stroke-width="1.6"/>
-  <text x="50" y="78" font-size="18" font-style="italic" fill="#e50000" font-family="Arial, Helvetica, sans-serif">β</text>
+  <path d="M 68 95 A 50 50 0 0 1 74.7 70" fill="none" stroke="#e50000" stroke-width="1.6"/>
+  <text x="50" y="78" font-size="15.5" font-style="italic" fill="#e50000" font-family="Arial, Helvetica, sans-serif">β</text>
 </svg>

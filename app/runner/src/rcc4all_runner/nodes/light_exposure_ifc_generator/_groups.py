@@ -129,7 +129,7 @@ def _attach_group_properties(
             length_property(
                 new_model,
                 "RelevantRoomDepth",
-                "Room depth of the opening whose required ratio decided the check",
+                "Maximum room depth among the openings the check used",
                 space.room_depth,
             ),
         ],

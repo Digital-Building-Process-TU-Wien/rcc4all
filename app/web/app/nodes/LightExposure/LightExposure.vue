@@ -2,6 +2,9 @@
 import type { SchemaNodeType } from '~/schemas'
 import InputBindingRow from '~/components/nodes/InputBindingRow.vue'
 import { useScopedNode } from '~/composables/useScopedNode'
+import horizontalAngleSvg from './horizontal-angle.svg'
+import overhangSvg from './overhang.svg'
+import verticalAngleSvg from './vertical-angle.svg'
 
 type LightExposureNode = SchemaNodeType<'light_exposure'>
 type LightExposureSettings = NonNullable<LightExposureNode['data']['settings']>
@@ -182,17 +185,27 @@ function formatPercent(value: number | undefined): string {
           {{ t('node.lightExposure.lightHelp') }}
         </p>
       </div>
-      <div class="flex gap-2">
-        <img
-          src="/images/light-exposure/vertical-angle.svg"
-          :alt="t('node.lightExposure.verticalAngleDiagramAlt')"
-          class="w-1/2 rounded border border-slate-200 bg-white"
-        >
-        <img
-          src="/images/light-exposure/horizontal-angle.svg"
-          :alt="t('node.lightExposure.horizontalAngleDiagramAlt')"
-          class="w-1/2 rounded border border-slate-200 bg-white"
-        >
+      <div class="flex gap-2 items-start">
+        <div class="flex flex-col items-center gap-1 flex-1">
+          <img
+            :src="verticalAngleSvg"
+            :alt="t('node.lightExposure.verticalAngleDiagramAlt')"
+            class="h-48 w-auto rounded border border-slate-200 bg-white"
+          >
+          <p class="text-[10px] text-slate-500 text-center">
+            {{ t('node.lightExposure.verticalAngleTitle') }}
+          </p>
+        </div>
+        <div class="flex flex-col items-center gap-1 flex-1">
+          <img
+            :src="horizontalAngleSvg"
+            :alt="t('node.lightExposure.horizontalAngleDiagramAlt')"
+            class="h-48 w-auto rounded border border-slate-200 bg-white"
+          >
+          <p class="text-[10px] text-slate-500 text-center">
+            {{ t('node.lightExposure.horizontalAngleTitle') }}
+          </p>
+        </div>
       </div>
       <div
         v-for="field in lightFields"
@@ -329,11 +342,16 @@ function formatPercent(value: number | undefined): string {
               >
             </div>
           </div>
-          <img
-            src="/images/light-exposure/overhang.svg"
-            :alt="t('node.lightExposure.overhangDiagramAlt')"
-            class="w-full rounded border border-slate-200 bg-white"
-          >
+          <div class="flex flex-col items-center gap-1">
+            <img
+              :src="overhangSvg"
+              :alt="t('node.lightExposure.overhangDiagramAlt')"
+              class="h-48 w-auto rounded border border-slate-200 bg-white"
+            >
+            <p class="text-[10px] text-slate-500 text-center">
+              {{ t('node.lightExposure.overhangTitle') }}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -351,11 +369,6 @@ function formatPercent(value: number | undefined): string {
           class="flex flex-col gap-3"
           :class="{ 'opacity-50 grayscale pointer-events-none': !node.data.settings?.room_depth_increase_enabled }"
         >
-          <img
-            src="/images/light-exposure/room-depth.svg"
-            :alt="t('node.lightExposure.roomDepthDiagramAlt')"
-            class="w-full rounded border border-slate-200 bg-white"
-          >
           <div
             v-for="field in roomDepthFields"
             :key="field.key"

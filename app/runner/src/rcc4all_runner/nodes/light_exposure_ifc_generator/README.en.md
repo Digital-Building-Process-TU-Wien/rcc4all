@@ -63,8 +63,8 @@ combined check values: `LightEntryToFloorRatio` (the combined actual ratio),
 `RequiredLightEntryToFloorRatio` (the deciding required ratio), `SpaceNames`
 (`IfcLabel`, the room's space names joined with `"; "`), `RoomArea`,
 `TotalLightEntryArea` (`IfcAreaMeasure`) and `RelevantRoomDepth`
-(`IfcLengthMeasure`, the room depth of the opening whose required ratio decided
-the check). Rooms whose floor area is not determinable keep the group but lose
+(`IfcLengthMeasure`, the maximum room depth among the openings the check used).
+Rooms whose floor area is not determinable keep the group but lose
 the ratio and area properties.
 
 ## How it works

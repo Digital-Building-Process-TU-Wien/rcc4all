@@ -29,7 +29,7 @@ class LightExposureInputs(NodeModel):
         title="Obstacles",
         description=(
             "Qualified element references (`<slug>:expr:<id>`) of potentially "
-            "obstructing elements (walls, slabs, roofs, columns, balconies, "
+            "obstructing elements (walls, slabs, roofs, columns, "
             "neighbouring buildings). Bind ifc_element_filter output here. "
             "Explicit binding only — no whole-model fallback."
         ),
@@ -280,8 +280,8 @@ class LightExposureSpace(HarmonizedElement):
         default=None,
         title="Room depth",
         description=(
-            "Room depth in metres of the opening whose required ratio decided "
-            "the room's check, or None when not determinable."
+            "Maximum room depth in metres among the openings the room's check "
+            "used, or None when not determinable."
         ),
     )
     planar_passed_windows: int | None = Field(

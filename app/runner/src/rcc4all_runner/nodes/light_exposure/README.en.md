@@ -36,7 +36,7 @@ The required ratio starts at the standard `required_ratio` (0.12 by default). Wi
 - `summary_space_count` / `summary_passed_count` / `summary_failed_count` — rooms checked / passed / failed (failed = ratio or planar check failed).
 - `summary_planar_passed_count` / `summary_planar_failed_count` — rooms that passed / failed the planar clear view check.
 - `passed_space_express_ids` / `failed_space_express_ids` — member spaces of passed/failed rooms.
-- `elements` — per-room harmonized check results (`light_exposure_ratio` plus `planar_clear_view` while enabled), bindable to `bcf_output` elements; each room also carries its space names, floor area, combined exposed area, ratio, deciding required ratio, the last-added used opening's room depth and its sight windows (`planar_passed_windows` / `planar_required_windows`).
+- `elements` — per-room harmonized check results (`light_exposure_ratio` plus `planar_clear_view` while enabled), bindable to `bcf_output` elements; each room also carries its space names, floor area, combined exposed area, ratio, deciding required ratio, the maximum used opening's room depth and its sight windows (`planar_passed_windows` / `planar_required_windows`).
 - `openings` — per-opening data: cap area, exposed area, best angle, overhang distance, required-ratio level, room depth, the light entry area per required-ratio level (`levels`, one entry per distinct overhang level), `used_for_check` (true when the opening is in the final escalation round's used set), both prisms' direction elevation and extrusion length (`clear_prism`, `light_prism`), the planar clear view status (`planar_clear_view`) and its sight-slab geometry key (`planar_prism_key`).
 - `errors` — per-opening/space/obstacle failures; affected entries are skipped.
 
