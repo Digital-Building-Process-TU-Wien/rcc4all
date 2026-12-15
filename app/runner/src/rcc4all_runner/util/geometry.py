@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import ifcopenshell.geom
 import numpy as np
 import pymeshfix
 import trimesh
-from shapely.geometry import Polygon
+from numpy.typing import ArrayLike
+from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
+from shapely.geometry.base import BaseGeometry
+from trimesh.creation import triangulate_polygon
+from trimesh.util import append_faces
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.util.references import (
@@ -135,16 +140,25 @@ def is_model_key(key: str) -> bool:
 def resolve_side(
     context: ExecutionContext,
     *,
-    refs: list[str] | None = None,
+    refs: list[str] | dict[str, str | None] | None = None,
 ) -> list[str]:
-    """Resolve a list of qualified references into ordered geometry-cache keys.
+    """Resolve a list or dict of qualified references into ordered geometry-cache keys.
 
     Every entry must already be a fully-qualified geometry cache key
     (``<slug>:expr:<id>``, ``gen:<object_id>``, or ``inter:<id>``) and must
-    exist in the cache. Order is preserved. An empty list resolves to zero
-    keys — there is no whole-model expansion. Raises ``ValueError`` for a
-    malformed reference or one that has no cached geometry.
+    exist in the cache. Order is preserved. A dict contributes its non-null
+    values, treated like a list (e.g. collision's ``intersection_meshes``
+    output); null values are skipped. An empty list, ``None``, or an all-null
+    dict resolves to zero keys — there is no whole-model expansion. Raises
+    ``ValueError`` for a malformed reference or one that has no cached
+    geometry.
+
+    This is the strict counterpart to :func:`resolve_keys`, which reports
+    per-item errors instead of raising.
     """
+    if isinstance(refs, dict):
+        refs = [value for value in refs.values() if value is not None]
+
     cache = _ensure_cache(context)
     keys: list[str] = []
     for key in refs or []:
@@ -158,14 +172,102 @@ def resolve_side(
     return keys
 
 
-def _is_watertight(mesh: trimesh.Trimesh) -> bool:
-    return bool(mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0)
+def safe_volume(mesh: trimesh.Trimesh) -> float:
+    """Signed volume of a mesh, quieting trimesh's cosmetic divide-by-zero.
+
+    trimesh's ``mass_properties`` computes ``center_mass = integrated[1:4] /
+    volume`` without guarding a numerically-zero signed volume. A degenerate
+    closed shell (a cap-fan closure whose windings cancel) is watertight and
+    winding-consistent but has ~zero volume, so reading ``mesh.volume`` on it
+    emits a divide-by-zero RuntimeWarning and NaN inertia. The value is still a
+    valid float (0 or a sub-epsilon residue) that callers compare against a
+    threshold, so suppress the noise at the numpy level. ``np.errstate`` is used
+    because it is independent of the Python ``warnings`` filter list (which an
+    outer ``catch_warnings``+``simplefilter("always")`` harness would otherwise
+    defeat). An unreadable mesh is treated as zero-volume.
+    """
+    try:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return float(mesh.volume)
+    except Exception:
+        return 0.0
+
+
+def safe_fix_normals(mesh: trimesh.Trimesh) -> bool:
+    """Re-orient ``mesh`` normals, quieting trimesh's cosmetic divide-by-zero.
+
+    ``fix_normals`` reads the signed volume (via ``mass_properties``) to orient a
+    closed mesh, so on a degenerate sub-epsilon-volume shell it triggers the same
+    divide-by-zero RuntimeWarning. A degenerate shell is rejected by the caller
+    anyway, so suppress the noise and report success/failure as a bool.
+    """
+    try:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            mesh.fix_normals()
+        return True
+    except Exception:
+        return False
+
+
+# A closed, winding-consistent mesh must enclose at least this much volume to be
+# a real solid. trimesh itself treats ``|volume| < tol.zero`` as "no volume" in
+# its mass-properties integration, so a sub-epsilon shell (a degenerate
+# self-cancelling cap fan) is not a valid positive-volume body and is rejected.
+# Real elements have volumes orders of magnitude above this (mj̄ build units).
+MIN_VOLUME = trimesh.constants.tol.zero
+
+
+def is_watertight_solid(mesh: trimesh.Trimesh) -> bool:
+    # Guard against degenerate/empty meshes: trimesh would raise on a 1-D faces
+    # array and is_watertight is vacuously true for an empty one.
+    faces = getattr(mesh, "faces", None)
+    if faces is None or getattr(faces, "ndim", 0) != 2 or faces.shape[0] == 0:
+        return False
+    return bool(
+        mesh.is_watertight
+        and mesh.is_winding_consistent
+        and safe_volume(mesh) > MIN_VOLUME
+    )
+
+
+def resolve_keys(
+    context: ExecutionContext,
+    refs: list[str] | dict[str, str | None] | None = None,
+) -> list[tuple[str, str | None]]:
+    """Resolve a list or dict of references into ordered ``(label, cache_key)`` pairs.
+
+    Soft resolution: never raises. For each reference:
+
+    - a valid geometry cache key present in the cache → ``(ref, ref)``;
+    - a malformed key or one with no cached geometry → ``(raw_ref, None)``;
+    - a dict → its non-null values, treated like a list.
+
+    This is the lenient counterpart to :func:`resolve_side`, which raises. It is
+    used by consumers that want per-item errors (e.g. ``measurement``,
+    ``geometry_projection``) rather than a hard failure on the first bad entry.
+    """
+    cache = _ensure_cache(context)
+    refs = refs or []
+
+    if isinstance(refs, dict):
+        refs = [value for value in refs.values() if value is not None]
+
+    results: list[tuple[str, str | None]] = []
+    for ref in refs:
+        if not is_geometry_key(ref):
+            results.append((str(ref), None))
+            continue
+        if ref in cache:
+            results.append((ref, ref))
+        else:
+            results.append((str(ref), None))
+    return results
 
 
 def ensure_watertight(
     mesh: trimesh.Trimesh,
 ) -> tuple[trimesh.Trimesh | None, str | None]:
-    if _is_watertight(mesh):
+    if is_watertight_solid(mesh):
         return mesh, None
 
     repaired = mesh.copy()
@@ -178,14 +280,14 @@ def ensure_watertight(
     except Exception:
         pass
 
-    if _is_watertight(repaired):
+    if is_watertight_solid(repaired):
         return repaired, None
 
     try:
         vfx = pymeshfix.MeshFix(repaired.vertices, repaired.faces)
         vfx.repair()
         pymesh = trimesh.Trimesh(vertices=vfx.mesh[0], faces=vfx.mesh[1], process=False)
-        if _is_watertight(pymesh):
+        if is_watertight_solid(pymesh):
             return pymesh, None
     except Exception:
         pass
@@ -193,10 +295,182 @@ def ensure_watertight(
     return None, "non-watertight"
 
 
+def unit_vector(value: Sequence[float]) -> np.ndarray | None:
+    """Normalize a finite vector without overflow/underflow; zero returns None.
+
+    The vector is scaled by its largest absolute component before the
+    Euclidean norm, so extreme finite inputs (e.g. ``1e308`` or ``1e-300``)
+    neither overflow to infinity nor underflow to zero.
+    """
+    vector = np.asarray(value, dtype=float)
+    scale = float(np.max(np.abs(vector)))
+    if scale == 0:
+        return None
+    scaled = vector / scale
+    return scaled / np.linalg.norm(scaled)
+
+
+def aabb_overlap(
+    a: trimesh.Trimesh, b: trimesh.Trimesh, *, tolerance: float = 0.0
+) -> bool:
+    """Quick axis-aligned bounding-box overlap test between two meshes.
+
+    ``tolerance`` loosens every axis by that amount, so boxes separated by less
+    than ``tolerance`` still count as overlapping. Used by the collision node to
+    align the prefilter with the (scale-aware) coplanarity tolerance that
+    decides which planar pairs actually reach the plane relation check.
+    """
+    a_min, a_max = a.bounds
+    b_min, b_max = b.bounds
+    return bool(
+        np.all(a_min <= b_max + tolerance) and np.all(b_min <= a_max + tolerance)
+    )
+
+
+def fcl_solid_collision(
+    mesh_a: trimesh.Trimesh, mesh_b: trimesh.Trimesh
+) -> bool | None:
+    """Solid collision test via FCL (Trimesh ``CollisionManager`` semantics).
+
+    Convex meshes are treated as solids, so a closed mesh wholly inside
+    another counts as colliding. This is the clash-detection semantic the
+    collision node needs — do not use it for surface-distance measurements
+    (see :func:`fcl_surface_distance`).
+
+    Returns ``True`` if the meshes collide, ``False`` if not, or ``None``
+    when FCL is unavailable or the query fails (graceful degradation).
+    """
+    try:
+        from trimesh.collision import CollisionManager
+    except Exception:
+        return None
+    try:
+        manager = CollisionManager()
+        manager.add_object("a", mesh_a)
+        manager.add_object("b", mesh_b)
+        return bool(manager.in_collision_internal())
+    except Exception:
+        return None
+
+
+def fcl_surface_distance(
+    mesh_a: trimesh.Trimesh, mesh_b: trimesh.Trimesh
+) -> float | None:
+    """Exact unsigned surface-to-surface distance between two meshes.
+
+    Both meshes are converted to triangle BVHs — never convex solids — so the
+    query measures the actual surfaces: nested but non-touching meshes get
+    their positive surface distance, and open meshes are handled exactly. A
+    BVH surface-collision precheck normalizes touching or overlapping
+    surfaces to exactly ``0.0`` instead of numerical noise.
+
+    Returns ``None`` when the FCL backend is unavailable or the query fails
+    (failures are logged to stderr); callers should report a per-item error
+    rather than an approximate value.
+    """
+    try:
+        import fcl
+        from trimesh.collision import mesh_to_BVH
+    except Exception:
+        return None
+
+    try:
+        obj_a = fcl.CollisionObject(mesh_to_BVH(mesh_a))
+        obj_b = fcl.CollisionObject(mesh_to_BVH(mesh_b))
+        collision = fcl.CollisionResult()
+        if int(fcl.collide(obj_a, obj_b, fcl.CollisionRequest(), collision)) > 0:
+            return 0.0
+        distance = float(fcl.distance(obj_a, obj_b, fcl.DistanceRequest()))
+    except Exception as exc:
+        print(
+            f"FCL surface distance failed ({type(exc).__name__}): {exc}",
+            file=sys.stderr,
+        )
+        return None
+
+    if not bool(np.isfinite(distance)):
+        print(
+            "FCL surface distance returned a non-finite value.",
+            file=sys.stderr,
+        )
+        return None
+    # Unsigned query: clamp solver noise around touching surfaces to zero.
+    return max(distance, 0.0)
+
+
 def reshape_flat(verts: tuple[float, ...], faces: tuple[int, ...]) -> trimesh.Trimesh:
     vertices = np.asarray(verts, dtype=np.float64).reshape(-1, 3)
     face_array = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
     return trimesh.Trimesh(vertices=vertices, faces=face_array, process=False)
+
+
+def polygons_from_geometry(geometry: BaseGeometry | None) -> list[Polygon]:
+    """Return non-empty, non-zero-area polygons from a Shapely geometry.
+
+    Unwraps ``MultiPolygon``/``GeometryCollection`` containers recursively;
+    points, lines, and empty geometries yield no polygons.
+    """
+    if geometry is None or geometry.is_empty:
+        return []
+    if isinstance(geometry, Polygon):
+        return [geometry] if geometry.area > 0 else []
+    if isinstance(geometry, (MultiPolygon, GeometryCollection)):
+        return [
+            polygon
+            for child in geometry.geoms
+            for polygon in polygons_from_geometry(child)
+        ]
+    return []
+
+
+def triangulate_and_lift(
+    polygons: Sequence[Polygon],
+    *,
+    origin: ArrayLike,
+    basis_u: ArrayLike,
+    basis_v: ArrayLike,
+) -> trimesh.Trimesh | None:
+    """Triangulate 2D polygons (Manifold backend) and lift them onto a plane frame.
+
+    Each polygon's 2D coordinates ``(x, y)`` map to world space via
+    ``origin + x * basis_u + y * basis_v``, where ``basis_u``/``basis_v`` span
+    the target plane. Holes and disconnected islands survive: every polygon is
+    triangulated separately and the faces are appended. No scale-dependent
+    buffering or rounding is applied.
+
+    Returns ``None`` when the polygons triangulate to no faces at all or the
+    triangulation fails; callers decide how to report that.
+    """
+    try:
+        triangulated: list[tuple[np.ndarray, np.ndarray]] = []
+        for polygon in polygons:
+            vertices_2d, faces_2d = triangulate_polygon(polygon, engine="manifold")
+            if len(faces_2d) > 0:
+                triangulated.append((vertices_2d, faces_2d))
+        if not triangulated:
+            return None
+
+        vertices_flat, faces = append_faces(
+            [vertices for vertices, _ in triangulated],
+            [polygon_faces for _, polygon_faces in triangulated],
+        )
+        if len(faces) == 0:
+            return None
+
+        plane_origin = np.asarray(origin, dtype=np.float64)
+        u = np.asarray(basis_u, dtype=np.float64)
+        v = np.asarray(basis_v, dtype=np.float64)
+        vertices_2d = np.asarray(vertices_flat, dtype=np.float64)
+        world_vertices = (
+            plane_origin + vertices_2d[:, 0:1] * u + vertices_2d[:, 1:2] * v
+        )
+        return trimesh.Trimesh(
+            vertices=world_vertices,
+            faces=np.asarray(faces, dtype=int),
+            process=False,
+        )
+    except Exception:
+        return None
 
 
 def _add_alignment_geometry(

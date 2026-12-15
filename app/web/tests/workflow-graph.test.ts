@@ -127,3 +127,51 @@ test('extractSubworkflowGraph infers output port for edges to binding-less nodes
   assert.ok(outputPortNode)
   assert.equal(result.remainingEdges[1]?.sourceHandle, `output:${(outputPortNode.data.settings?.port as { name: string }).name}`)
 })
+
+test('hydrateWorkflow restores port target handles and fixed output handles for hybrid nodes', () => {
+  const nodes: StoredNode[] = [
+    makeNode('walls', 'ifc_element_filter', 0),
+    makeNode('spaces', 'ifc_element_filter', 0),
+    makeNode('openings', 'opening_surface', 240, {
+      express_ids: 'walls.express_ids',
+      space_express_ids: 'spaces.express_ids',
+    }),
+    makeNode('gen', 'opening_surface_ifc_generator', 480, {
+      openings: 'openings.openings',
+    }),
+    makeNode('doors', 'ifc_element_filter', 0),
+    makeNode('doorPos', 'get_element_creation_position_door', 240, {
+      express_ids: 'doors.express_ids',
+      space_express_ids: 'spaces.express_ids',
+    }),
+    makeNode('out', 'bcf_output', 480, {
+      elements: 'doorPos.positions',
+    }),
+  ]
+  const edges: StoredEdge[] = [
+    { id: 'e1', source: 'walls', target: 'openings', sourceHandle: 'output', targetHandle: 'input:express_ids' },
+    { id: 'e2', source: 'spaces', target: 'openings', sourceHandle: 'output', targetHandle: 'input:space_express_ids' },
+    { id: 'e3', source: 'openings', target: 'gen', sourceHandle: 'output', targetHandle: 'input' },
+    { id: 'e4', source: 'doors', target: 'doorPos', sourceHandle: 'output', targetHandle: 'input:express_ids' },
+    { id: 'e5', source: 'spaces', target: 'doorPos', sourceHandle: 'output', targetHandle: 'input:space_express_ids' },
+    { id: 'e6', source: 'doorPos', target: 'out', sourceHandle: 'output', targetHandle: 'input' },
+  ]
+
+  const serialized = serializeScope(nodes, edges)
+  const hydrated = hydrateWorkflow({
+    nodes: serialized.nodes,
+    edges: serialized.edges,
+  })
+
+  const edgeByPair = new Map(hydrated.rootFrame.edges.map(e => [`${e.source}->${e.target}`, e]))
+  assert.equal(edgeByPair.get('walls->openings')?.sourceHandle, 'output')
+  assert.equal(edgeByPair.get('walls->openings')?.targetHandle, 'input:express_ids')
+  assert.equal(edgeByPair.get('spaces->openings')?.targetHandle, 'input:space_express_ids')
+  assert.equal(edgeByPair.get('openings->gen')?.sourceHandle, 'output')
+  assert.equal(edgeByPair.get('openings->gen')?.targetHandle, 'input')
+  assert.equal(edgeByPair.get('doors->doorPos')?.sourceHandle, 'output')
+  assert.equal(edgeByPair.get('doors->doorPos')?.targetHandle, 'input:express_ids')
+  assert.equal(edgeByPair.get('spaces->doorPos')?.targetHandle, 'input:space_express_ids')
+  assert.equal(edgeByPair.get('doorPos->out')?.sourceHandle, 'output')
+  assert.equal(edgeByPair.get('doorPos->out')?.targetHandle, 'input')
+})

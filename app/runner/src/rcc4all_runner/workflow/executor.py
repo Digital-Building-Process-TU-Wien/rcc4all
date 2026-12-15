@@ -74,6 +74,7 @@ async def execute_workflow_async(
             workflow_dir=workflow_path.parent,
             geometry_cache=geometry_cache,
             output_dir=workflow_path.parent,
+            node_id=node_id,
         )
         node_outputs[node_id] = await dispatch(
             workflow_node.type,

@@ -180,6 +180,44 @@ test('resolveAutoBindings leaves ambiguous routings blank and resolves once disa
   assert.deepEqual(measToPartialCmp.ambiguousInputs, ['check_parameter'])
 })
 
+test('geometry_projection dict output feeds collision and stays ambiguous until disambiguated', () => {
+  const projection = makeNode('proj1', 'geometry_projection')
+  const collision = makeNode('col1', 'collision')
+
+  // Structural compatibility: the dict output feeds either collision input.
+  assert.equal(arePortsCompatible(collision, 'list_a', projection, 'projected_geometries'), true)
+  assert.equal(arePortsCompatible(collision, 'list_b', projection, 'projected_geometries'), true)
+  assert.equal(arePortsCompatible(collision, 'list_a', projection, 'errors'), false)
+
+  // A generic projection -> collision edge stays ambiguous while both inputs
+  // are available: one output fits both list_a and list_b.
+  const generic = resolveAutoBindings('proj1', projection, collision)
+  assert.equal(generic.status, 'ambiguous')
+  assert.deepEqual(generic.bindings, {})
+  assert.deepEqual(generic.ambiguousInputs, ['list_a', 'list_b'])
+  assert.deepEqual(generic.ambiguousOutputs, ['projected_geometries'])
+
+  // Selecting the target input in the Input Bindings panel resolves the slot.
+  assert.deepEqual(
+    resolveAutoBindings('proj1', projection, collision, { explicitInput: 'list_a' }),
+    {
+      bindings: { list_a: 'proj1.projected_geometries' },
+      status: 'bound',
+      ambiguousInputs: [],
+      ambiguousOutputs: [],
+    },
+  )
+
+  // With one side already bound, the remaining side binds automatically.
+  const halfBound = makeNode('col1', 'collision', { list_a: 'f1.express_ids' })
+  assert.deepEqual(resolveAutoBindings('proj1', projection, halfBound), {
+    bindings: { list_b: 'proj1.projected_geometries' },
+    status: 'bound',
+    ambiguousInputs: [],
+    ambiguousOutputs: [],
+  })
+})
+
 test('resolveAutoBindings handles incompatible wires, model-slot guards, and subworkflow ports', () => {
   const concat = makeNode('s1', 'concat_string')
   const bcf = makeNode('b1', 'bcf_output')
@@ -273,4 +311,60 @@ test('pruneBindingsForRemovedEdges clears stale bindings without disturbing kept
     [{ source: 's1', target: 'sub1', targetHandle: 'input:b' }],
   )
   assert.deepEqual(sub.data.input_bindings, { b: 's1.value' })
+})
+
+test('opening_surface host and space ports wire independently, never guessing', () => {
+  const filter = makeNode('f1', 'ifc_element_filter')
+  const opening = makeNode('op1', 'opening_surface')
+
+  // Wiring to the host port binds only the host input, not the space input.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, opening, { explicitInput: 'express_ids' }),
+    {
+      bindings: { express_ids: 'f1.express_ids' },
+      status: 'bound',
+      ambiguousInputs: [],
+      ambiguousOutputs: [],
+    },
+  )
+
+  // Wiring to the space port is ambiguous (both filter outputs are compatible)
+  // so the editor never silently picks one — the user chooses in the panel.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, opening, { explicitInput: 'space_express_ids' }),
+    {
+      bindings: {},
+      status: 'ambiguous',
+      ambiguousInputs: ['space_express_ids'],
+      ambiguousOutputs: ['express_ids', 'guids'],
+    },
+  )
+})
+
+test('get_element_creation_position_door element and space ports wire independently', () => {
+  const filter = makeNode('f1', 'ifc_element_filter')
+  const door = makeNode('d1', 'get_element_creation_position_door')
+
+  // Wiring to the element port binds only express_ids, not the space input.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, door, { explicitInput: 'express_ids' }),
+    {
+      bindings: { express_ids: 'f1.express_ids' },
+      status: 'bound',
+      ambiguousInputs: [],
+      ambiguousOutputs: [],
+    },
+  )
+
+  // Wiring to the space port is ambiguous (both filter outputs are compatible)
+  // so the editor never silently picks one — the user chooses in the panel.
+  assert.deepEqual(
+    resolveAutoBindings('f1', filter, door, { explicitInput: 'space_express_ids' }),
+    {
+      bindings: {},
+      status: 'ambiguous',
+      ambiguousInputs: ['space_express_ids'],
+      ambiguousOutputs: ['express_ids', 'guids'],
+    },
+  )
 })
