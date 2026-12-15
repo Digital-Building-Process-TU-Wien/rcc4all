@@ -75,8 +75,15 @@ const router = useRouter()
 const store = useFlowStore()
 const toast = useToast()
 const { getWorkflowProvider } = useEditorSources()
+const { editorToolbarWidgets } = useAppExtensions()
 
 const { hasNodes, nodeCount, viewport, breadcrumbs, sourceContext } = storeToRefs(store)
+
+const showFallbackSourceContext = computed(() => {
+  if (!sourceContext.value)
+    return false
+  return !editorToolbarWidgets.value.some(widget => widget.handlesSourceId === sourceContext.value?.sourceId)
+})
 const { setNodes, setEdges, fitView } = store
 const nodes = computed(() => Object.values(store.nodesById))
 
@@ -400,8 +407,13 @@ async function runWorkflow() {
                 <ModelBar />
               </div>
               <div class="flex shrink-0 items-center gap-2 px-4">
+                <component
+                  :is="widget.component"
+                  v-for="widget in editorToolbarWidgets"
+                  :key="widget.id"
+                />
                 <div
-                  v-if="sourceContext"
+                  v-if="showFallbackSourceContext && sourceContext"
                   class="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
                 >
                   <UIcon name="i-lucide-link" class="size-3.5 shrink-0" />

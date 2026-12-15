@@ -66,6 +66,8 @@ export const useFlowStore = defineStore('flow', () => {
   // Path or opaque reference of the workflow file last loaded/saved.
   const activeWorkflowPath = ref<string | null>(null)
   const activeWorkflowSourceId = ref<string | null>(null)
+  const isWorkflowDirty = ref(false)
+  let suppressDirtyTracking = false
   // UI-only display labels keyed by opaque file ref (never exported to runner JSON).
   const fileDisplayLabels = ref<Record<string, string>>({})
   // The `main` slot is always present but starts unassigned; no file is implied.
@@ -315,11 +317,20 @@ export const useFlowStore = defineStore('flow', () => {
   }
 
   function hydrate(rawWorkflow: unknown) {
-    const hydrated = hydrateWorkflow(rawWorkflow)
-    scopeStack.value = [hydrated.rootFrame]
-    loadScope(hydrated.rootFrame)
-    // Loading a file replaces the canvas, so inherited model slots must not linger.
-    files.value = hydrated.files
+    suppressDirtyTracking = true
+    try {
+      const hydrated = hydrateWorkflow(rawWorkflow)
+      scopeStack.value = [hydrated.rootFrame]
+      loadScope(hydrated.rootFrame)
+      // Loading a file replaces the canvas, so inherited model slots must not linger.
+      files.value = hydrated.files
+      isWorkflowDirty.value = false
+    }
+    finally {
+      nextTick(() => {
+        suppressDirtyTracking = false
+      })
+    }
   }
 
   function collectPortNames(exceptNodeId?: string): string[] {
@@ -483,16 +494,40 @@ export const useFlowStore = defineStore('flow', () => {
   }
 
   function clear() {
-    nodesById.value = {}
-    edges.value = []
-    viewport.value = { x: 0, y: 0, zoom: 1 }
-    workflowData.value = null
-    scopeStack.value = [
-      { nodeId: null, label: '', nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
-    ]
-    activeWorkflowPath.value = null
-    activeWorkflowSourceId.value = null
+    suppressDirtyTracking = true
+    try {
+      nodesById.value = {}
+      edges.value = []
+      viewport.value = { x: 0, y: 0, zoom: 1 }
+      workflowData.value = null
+      scopeStack.value = [
+        { nodeId: null, label: '', nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+      ]
+      activeWorkflowPath.value = null
+      activeWorkflowSourceId.value = null
+      isWorkflowDirty.value = false
+    }
+    finally {
+      nextTick(() => {
+        suppressDirtyTracking = false
+      })
+    }
   }
+
+  function markWorkflowSaved() {
+    isWorkflowDirty.value = false
+  }
+
+  watch(
+    [nodesById, edges, files],
+    () => {
+      if (suppressDirtyTracking)
+        return
+      if (hasNodes.value || activeWorkflowPath.value)
+        isWorkflowDirty.value = true
+    },
+    { deep: true },
+  )
 
   function setActiveWorkflowPath(path: string | null) {
     activeWorkflowPath.value = path
@@ -641,11 +676,13 @@ export const useFlowStore = defineStore('flow', () => {
     extractToSubworkflow,
     activeWorkflowPath,
     activeWorkflowSourceId,
+    isWorkflowDirty,
     sourceContext,
     executionMeta,
     fileDisplayLabels,
     setActiveWorkflowPath,
     setActiveWorkflowSourceId,
+    markWorkflowSaved,
     setSourceContext,
     setExecutionMeta,
     setFileDisplayLabel,

@@ -67,6 +67,15 @@ const loadingFile = ref(false)
 const importInputRef = ref<HTMLInputElement | null>(null)
 const importedFileName = ref('')
 const importedWorkflow = ref<WorkflowPayload | null>(null)
+const isDraggingJson = ref(false)
+
+const activeWorkflowDisplayName = computed(() => {
+  if (!store.activeWorkflowPath)
+    return ''
+  return store.activeWorkflowPath.split('/').pop() ?? store.activeWorkflowPath
+})
+
+const isVersionedSaveProvider = computed(() => activeSaveProvider.value?.versioned === true)
 
 const saveOpen = ref(false)
 const saving = ref(false)
@@ -164,13 +173,7 @@ function triggerJsonImport() {
   importInputRef.value?.click()
 }
 
-async function handleJsonImportChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file)
-    return
-
+async function processImportedJsonFile(file: File) {
   loadError.value = ''
   try {
     const raw = await file.text()
@@ -189,6 +192,23 @@ async function handleJsonImportChange(event: Event) {
     importedWorkflow.value = null
     loadError.value = t('workflowFiles.invalidJsonWorkflow')
   }
+}
+
+async function handleJsonImportChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file)
+    return
+  await processImportedJsonFile(file)
+}
+
+async function handleJsonDrop(event: DragEvent) {
+  isDraggingJson.value = false
+  const file = event.dataTransfer?.files?.[0]
+  if (!file)
+    return
+  await processImportedJsonFile(file)
 }
 
 const canConfirmLoad = computed(() => {
@@ -273,6 +293,7 @@ async function confirmSave() {
     downloadWorkflowJson(filename)
     store.setActiveWorkflowPath(filename)
     store.setActiveWorkflowSourceId(provider.id)
+    store.markWorkflowSaved()
     saveOpen.value = false
     toast.add({
       title: t('workflowFiles.downloaded'),
@@ -300,10 +321,14 @@ async function confirmSave() {
     })
     store.setActiveWorkflowPath(result.label)
     store.setActiveWorkflowSourceId(provider.id)
+    store.markWorkflowSaved()
     saveOpen.value = false
+    const description = result.revisionNumber
+      ? `${result.label} (Rev ${result.revisionNumber})`
+      : result.label
     toast.add({
       title: t('workflowFiles.saved'),
-      description: result.label,
+      description,
       color: 'success',
     })
   }
@@ -324,6 +349,19 @@ async function confirmSave() {
 
 <template>
   <div class="flex items-center gap-2">
+    <div
+      v-if="activeWorkflowDisplayName"
+      class="hidden items-center gap-1.5 rounded-lg border border-default bg-surface/60 px-2.5 py-1 text-xs text-muted xl:flex"
+      :title="store.isWorkflowDirty ? `${store.activeWorkflowPath} (${t('workflowFiles.unsavedChanges')})` : (store.activeWorkflowPath ?? undefined)"
+    >
+      <UIcon name="i-lucide-file-json" class="size-3.5 shrink-0 text-muted" />
+      <span class="max-w-36 truncate font-medium text-default">{{ activeWorkflowDisplayName }}</span>
+      <span
+        v-if="store.isWorkflowDirty"
+        class="size-2 shrink-0 rounded-full bg-warning"
+        :aria-label="t('workflowFiles.unsavedChanges')"
+      />
+    </div>
     <UButton
       color="neutral"
       variant="outline"
@@ -378,7 +416,13 @@ async function confirmSave() {
             class="hidden"
             @change="handleJsonImportChange"
           >
-          <div class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-default bg-surface/50 px-4 py-6 text-center">
+          <div
+            class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center transition-colors"
+            :class="isDraggingJson ? 'border-primary bg-primary/10' : 'border-default bg-surface/50'"
+            @dragover.prevent="isDraggingJson = true"
+            @dragleave="isDraggingJson = false"
+            @drop.prevent="handleJsonDrop"
+          >
             <UIcon name="i-lucide-file-json" class="size-6 text-muted" />
             <p class="text-sm text-muted">
               {{ t('workflowFiles.importHint') }}
@@ -452,11 +496,12 @@ async function confirmSave() {
           />
         </div>
 
-        <UFormField :label="t('workflowFiles.nameLabel')">
+        <UFormField :label="t('workflowFiles.nameLabel')" :error="nameError || undefined">
           <UInput
             v-model="saveName"
             :placeholder="t('workflowFiles.namePlaceholder')"
             autofocus
+            class="w-full"
             @keydown.enter="confirmSave"
           />
         </UFormField>
@@ -512,7 +557,7 @@ async function confirmSave() {
               {{ t('workflowFiles.existingFiles') }}
             </p>
             <p class="text-xs text-muted">
-              {{ t('workflowFiles.existingFilesHint') }}
+              {{ isVersionedSaveProvider ? t('workflowFiles.existingFilesVersionedHint') : t('workflowFiles.existingFilesHint') }}
             </p>
           </div>
           <WorkflowFileBrowser
@@ -522,6 +567,7 @@ async function confirmSave() {
             mode="files"
             :selected="selectedExistingPath"
             :refresh-token="saveRefreshToken"
+            :latest-only="true"
             @select="selectExistingFile"
           />
         </div>
@@ -529,9 +575,9 @@ async function confirmSave() {
         <UAlert v-if="saveError" color="error" :title="saveError" />
         <UAlert
           v-else-if="overwrite && activeSaveProvider?.mode === 'browse'"
-          color="warning"
+          :color="isVersionedSaveProvider ? 'info' : 'warning'"
           variant="subtle"
-          :title="t('workflowFiles.overwriteHint')"
+          :title="isVersionedSaveProvider ? t('workflowFiles.newRevisionHint') : t('workflowFiles.overwriteHint')"
         />
       </div>
     </template>
@@ -546,7 +592,9 @@ async function confirmSave() {
         color="primary"
         :label="activeSaveProvider?.mode === 'browser-file'
           ? t('workflowFiles.download')
-          : (overwrite ? t('workflowFiles.overwrite') : t('workflowFiles.save'))"
+          : (overwrite
+            ? (isVersionedSaveProvider ? t('workflowFiles.saveNewRevision') : t('workflowFiles.overwrite'))
+            : t('workflowFiles.save'))"
         :loading="saving"
         :disabled="!!nameError"
         @click="confirmSave"

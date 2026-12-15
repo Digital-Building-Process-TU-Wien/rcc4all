@@ -16,10 +16,7 @@ export default defineEventHandler(async () => {
   }
   catch (error) {
     if (isMissingPathError(error)) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: '.dev-files folder not found',
-      })
+      return { files: [] }
     }
 
     throw error

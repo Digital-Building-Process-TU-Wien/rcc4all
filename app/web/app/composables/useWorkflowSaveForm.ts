@@ -6,8 +6,12 @@ import { useFlowStore } from '~/stores/flow'
 const NAME_RE = /^[^<>:"/\\|?*]+$/
 const FOLDER_RE = /^[^<>:"\\|?*]*$/
 const JSON_EXTENSION_RE = /\.json$/i
-const TIMESTAMP_SEPARATOR_RE = /[:T]/g
 const EDGE_SLASH_RE = /^\/+|\/+$/g
+
+function formatLocalTimestamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}-${pad(date.getMinutes())}`
+}
 
 function hasControlCharacters(value: string): boolean {
   for (const char of value) {
@@ -38,6 +42,7 @@ export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
   const folder = ref(DEFAULT_WORKFLOW_DIR)
   const overwrite = ref(false)
   const selectedExistingPath = ref('')
+  const selectedExistingTarget = ref('')
   const error = ref('')
 
   const normalizedName = computed(() => name.value.trim().replace(JSON_EXTENSION_RE, ''))
@@ -79,8 +84,7 @@ export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
       if (cleaned && NAME_RE.test(cleaned))
         return cleaned
     }
-    const stamp = new Date().toISOString().slice(0, 16).replace(TIMESTAMP_SEPARATOR_RE, '-')
-    return `workflow-${stamp}`
+    return `workflow-${formatLocalTimestamp(new Date())}`
   }
 
   function defaultFolder(): string {
@@ -97,6 +101,7 @@ export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
     folder.value = defaultFolder()
     overwrite.value = false
     selectedExistingPath.value = ''
+    selectedExistingTarget.value = ''
     error.value = ''
   }
 
@@ -105,7 +110,12 @@ export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
     if (supportsDirectories.value) {
       folder.value = parentDirectory(entry.ref) ?? ''
     }
-    name.value = entry.name.replace(JSON_EXTENSION_RE, '')
+    const cleanName = entry.name.replace(JSON_EXTENSION_RE, '')
+    name.value = cleanName
+    const normalizedDir = supportsDirectories.value
+      ? folder.value.trim().replace(EDGE_SLASH_RE, '')
+      : ''
+    selectedExistingTarget.value = `${normalizedDir ? `${normalizedDir}/` : ''}${cleanName}${WORKFLOW_FILE_EXTENSION}`
     error.value = ''
     overwrite.value = true
   }
@@ -118,12 +128,14 @@ export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
   function markConflict() {
     overwrite.value = true
     selectedExistingPath.value = targetPath.value
+    selectedExistingTarget.value = targetPath.value
   }
 
   watch([name, folder], () => {
     error.value = ''
-    if (targetPath.value !== selectedExistingPath.value) {
+    if (targetPath.value !== selectedExistingTarget.value) {
       selectedExistingPath.value = ''
+      selectedExistingTarget.value = ''
       overwrite.value = false
     }
   })

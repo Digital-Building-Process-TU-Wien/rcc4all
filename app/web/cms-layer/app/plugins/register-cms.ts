@@ -1,4 +1,6 @@
+import { CMS_PROJECT_SOURCE_ID } from '../../shared/utils/cms-refs'
 import CmsHeaderAuth from '../components/CmsHeaderAuth.vue'
+import CmsProjectContextPicker from '../components/CmsProjectContextPicker.vue'
 import {
   createCmsProjectFileSource,
   createCmsProjectWorkflowProvider,
@@ -31,7 +33,7 @@ export default defineNuxtPlugin(async () => {
     return
 
   const cms = useCms()
-  const { registerAppNavItem, registerHeaderWidget } = useAppExtensions()
+  const { registerAppNavItem, registerHeaderWidget, registerEditorToolbarWidget } = useAppExtensions()
 
   registerAppNavItem({
     id: 'cms-projects',
@@ -85,6 +87,13 @@ export default defineNuxtPlugin(async () => {
     id: 'cms-header-auth',
     order: 50,
     component: CmsHeaderAuth,
+  })
+
+  registerEditorToolbarWidget({
+    id: 'cms-project-context-picker',
+    order: 10,
+    handlesSourceId: CMS_PROJECT_SOURCE_ID,
+    component: CmsProjectContextPicker,
   })
 
   const { registerFileSource, registerWorkflowProvider } = useEditorSources()

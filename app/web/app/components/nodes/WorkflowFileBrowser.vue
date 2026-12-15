@@ -15,6 +15,7 @@ interface Props {
   mode?: 'files' | 'directories'
   selected?: string
   refreshToken?: number
+  latestOnly?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -23,6 +24,7 @@ const props = withDefaults(defineProps<Props>(), {
   mode: 'files',
   selected: '',
   refreshToken: 0,
+  latestOnly: false,
 })
 
 const emit = defineEmits<{
@@ -72,9 +74,11 @@ const hasResults = computed(() =>
 const emptyMessage = computed(() => {
   if (query.value.trim())
     return t('workflowFiles.noMatches')
-  return isFileMode.value
-    ? t('workflowFiles.noFiles')
-    : t('workflowFiles.noFolders')
+  if (!isFileMode.value)
+    return t('workflowFiles.noFolders')
+  if (activeProvider.value?.supportsDirectories === false)
+    return t('workflowFiles.noFilesInSource')
+  return t('workflowFiles.noFiles')
 })
 
 function formatDate(value?: string): string {
@@ -105,7 +109,9 @@ async function refresh() {
   pending.value = true
   error.value = ''
   try {
-    listing.value = await provider.list(props.dir, props.context)
+    listing.value = await provider.list(props.dir, props.context, {
+      latestOnly: props.latestOnly,
+    })
   }
   catch (cause) {
     listing.value = null

@@ -305,16 +305,24 @@ async function handleRestore() {
   }
 }
 
+const hardDeleteOpen = ref(false)
+const deletingPermanently = ref(false)
+
 async function handleHardDelete() {
   if (!project.value)
     return
+  deletingPermanently.value = true
   try {
     await cms.hardDeleteProject(project.value.id)
+    hardDeleteOpen.value = false
     toast.add({ title: t('projects.permanentlyDeletedToast'), color: 'success' })
     await router.push('/projects')
   }
   catch (cause) {
     toast.add({ title: getCmsErrorMessage(cause, t('projects.deleteFailed')), color: 'error' })
+  }
+  finally {
+    deletingPermanently.value = false
   }
 }
 </script>
@@ -400,7 +408,7 @@ async function handleHardDelete() {
                   variant="solid"
                   icon="i-lucide-trash-2"
                   :label="t('projects.permanentDelete')"
-                  @click="handleHardDelete"
+                  @click="hardDeleteOpen = true"
                 />
               </template>
             </template>
@@ -687,6 +695,31 @@ async function handleHardDelete() {
           :loading="uploading"
           :disabled="!uploadFile"
           @click="submitUpload"
+        />
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="hardDeleteOpen"
+      :title="t('projects.permanentDeleteTitle')"
+      :description="t('projects.permanentDeleteConfirm', { title: project?.title ?? '' })"
+    >
+      <template #body>
+        <UAlert
+          color="error"
+          variant="subtle"
+          icon="i-lucide-alert-triangle"
+          :title="t('projects.permanentDeleteWarning')"
+        />
+      </template>
+      <template #footer="{ close }">
+        <UButton color="neutral" variant="outline" :label="t('groups.cancel')" @click="close" />
+        <UButton
+          color="error"
+          icon="i-lucide-trash-2"
+          :label="t('projects.permanentDelete')"
+          :loading="deletingPermanently"
+          @click="handleHardDelete"
         />
       </template>
     </UModal>

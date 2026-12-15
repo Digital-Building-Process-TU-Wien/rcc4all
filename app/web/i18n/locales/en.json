@@ -15,7 +15,7 @@
   "editorSources": {
     "localDisk": "Local Files",
     "fromComputer": "From Computer",
-    "fromComputerJson": "From Computer (.json)",
+    "fromComputerJson": "Computer (.json)",
     "cmsProject": "Project Files",
     "cmsProjectWorkflows": "Project Workflows",
     "clearContext": "Clear active workspace context"
@@ -171,6 +171,15 @@
     "userFallback": "User #{id}"
   },
   "cms": {
+    "editor": {
+      "selectProject": "Select project",
+      "switchProject": "Switch active project",
+      "pickerTitle": "Workspace project",
+      "pickerDescription": "Attach a project to browse its IFC/IDS files and save or load versioned workflows without losing your canvas.",
+      "detachProject": "Detach project",
+      "manageProjects": "All projects",
+      "openActiveProject": "Open project page"
+    },
     "landing": {
       "openProjects": "Open projects",
       "projectsDescription": "Browse project spaces, versioned IFC/IDS/workflow files, and check run results.",
@@ -294,7 +303,7 @@
     "loadDescription": "Load a workflow JSON from an available source or directly from your computer.",
     "saveTitle": "Save workflow",
     "saveDescription": "Save the current canvas to an available source or download it as a JSON file.",
-    "importHint": "Select a workflow .json file directly from your computer.",
+    "importHint": "Drop a workflow .json file here or choose one from your computer.",
     "chooseJsonFile": "Choose .json file",
     "invalidJsonWorkflow": "The selected file is not a valid workflow JSON.",
     "downloadHint": "Downloads {filename} directly to your computer.",
@@ -309,6 +318,7 @@
     "selectFolder": "Select folder",
     "existingFiles": "Existing files",
     "existingFilesHint": "Pick a file to overwrite it, or type a new name above.",
+    "existingFilesVersionedHint": "Pick an existing workflow to save a new revision, or type a new name above.",
     "noModelWarning": "No main model assigned. The runner needs one, so this workflow will not run until you assign it.",
     "typeWarnings": "This workflow has {count} warning. The runner may reject it until the warning is fixed. | This workflow has {count} warnings. The runner may reject it until the warnings are fixed.",
     "searchFiles": "Search workflow files...",
@@ -317,6 +327,7 @@
     "retry": "Retry",
     "listFailed": "Could not list the folder.",
     "noFiles": "No workflow files in this folder.",
+    "noFilesInSource": "No workflow files saved in this project yet.",
     "noFolders": "No subfolders.",
     "noMatches": "Nothing matches your search.",
     "parentFolder": "Parent folder",
@@ -326,6 +337,9 @@
     "conflict": "A workflow named '{name}' already exists in this folder.",
     "overwrite": "Overwrite",
     "overwriteHint": "Saving again replaces the existing file.",
+    "saveNewRevision": "Save new revision",
+    "newRevisionHint": "Saving appends a new immutable revision to this workflow.",
+    "unsavedChanges": "Unsaved changes",
     "loadFailed": "Could not load the workflow.",
     "saveFailed": "Could not save the workflow.",
     "loaded": "Workflow loaded",
@@ -393,6 +407,9 @@
     "moveToTrash": "Move to trash",
     "restore": "Restore",
     "permanentDelete": "Delete permanently",
+    "permanentDeleteTitle": "Delete project permanently",
+    "permanentDeleteConfirm": "Permanently delete '{title}'?",
+    "permanentDeleteWarning": "This action cannot be undone. All versioned files, revisions, and workflow runs in this project will be permanently removed.",
     "movedToTrashToast": "Project moved to trash",
     "restoredToast": "Project restored",
     "permanentlyDeletedToast": "Project permanently deleted",
@@ -727,7 +744,7 @@
     },
     "idsChecker": {
       "title": "IDS Checker Node",
-      "description": "Select a local development IDS file.",
+      "description": "Select an IDS specification file from your project, local folder, or computer.",
       "selectedFile": {
         "label": "Selected IDS file",
         "placeholder": "No file selected",
@@ -741,6 +758,8 @@
         "loading": "Loading files...",
         "noFiles": "No IDS files were found in web/.dev-files",
         "noFilesHint": "Please add .ids files in the folder",
+        "noSourceFiles": "No IDS files found in this project.",
+        "noSourceFilesHint": "Upload an .ids file to the project or switch to 'From Computer'.",
         "noMatches": "No filenames match your search.",
         "loadFailed": "Unable to load IDS files.",
         "retry": "Retry",

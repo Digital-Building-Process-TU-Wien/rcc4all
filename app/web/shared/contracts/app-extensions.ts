@@ -25,3 +25,11 @@ export interface AppHeaderWidgetExtension {
   order?: number
   component: Component
 }
+
+export interface AppEditorToolbarWidgetExtension {
+  id: string
+  order?: number
+  /** Optional sourceId rendered by this widget so the editor hides its generic badge for that source. */
+  handlesSourceId?: string
+  component: Component
+}

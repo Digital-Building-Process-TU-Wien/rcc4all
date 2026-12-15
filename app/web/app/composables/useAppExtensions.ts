@@ -1,10 +1,12 @@
 import type {
+  AppEditorToolbarWidgetExtension,
   AppHeaderWidgetExtension,
   AppNavExtension,
 } from '#shared/contracts/app-extensions'
 
 const registeredNavItems = shallowRef<AppNavExtension[]>([])
 const registeredHeaderWidgets = shallowRef<AppHeaderWidgetExtension[]>([])
+const registeredEditorToolbarWidgets = shallowRef<AppEditorToolbarWidgetExtension[]>([])
 
 function sortByOrder<T extends { order?: number }>(items: T[]): T[] {
   return [...items].sort((left, right) => (left.order ?? 100) - (right.order ?? 100))
@@ -32,6 +34,19 @@ export function unregisterHeaderWidget(id: string): void {
   registeredHeaderWidgets.value = registeredHeaderWidgets.value.filter(entry => entry.id !== id)
 }
 
+export function registerEditorToolbarWidget(widget: AppEditorToolbarWidgetExtension): void {
+  const normalized: AppEditorToolbarWidgetExtension = {
+    ...widget,
+    component: markRaw(widget.component),
+  }
+  const remaining = registeredEditorToolbarWidgets.value.filter(entry => entry.id !== widget.id)
+  registeredEditorToolbarWidgets.value = sortByOrder([...remaining, normalized])
+}
+
+export function unregisterEditorToolbarWidget(id: string): void {
+  registeredEditorToolbarWidgets.value = registeredEditorToolbarWidgets.value.filter(entry => entry.id !== id)
+}
+
 export function useAppExtensions() {
   const navItems = computed(() =>
     registeredNavItems.value.filter(item => (item.visible ? item.visible() : true)),
@@ -46,14 +61,18 @@ export function useAppExtensions() {
   )
 
   const headerWidgets = computed(() => registeredHeaderWidgets.value)
+  const editorToolbarWidgets = computed(() => registeredEditorToolbarWidgets.value)
 
   return {
     navItems,
     landingCards,
     headerWidgets,
+    editorToolbarWidgets,
     registerAppNavItem,
     unregisterAppNavItem,
     registerHeaderWidget,
     unregisterHeaderWidget,
+    registerEditorToolbarWidget,
+    unregisterEditorToolbarWidget,
   }
 }

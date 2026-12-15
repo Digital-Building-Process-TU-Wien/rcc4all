@@ -51,9 +51,25 @@ function mapEntriesToFileDescriptors(entries: CmsFileEntryDto[]): EditorFileDesc
   return descriptors
 }
 
-function mapEntriesToWorkflowListing(entries: CmsFileEntryDto[]): WorkflowSourceEntry[] {
+function mapEntriesToWorkflowListing(
+  entries: CmsFileEntryDto[],
+  latestOnly = false,
+): WorkflowSourceEntry[] {
   const files: WorkflowSourceEntry[] = []
   for (const entry of entries) {
+    if (latestOnly) {
+      const latest = entry.latestRevision ?? entry.revisions?.[0]
+      if (!latest)
+        continue
+      files.push({
+        ref: buildCmsRevisionRef(latest.id, latest.filename),
+        name: entry.entryKey,
+        modifiedAt: latest.createdAt,
+        subtitle: `Rev ${latest.revisionNumber} · ${latest.filename}`,
+      })
+      continue
+    }
+
     const revisions = entry.revisions && entry.revisions.length > 0
       ? entry.revisions
       : (entry.latestRevision ? [entry.latestRevision] : [])
@@ -117,8 +133,9 @@ export function createCmsProjectWorkflowProvider(
     mode: 'browse',
     priority: 20,
     supportsDirectories: false,
+    versioned: true,
     isAvailable: context => isEnabled() && parseCmsProjectContextId(context) !== null,
-    async list(_dir, context) {
+    async list(_dir, context, options) {
       const projectId = parseCmsProjectContextId(context)
       if (projectId === null) {
         return {
@@ -133,7 +150,7 @@ export function createCmsProjectWorkflowProvider(
         dir: '',
         parent: null,
         directories: [],
-        files: mapEntriesToWorkflowListing(entries),
+        files: mapEntriesToWorkflowListing(entries, options?.latestOnly === true),
       }
     },
     async load(ref, context) {
@@ -192,6 +209,7 @@ export function createCmsProjectWorkflowProvider(
       return {
         ref: buildCmsRevisionRef(saved.revision.id, saved.revision.filename),
         label: saved.entry.entryKey,
+        revisionNumber: saved.revision.revisionNumber,
       }
     },
   }

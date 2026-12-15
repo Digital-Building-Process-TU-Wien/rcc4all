@@ -15,7 +15,7 @@
   "editorSources": {
     "localDisk": "Lokale Dateien",
     "fromComputer": "Vom Computer",
-    "fromComputerJson": "Vom Computer (.json)",
+    "fromComputerJson": "Computer (.json)",
     "cmsProject": "Projektdateien",
     "cmsProjectWorkflows": "Projekt-Workflows",
     "clearContext": "Aktiven Arbeitsbereich-Kontext entfernen"
@@ -171,6 +171,15 @@
     "userFallback": "Benutzer #{id}"
   },
   "cms": {
+    "editor": {
+      "selectProject": "Projekt wählen",
+      "switchProject": "Aktives Projekt wechseln",
+      "pickerTitle": "Arbeitsbereich-Projekt",
+      "pickerDescription": "Verknüpfen Sie ein Projekt, um dessen IFC-/IDS-Dateien zu nutzen und versionierte Workflows ohne Verlust der Arbeitsfläche zu speichern oder zu laden.",
+      "detachProject": "Projekt trennen",
+      "manageProjects": "Alle Projekte",
+      "openActiveProject": "Projektseite öffnen"
+    },
     "landing": {
       "openProjects": "Projekte öffnen",
       "projectsDescription": "Projektbereiche, versionierte IFC-, IDS- und Workflow-Dateien sowie Prüfergebnisse verwalten.",
@@ -294,7 +303,7 @@
     "loadDescription": "Laden Sie eine Workflow-JSON aus einer verfügbaren Quelle oder direkt von Ihrem Computer.",
     "saveTitle": "Workflow speichern",
     "saveDescription": "Speichern Sie die aktuelle Arbeitsfläche in einer verfügbaren Quelle oder laden Sie sie als JSON-Datei herunter.",
-    "importHint": "Wählen Sie eine Workflow-.json-Datei direkt von Ihrem Computer aus.",
+    "importHint": "Ziehen Sie eine Workflow-.json-Datei hierher oder wählen Sie sie von Ihrem Computer aus.",
     "chooseJsonFile": ".json-Datei wählen",
     "invalidJsonWorkflow": "Die ausgewählte Datei ist keine gültige Workflow-JSON.",
     "downloadHint": "Lädt {filename} direkt auf Ihren Computer herunter.",
@@ -309,6 +318,7 @@
     "selectFolder": "Ordner auswählen",
     "existingFiles": "Vorhandene Dateien",
     "existingFilesHint": "Wählen Sie eine Datei zum Überschreiben oder geben Sie oben einen neuen Namen ein.",
+    "existingFilesVersionedHint": "Wählen Sie einen vorhandenen Workflow für eine neue Revision oder geben Sie oben einen neuen Namen ein.",
     "noModelWarning": "Kein Hauptmodell zugewiesen. Der Runner benötigt eines, daher läuft dieser Workflow erst, wenn Sie eines zuweisen.",
     "typeWarnings": "Dieser Workflow hat {count} Warnung. Der Runner lehnt ihn möglicherweise ab, bis die Warnung behoben ist. | Dieser Workflow hat {count} Warnungen. Der Runner lehnt ihn möglicherweise ab, bis die Warnungen behoben sind.",
     "searchFiles": "Workflow-Dateien durchsuchen...",
@@ -317,6 +327,7 @@
     "retry": "Erneut versuchen",
     "listFailed": "Der Ordner konnte nicht gelesen werden.",
     "noFiles": "Keine Workflow-Dateien in diesem Ordner.",
+    "noFilesInSource": "In diesem Projekt sind noch keine Workflow-Dateien gespeichert.",
     "noFolders": "Keine Unterordner.",
     "noMatches": "Keine Treffer für Ihre Suche.",
     "parentFolder": "Übergeordneter Ordner",
@@ -326,6 +337,9 @@
     "conflict": "Ein Workflow namens '{name}' existiert bereits in diesem Ordner.",
     "overwrite": "Überschreiben",
     "overwriteHint": "Erneutes Speichern ersetzt die vorhandene Datei.",
+    "saveNewRevision": "Neue Revision speichern",
+    "newRevisionHint": "Beim Speichern wird eine neue unveränderliche Revision zu diesem Workflow hinzugefügt.",
+    "unsavedChanges": "Ungespeicherte Änderungen",
     "loadFailed": "Der Workflow konnte nicht geladen werden.",
     "saveFailed": "Der Workflow konnte nicht gespeichert werden.",
     "loaded": "Workflow geladen",
@@ -393,6 +407,9 @@
     "moveToTrash": "In Papierkorb verschieben",
     "restore": "Wiederherstellen",
     "permanentDelete": "Endgültig löschen",
+    "permanentDeleteTitle": "Projekt endgültig löschen",
+    "permanentDeleteConfirm": "'{title}' endgültig löschen?",
+    "permanentDeleteWarning": "Diese Aktion kann nicht rückgängig gemacht werden. Alle versionierten Dateien, Revisionen und Workflow-Läufe dieses Projekts werden dauerhaft entfernt.",
     "movedToTrashToast": "Projekt in den Papierkorb verschoben",
     "restoredToast": "Projekt wiederhergestellt",
     "permanentlyDeletedToast": "Projekt endgültig gelöscht",
@@ -727,7 +744,7 @@
     },
     "idsChecker": {
       "title": "IDS Checker Node",
-      "description": "Wählen Sie eine lokale IDS-Entwicklungsdatei aus.",
+      "description": "Wählen Sie eine IDS-Spezifikationsdatei aus Ihrem Projekt, dem lokalen Ordner oder von Ihrem Computer aus.",
       "selectedFile": {
         "label": "Ausgewählte IDS-Datei",
         "placeholder": "Keine Datei ausgewählt",
@@ -741,6 +758,8 @@
         "loading": "Lade Dateien...",
         "noFiles": "Keine IDS-Dateien wurden in web/.dev-files gefunden",
         "noFilesHint": "Bitte fügen Sie .ids-Dateien im Ordner",
+        "noSourceFiles": "Keine IDS-Dateien in diesem Projekt gefunden.",
+        "noSourceFilesHint": "Laden Sie eine .ids-Datei ins Projekt hoch oder wechseln Sie zu 'Vom Computer'.",
         "noMatches": "Keine Dateinamen entsprechen Ihrer Suche.",
         "loadFailed": "IDS-Dateien konnten nicht geladen werden.",
         "retry": "Wiederholen",

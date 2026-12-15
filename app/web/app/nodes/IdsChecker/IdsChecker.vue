@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EditorFileDescriptor, EditorFileSource } from '#shared/contracts/editor-sources'
 import type { SchemaNodeType } from '~/schemas'
+import { LOCAL_DISK_SOURCE_ID } from '~/composables/useEditorSources'
 import { useScopedNode } from '~/composables/useScopedNode'
 import { useFlowStore } from '~/stores/flow'
 
@@ -34,6 +35,8 @@ const uploadInputRef = ref<HTMLInputElement | null>(null)
 const activeSource = computed<EditorFileSource | undefined>(() =>
   availableSources.value.find(source => source.id === activeSourceId.value) ?? availableSources.value[0],
 )
+
+const isLocalDiskSource = computed(() => activeSource.value?.id === LOCAL_DISK_SOURCE_ID)
 
 const selectedFileRef = computed(() => node.value.data?.settings?.ids_file ?? '')
 const selectedFileLabel = computed(() => {
@@ -247,8 +250,14 @@ const reportFormat = computed({
           </div>
 
           <div v-else-if="!idsFiles.length" class="px-2 py-3 text-sm text-slate-500">
-            {{ t('node.idsChecker.fileList.noFiles') }}<br>
-            {{ t('node.idsChecker.fileList.noFilesHint') }} <span class="font-mono text-slate-700">web/.dev-files</span>
+            <template v-if="isLocalDiskSource">
+              {{ t('node.idsChecker.fileList.noFiles') }}<br>
+              {{ t('node.idsChecker.fileList.noFilesHint') }} <span class="font-mono text-slate-700">web/.dev-files</span>
+            </template>
+            <template v-else>
+              {{ t('node.idsChecker.fileList.noSourceFiles') }}<br>
+              {{ t('node.idsChecker.fileList.noSourceFilesHint') }}
+            </template>
           </div>
 
           <div v-else-if="!filteredFiles.length" class="px-2 py-3 text-sm text-slate-500">

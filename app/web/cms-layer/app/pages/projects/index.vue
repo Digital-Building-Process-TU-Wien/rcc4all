@@ -28,6 +28,14 @@ const createForm = reactive({
 const creating = ref(false)
 const createError = ref('')
 const mutatingId = ref<number | null>(null)
+const hardDeleteTarget = ref<CmsProjectDto | null>(null)
+const hardDeleteOpen = computed({
+  get: () => hardDeleteTarget.value !== null,
+  set: (open: boolean) => {
+    if (!open)
+      hardDeleteTarget.value = null
+  },
+})
 
 const manageableGroupIds = computed(() => new Set(
   groups.value.filter(group => group.canManage).map(group => group.id),
@@ -202,10 +210,18 @@ async function handleRestore(project: CmsProjectDto) {
   }
 }
 
-async function handleHardDelete(project: CmsProjectDto) {
+function requestHardDelete(project: CmsProjectDto) {
+  hardDeleteTarget.value = project
+}
+
+async function confirmHardDelete() {
+  const project = hardDeleteTarget.value
+  if (!project)
+    return
   mutatingId.value = project.id
   try {
     await cms.hardDeleteProject(project.id)
+    hardDeleteTarget.value = null
     toast.add({ title: t('projects.permanentlyDeletedToast'), description: project.title, color: 'success' })
     await loadData()
   }
@@ -371,7 +387,7 @@ async function handleHardDelete(project: CmsProjectDto) {
                   icon="i-lucide-trash-2"
                   :title="t('projects.permanentDelete')"
                   :loading="mutatingId === project.id"
-                  @click="handleHardDelete(project)"
+                  @click="requestHardDelete(project)"
                 />
               </template>
             </template>
@@ -416,6 +432,31 @@ async function handleHardDelete(project: CmsProjectDto) {
           :loading="creating"
           :disabled="!createForm.title.trim() || !createForm.groupId"
           @click="submitCreate"
+        />
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="hardDeleteOpen"
+      :title="t('projects.permanentDeleteTitle')"
+      :description="t('projects.permanentDeleteConfirm', { title: hardDeleteTarget?.title ?? '' })"
+    >
+      <template #body>
+        <UAlert
+          color="error"
+          variant="subtle"
+          icon="i-lucide-alert-triangle"
+          :title="t('projects.permanentDeleteWarning')"
+        />
+      </template>
+      <template #footer="{ close }">
+        <UButton color="neutral" variant="outline" :label="t('groups.cancel')" @click="close" />
+        <UButton
+          color="error"
+          icon="i-lucide-trash-2"
+          :label="t('projects.permanentDelete')"
+          :loading="mutatingId !== null && mutatingId === hardDeleteTarget?.id"
+          @click="confirmHardDelete"
         />
       </template>
     </UModal>

@@ -79,6 +79,13 @@ export interface SaveWorkflowSourceRequest {
 export interface SavedWorkflowSource {
   ref: string
   label: string
+  /** Optional revision number when saved to a versioned backend (e.g. CMS). */
+  revisionNumber?: number
+}
+
+export interface WorkflowListOptions {
+  /** When true, versioned backends should return only the latest entry per logical file (e.g. for Save). */
+  latestOnly?: boolean
 }
 
 export interface WorkflowStorageProvider {
@@ -89,10 +96,16 @@ export interface WorkflowStorageProvider {
   /** Higher values appear earlier in the storage provider selector. */
   priority?: number
   supportsDirectories?: boolean
+  /** True when saving to an existing entry creates a new immutable revision rather than overwriting. */
+  versioned?: boolean
   defaultDir?: string
   rootLabel?: string
   isAvailable: (context?: EditorSourceContext | null) => boolean
-  list?: (dir: string, context?: EditorSourceContext | null) => Promise<WorkflowSourceListing>
+  list?: (
+    dir: string,
+    context?: EditorSourceContext | null,
+    options?: WorkflowListOptions,
+  ) => Promise<WorkflowSourceListing>
   load?: (ref: string, context?: EditorSourceContext | null) => Promise<LoadedWorkflowSource>
   save?: (request: SaveWorkflowSourceRequest) => Promise<SavedWorkflowSource>
 }
