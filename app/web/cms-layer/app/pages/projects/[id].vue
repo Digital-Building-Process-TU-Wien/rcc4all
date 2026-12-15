@@ -223,6 +223,13 @@ async function submitEdit() {
   }
 }
 
+const isUploadingNewVersion = computed(() => {
+  const key = uploadEntryKey.value.trim()
+  if (!key)
+    return false
+  return fileEntries.value.some(entry => entry.type === uploadType.value && entry.entryKey === key)
+})
+
 function openUploadModal(existingEntry?: CmsFileEntryDto) {
   uploadType.value = existingEntry?.type ?? 'IFC'
   uploadEntryKey.value = existingEntry?.entryKey ?? ''
@@ -484,7 +491,8 @@ async function handleHardDelete() {
                 />
                 <UButton
                   v-if="entry.latestRevision"
-                  :href="cms.getFileRevisionDownloadUrl(entry.latestRevision.id)"
+                  :to="cms.getFileRevisionDownloadUrl(entry.latestRevision.id)"
+                  external
                   target="_blank"
                   color="neutral"
                   variant="outline"
@@ -533,7 +541,8 @@ async function handleHardDelete() {
                 <div class="flex items-center gap-2">
                   <span class="text-muted">{{ formatDate(rev.createdAt) }}</span>
                   <UButton
-                    :href="cms.getFileRevisionDownloadUrl(rev.id)"
+                    :to="cms.getFileRevisionDownloadUrl(rev.id)"
+                    external
                     target="_blank"
                     color="neutral"
                     variant="ghost"
@@ -626,7 +635,7 @@ async function handleHardDelete() {
 
     <UModal
       v-model:open="uploadOpen"
-      :title="uploadEntryKey ? t('projects.newVersion') : t('projects.upload')"
+      :title="isUploadingNewVersion ? t('projects.newVersion') : t('projects.upload')"
       :description="t('projects.uploadModalDescription')"
     >
       <template #body>

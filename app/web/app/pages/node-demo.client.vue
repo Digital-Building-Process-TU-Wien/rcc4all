@@ -396,7 +396,7 @@ async function runWorkflow() {
         <template #default>
           <div class="flex h-full min-h-0 flex-col">
             <div class="flex items-stretch border-b border-default bg-elevated">
-              <div class="flex min-w-0 flex-1">
+              <div class="flex min-w-0 flex-1 overflow-x-auto">
                 <ModelBar />
               </div>
               <div class="flex shrink-0 items-center gap-2 px-4">
