@@ -26,7 +26,6 @@
     "@nuxt/fonts": "^0.13.0",
     "@nuxt/ui": "^4.12.0",
     "@nuxtjs/i18n": "^10.6.0",
-    "@payloadcms/sdk": "^3.92.1",
     "@pinia/nuxt": "^0.11.3",
     "@tailwindcss/vite": "^4.1.18",
     "@vue-flow/core": "^1.48.2",
@@ -47,7 +46,6 @@
     "@types/node": "^24.11.1",
     "drizzle-kit": "^0.31.11",
     "json-schema-to-typescript-lite": "^15.0.0",
-    "rcc4all-payload-types": "file:../../shared/cms-types",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "vue-tsc": "^3.3.10"

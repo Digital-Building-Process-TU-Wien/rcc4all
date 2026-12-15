@@ -32,7 +32,6 @@ export default defineNuxtConfig({
     localFilesEnabled: false,
     localUploadDir: '',
     public: {
-      payloadUrl: '',
       localFilesEnabled: false,
     },
   },
