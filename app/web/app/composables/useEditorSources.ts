@@ -1,3 +1,4 @@
+import type { ShallowRef } from 'vue'
 import type {
   EditorFileDescriptor,
   EditorFileKind,
@@ -6,16 +7,32 @@ import type {
   WorkflowStorageProvider,
 } from '#shared/contracts/editor-sources'
 import { DEFAULT_WORKFLOW_DIR, DEV_FILES_LABEL } from '#shared/types/workflow-files'
-import { parseLocalUploadRef } from '#shared/utils/local-upload-ref'
-import { useWorkflowFiles } from '~/composables/useWorkflowFiles'
 
 export const LOCAL_DISK_SOURCE_ID = 'local-disk'
 export const BROWSER_UPLOAD_SOURCE_ID = 'browser-upload'
 export const BROWSER_FILE_PROVIDER_ID = 'browser-file'
 
-const fileSources = shallowRef<EditorFileSource[]>([])
-const workflowProviders = shallowRef<WorkflowStorageProvider[]>([])
-let builtInsInitialized = false
+interface EditorSourcesRegistry {
+  fileSources: ShallowRef<EditorFileSource[]>
+  workflowProviders: ShallowRef<WorkflowStorageProvider[]>
+  builtInsInitialized: boolean
+}
+
+const registriesByApp = new WeakMap<object, EditorSourcesRegistry>()
+
+function getRegistry(): EditorSourcesRegistry {
+  const nuxtApp = useNuxtApp()
+  let registry = registriesByApp.get(nuxtApp)
+  if (!registry) {
+    registry = {
+      fileSources: shallowRef<EditorFileSource[]>([]),
+      workflowProviders: shallowRef<WorkflowStorageProvider[]>([]),
+      builtInsInitialized: false,
+    }
+    registriesByApp.set(nuxtApp, registry)
+  }
+  return registry
+}
 
 function sortByPriority<T extends { priority?: number }>(items: T[]): T[] {
   return [...items].sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0))
@@ -24,8 +41,12 @@ function sortByPriority<T extends { priority?: number }>(items: T[]): T[] {
 function parseFlag(value: unknown): boolean {
   if (typeof value === 'boolean')
     return value
-  if (typeof value === 'string')
-    return value.toLowerCase() === 'true' || value === '1'
+  if (typeof value === 'number')
+    return value === 1
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    return normalized === 'true' || normalized === '1'
+  }
   return false
 }
 
@@ -36,27 +57,31 @@ export function useLocalFilesEnabled() {
 }
 
 export function registerFileSource(source: EditorFileSource): void {
-  const remaining = fileSources.value.filter(entry => entry.id !== source.id)
-  fileSources.value = sortByPriority([...remaining, source])
+  const registry = getRegistry()
+  const remaining = registry.fileSources.value.filter(entry => entry.id !== source.id)
+  registry.fileSources.value = sortByPriority([...remaining, source])
 }
 
 export function unregisterFileSource(id: string): void {
-  fileSources.value = fileSources.value.filter(entry => entry.id !== id)
+  const registry = getRegistry()
+  registry.fileSources.value = registry.fileSources.value.filter(entry => entry.id !== id)
 }
 
 export function registerWorkflowProvider(provider: WorkflowStorageProvider): void {
-  const remaining = workflowProviders.value.filter(entry => entry.id !== provider.id)
-  workflowProviders.value = sortByPriority([...remaining, provider])
+  const registry = getRegistry()
+  const remaining = registry.workflowProviders.value.filter(entry => entry.id !== provider.id)
+  registry.workflowProviders.value = sortByPriority([...remaining, provider])
 }
 
 export function unregisterWorkflowProvider(id: string): void {
-  workflowProviders.value = workflowProviders.value.filter(entry => entry.id !== id)
+  const registry = getRegistry()
+  registry.workflowProviders.value = registry.workflowProviders.value.filter(entry => entry.id !== id)
 }
 
-function ensureBuiltInSources(): void {
-  if (builtInsInitialized)
+function ensureBuiltInSources(registry: EditorSourcesRegistry): void {
+  if (registry.builtInsInitialized)
     return
-  builtInsInitialized = true
+  registry.builtInsInitialized = true
 
   const { listDirectory, loadWorkflow, saveWorkflow } = useWorkflowFiles()
 
@@ -120,7 +145,8 @@ function ensureBuiltInSources(): void {
       formData.append('kind', kind)
       formData.append('file', file)
       const uploaded = await $fetch<{
-        ref: string
+        token: string
+        filename: string
         label: string
         hash: string
         size: number
@@ -129,14 +155,14 @@ function ensureBuiltInSources(): void {
         body: formData,
       })
       return {
-        ref: uploaded.ref,
+        id: `upload:${uploaded.token}`,
+        ref: uploaded.filename,
         label: uploaded.label,
         hash: uploaded.hash,
+        executionBinding: {
+          localUploadToken: uploaded.token,
+        },
       }
-    },
-    formatRefLabel(ref) {
-      const parsed = parseLocalUploadRef(ref)
-      return parsed ? parsed.filename : null
     },
   })
 
@@ -199,13 +225,14 @@ function ensureBuiltInSources(): void {
 }
 
 export function useEditorSources() {
-  ensureBuiltInSources()
+  const registry = getRegistry()
+  ensureBuiltInSources(registry)
 
   function getFileSources(
     kind: EditorFileKind,
     context?: EditorSourceContext | null,
   ): EditorFileSource[] {
-    return fileSources.value.filter(
+    return registry.fileSources.value.filter(
       source => source.kinds.includes(kind) && source.isAvailable(context),
     )
   }
@@ -213,14 +240,14 @@ export function useEditorSources() {
   function getWorkflowProviders(
     context?: EditorSourceContext | null,
   ): WorkflowStorageProvider[] {
-    return workflowProviders.value.filter(provider => provider.isAvailable(context))
+    return registry.workflowProviders.value.filter(provider => provider.isAvailable(context))
   }
 
   function getWorkflowProvider(
     id: string,
     context?: EditorSourceContext | null,
   ): WorkflowStorageProvider | undefined {
-    return workflowProviders.value.find(
+    return registry.workflowProviders.value.find(
       provider => provider.id === id && provider.isAvailable(context),
     )
   }
@@ -228,7 +255,7 @@ export function useEditorSources() {
   function formatRefLabel(ref: string): string {
     if (!ref)
       return ''
-    for (const source of fileSources.value) {
+    for (const source of registry.fileSources.value) {
       const formatted = source.formatRefLabel?.(ref)
       if (formatted)
         return formatted
@@ -237,8 +264,8 @@ export function useEditorSources() {
   }
 
   return {
-    fileSources,
-    workflowProviders,
+    fileSources: registry.fileSources,
+    workflowProviders: registry.workflowProviders,
     getFileSources,
     getWorkflowProviders,
     getWorkflowProvider,

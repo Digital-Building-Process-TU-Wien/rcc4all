@@ -1,5 +1,9 @@
 import type { EditorFileKind } from '#shared/contracts/editor-sources'
+import { sanitizeUploadFilename } from '#shared/utils/local-upload-ref'
 import { isAllowedExtensionForKind, MAX_LOCAL_UPLOAD_BYTES, saveLocalUpload } from '../utils/local-uploads'
+
+// Allow small multipart boundary overhead above MAX_LOCAL_UPLOAD_BYTES for Content-Length pre-check.
+const MAX_MULTIPART_CONTENT_LENGTH = MAX_LOCAL_UPLOAD_BYTES + 1024 * 1024
 
 function parseKind(value: string | undefined): EditorFileKind | null {
   if (value === 'ifc' || value === 'ids')
@@ -13,6 +17,17 @@ function parseKind(value: string | undefined): EditorFileKind | null {
  * workflows against local `.ifc` / `.ids` files from their own computer.
  */
 export default defineEventHandler(async (event) => {
+  const rawContentLength = getHeader(event, 'content-length')
+  if (rawContentLength) {
+    const contentLength = Number(rawContentLength)
+    if (Number.isFinite(contentLength) && contentLength > MAX_MULTIPART_CONTENT_LENGTH) {
+      throw createError({
+        statusCode: 413,
+        statusMessage: 'Uploaded file exceeds maximum allowed size',
+      })
+    }
+  }
+
   const parts = await readMultipartFormData(event)
   if (!parts || parts.length === 0) {
     throw createError({
@@ -39,10 +54,11 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  if (!isAllowedExtensionForKind(kind, filePart.filename)) {
+  const safeName = sanitizeUploadFilename(filePart.filename)
+  if (!safeName || !isAllowedExtensionForKind(kind, safeName)) {
     throw createError({
       statusCode: 400,
-      statusMessage: `Expected a .${kind} file`,
+      statusMessage: `Expected a valid .${kind} file`,
     })
   }
 
@@ -63,7 +79,7 @@ export default defineEventHandler(async (event) => {
   const runtimeConfig = useRuntimeConfig()
   const saved = await saveLocalUpload({
     kind,
-    filename: filePart.filename,
+    filename: safeName,
     data: filePart.data,
     rootDir: typeof runtimeConfig.localUploadDir === 'string' && runtimeConfig.localUploadDir
       ? runtimeConfig.localUploadDir
@@ -71,7 +87,8 @@ export default defineEventHandler(async (event) => {
   })
 
   return {
-    ref: saved.ref,
+    token: saved.token,
+    filename: saved.filename,
     label: saved.label,
     hash: saved.hash,
     size: saved.size,

@@ -1,7 +1,7 @@
 import type { CmsRole } from '../../shared/types/cms'
 import type { CmsDb } from '../db'
 import type { CmsUserRecord } from '../db/schema'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { groupMemberships, groups } from '../db/schema'
 
 export const MAX_GROUP_DEPTH = 5
@@ -51,9 +51,19 @@ export async function getPublicGroupIds(db: DbOrTx): Promise<number[]> {
   const rows = await db
     .select({ id: groups.id })
     .from(groups)
-    .where(eq(groups.title, PUBLIC_GROUP_TITLE))
+    .where(and(eq(groups.title, PUBLIC_GROUP_TITLE), isNull(groups.parentId)))
 
   return rows.map(row => row.id)
+}
+
+/** Returns all group IDs where `userId` has any direct membership (member or admin). */
+export async function getUserMembershipGroupIds(db: DbOrTx, userId: number): Promise<number[]> {
+  const rows = await db
+    .select({ groupId: groupMemberships.groupId })
+    .from(groupMemberships)
+    .where(eq(groupMemberships.userId, userId))
+
+  return Array.from(new Set(rows.map(row => row.groupId)))
 }
 
 /** Returns all group IDs readable by `actor` (including anonymous `'public'`). */

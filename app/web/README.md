@@ -60,7 +60,7 @@ The saved file is the runner payload (`{ files, nodes, edges }`) plus each node'
 All CMS pages, components, Nitro REST APIs, Drizzle SQLite schema, auth, file storage, and node-editor providers live inside [cms-layer/](./cms-layer) and are loaded via `extends` in [nuxt.config.ts](./nuxt.config.ts):
 
 - **Disabled by default (`NUXT_CMS_ENABLED=false`)**: `/api/cms/**` returns `404`, the CMS plugin is a no-op, zero `.cms-data/` files are created, and local `.dev-files` plus browser `.json`/`.ifc`/`.ids` loading work standalone.
-- **Enabled (`NUXT_CMS_ENABLED=true` & `NUXT_PUBLIC_CMS_ENABLED=true`)**: run `npm run cms:seed` once to seed demo accounts (`super@rcc4all.dev`, `group@rcc4all.dev`, `member@rcc4all.dev`, password `1234`), groups, and sample projects.
+- **Enabled (`NUXT_CMS_ENABLED=true` & `NUXT_PUBLIC_CMS_ENABLED=true`)**: run `npm run cms:seed` once to seed demo accounts (`super@test.com`, `admin@test.com`, `group@test.com`, `user@test.com`, password `1234`), groups, and sample projects.
 - **Stripped at build time (`NUXT_CMS_LAYER=false`)**: excludes `./cms-layer` from Nuxt completely.
 
 ## Development Workflow

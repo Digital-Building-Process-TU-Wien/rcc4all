@@ -51,7 +51,10 @@ export async function createCmsDb(url: string): Promise<CmsDbHandle> {
 export function getCmsDbHandle(): Promise<CmsDbHandle> {
   if (!cachedHandlePromise) {
     const url = getCmsDbUrl()
-    cachedHandlePromise = createCmsDb(url)
+    cachedHandlePromise = createCmsDb(url).catch((error) => {
+      cachedHandlePromise = null
+      throw error
+    })
   }
   return cachedHandlePromise
 }

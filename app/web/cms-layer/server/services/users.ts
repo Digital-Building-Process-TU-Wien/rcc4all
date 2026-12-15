@@ -6,7 +6,7 @@ import { groupMemberships, groups, users } from '../db/schema'
 import {
   getAdminGroupIds,
   getSharedGroupUserIds,
-  getUserIdsInGroups,
+  getUserMembershipGroupIds,
   isGroupAdmin,
   isSuperAdmin,
 } from '../utils/access'
@@ -210,10 +210,19 @@ export async function updateUser(
       if (isSuperAdmin(target) || isGroupAdmin(target)) {
         throw new CmsServiceError(403, 'Group admins cannot update privileged users')
       }
-      const adminGroupIds = await getAdminGroupIds(db, actor.id)
-      const managedUserIds = await getUserIdsInGroups(db, adminGroupIds)
-      if (!managedUserIds.includes(target.id)) {
+      const [adminGroupIds, targetGroupIds] = await Promise.all([
+        getAdminGroupIds(db, actor.id),
+        getUserMembershipGroupIds(db, target.id),
+      ])
+      const adminGroupSet = new Set(adminGroupIds)
+      if (targetGroupIds.length === 0 || !targetGroupIds.some(id => adminGroupSet.has(id))) {
         throw new CmsServiceError(403, 'You can only update users in groups you administer')
+      }
+      if (!targetGroupIds.every(id => adminGroupSet.has(id))) {
+        throw new CmsServiceError(
+          403,
+          'You cannot update users who also belong to groups outside your administration',
+        )
       }
     }
 

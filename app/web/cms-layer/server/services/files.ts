@@ -11,7 +11,7 @@ import type {
   CmsUserRecord,
 } from '../db/schema'
 import type { CmsFileStorage } from '../utils/storage'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { sanitizeUploadFilename } from '../../../shared/utils/local-upload-ref'
 import { fileEntries, fileRevisions, projects } from '../db/schema'
@@ -21,6 +21,26 @@ import { buildRevisionStoragePath, defaultCmsFileStorage } from '../utils/storag
 import { canManageProject } from './projects'
 
 export const MAX_CMS_UPLOAD_BYTES = 256 * 1024 * 1024
+
+const uploadTxQueueByDb = new WeakMap<CmsDb, Promise<void>>()
+
+async function withDbWriteLock<T>(db: CmsDb, fn: () => Promise<T>): Promise<T> {
+  const previous = uploadTxQueueByDb.get(db) ?? Promise.resolve()
+  let release!: () => void
+  const next = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const tail = previous.then(() => next)
+  uploadTxQueueByDb.set(db, tail)
+
+  await previous
+  try {
+    return await fn()
+  }
+  finally {
+    release()
+  }
+}
 
 export function toFileRevisionDto(record: CmsFileRevisionRecord): CmsFileRevisionDto {
   return {
@@ -177,83 +197,126 @@ export async function uploadProjectFile(
   const sha256 = createHash('sha256').update(input.data).digest('hex')
   const now = new Date().toISOString()
 
-  // 1. Find or create the FileEntry
-  const existingEntries = await db
-    .select()
-    .from(fileEntries)
-    .where(and(eq(fileEntries.projectId, projectId), eq(fileEntries.entryKey, entryKey)))
-    .limit(1)
+  // 1. Find or create the FileEntry atomically so we have an entry ID for storage paths.
+  const { entry, estimatedRevNumber } = await withDbWriteLock(db, () => db.transaction(async (tx) => {
+    const existingEntries = await tx
+      .select()
+      .from(fileEntries)
+      .where(and(eq(fileEntries.projectId, projectId), eq(fileEntries.entryKey, entryKey)))
+      .limit(1)
 
-  let entry = existingEntries[0]
-  if (!entry) {
-    const [createdEntry] = await db
-      .insert(fileEntries)
-      .values({
-        projectId,
-        entryKey,
-        type: input.type,
-        meta: input.meta ?? null,
-        latestRevisionId: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning()
-    entry = createdEntry!
-  }
-  else if (entry.type !== input.type) {
-    throw new CmsServiceError(
-      409,
-      `Entry "${entryKey}" already exists with type "${entry.type}"`,
-    )
-  }
+    let resolvedEntry = existingEntries[0]
+    if (resolvedEntry) {
+      if (resolvedEntry.type !== input.type) {
+        throw new CmsServiceError(
+          409,
+          `Entry "${entryKey}" already exists with type "${resolvedEntry.type}"`,
+        )
+      }
+    }
+    else {
+      await tx
+        .insert(fileEntries)
+        .values({
+          projectId,
+          entryKey,
+          type: input.type,
+          meta: input.meta ?? null,
+          latestRevisionId: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
 
-  // 2. Determine next immutable revisionNumber
-  const existingRevs = await db
-    .select()
-    .from(fileRevisions)
-    .where(eq(fileRevisions.fileEntryId, entry.id))
-    .orderBy(desc(fileRevisions.revisionNumber))
+      const [createdOrExisting] = await tx
+        .select()
+        .from(fileEntries)
+        .where(and(eq(fileEntries.projectId, projectId), eq(fileEntries.entryKey, entryKey)))
+        .limit(1)
 
-  const nextRevisionNumber = (existingRevs[0]?.revisionNumber ?? 0) + 1
+      if (createdOrExisting!.type !== input.type) {
+        throw new CmsServiceError(
+          409,
+          `Entry "${entryKey}" already exists with type "${createdOrExisting!.type}"`,
+        )
+      }
+      resolvedEntry = createdOrExisting!
+    }
+
+    const latestRev = await tx
+      .select({ revisionNumber: fileRevisions.revisionNumber })
+      .from(fileRevisions)
+      .where(eq(fileRevisions.fileEntryId, resolvedEntry.id))
+      .orderBy(desc(fileRevisions.revisionNumber))
+      .limit(1)
+
+    return {
+      entry: resolvedEntry,
+      estimatedRevNumber: (latestRev[0]?.revisionNumber ?? 0) + 1,
+    }
+  }))
+
+  // 2. Persist bytes under a unique path first (cannot collide with concurrent revisions).
+  const uniqueToken = randomBytes(6).toString('hex')
   const relativeStoragePath = buildRevisionStoragePath({
     projectId,
     fileEntryId: entry.id,
-    revisionNumber: nextRevisionNumber,
+    revisionNumber: estimatedRevNumber,
     filename: safeFilename,
+    uniqueToken,
   })
 
-  // 3. Persist file bytes to storage first
   await storage.write(relativeStoragePath, input.data)
 
-  // 4. Insert immutable FileRevision & update FileEntry.latestRevisionId
-  const [createdRevision] = await db
-    .insert(fileRevisions)
-    .values({
-      fileEntryId: entry.id,
-      revisionNumber: nextRevisionNumber,
-      filename: safeFilename,
-      storagePath: relativeStoragePath,
-      mimeType: input.mimeType || 'application/octet-stream',
-      filesize: input.data.byteLength,
-      sha256,
-      meta: input.meta ?? null,
-      createdAt: now,
-    })
-    .returning()
+  // 3. Allocate the next revisionNumber & insert atomically inside a serialized transaction.
+  try {
+    const { createdRevision, updatedEntry, allRevisions } = await withDbWriteLock(db, () => db.transaction(async (tx) => {
+      const existingRevs = await tx
+        .select()
+        .from(fileRevisions)
+        .where(eq(fileRevisions.fileEntryId, entry.id))
+        .orderBy(desc(fileRevisions.revisionNumber))
 
-  const [updatedEntry] = await db
-    .update(fileEntries)
-    .set({
-      latestRevisionId: createdRevision!.id,
-      updatedAt: now,
-    })
-    .where(eq(fileEntries.id, entry.id))
-    .returning()
+      const nextRevisionNumber = (existingRevs[0]?.revisionNumber ?? 0) + 1
+      const [created] = await tx
+        .insert(fileRevisions)
+        .values({
+          fileEntryId: entry.id,
+          revisionNumber: nextRevisionNumber,
+          filename: safeFilename,
+          storagePath: relativeStoragePath,
+          mimeType: input.mimeType || 'application/octet-stream',
+          filesize: input.data.byteLength,
+          sha256,
+          meta: input.meta ?? null,
+          createdAt: now,
+        })
+        .returning()
 
-  const allRevisions = [createdRevision!, ...existingRevs]
-  return {
-    entry: toFileEntryDto(updatedEntry!, allRevisions),
-    revision: toFileRevisionDto(createdRevision!),
+      const [updated] = await tx
+        .update(fileEntries)
+        .set({
+          latestRevisionId: created!.id,
+          updatedAt: now,
+        })
+        .where(eq(fileEntries.id, entry.id))
+        .returning()
+
+      return {
+        createdRevision: created!,
+        updatedEntry: updated!,
+        allRevisions: [created!, ...existingRevs],
+      }
+    }))
+
+    return {
+      entry: toFileEntryDto(updatedEntry, allRevisions),
+      revision: toFileRevisionDto(createdRevision),
+    }
+  }
+  catch (error) {
+    await storage.remove(relativeStoragePath)
+    throw error
   }
 }
 

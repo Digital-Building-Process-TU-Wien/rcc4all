@@ -19,7 +19,9 @@ export interface EditorSourceContext {
 }
 
 export interface EditorFileDescriptor {
-  /** Opaque reference stored in workflow JSON (`files[].path` or `ids_file`). */
+  /** Optional unique UI key when multiple items share the same plain filename (e.g. CMS revisions). */
+  id?: string
+  /** Plain relative file path stored in workflow JSON (`files[].path` or `ids_file`). */
   ref: string
   /** Human-readable display label shown in the UI. */
   label: string
@@ -27,6 +29,12 @@ export interface EditorFileDescriptor {
   hash?: string
   /** Optional secondary info (e.g. `.dev-files`, `Rev 3 · 12 MB`, or `Uploaded`). */
   subtitle?: string
+  /**
+   * Optional execution-only binding (e.g. `{ cmsRevisionId: 42 }` or `{ localUploadToken: '...' }`)
+   * passed in `executionMeta` to help the server stage the exact file into the runner workdir.
+   * Never written into the workflow JSON.
+   */
+  executionBinding?: Record<string, unknown>
 }
 
 export interface EditorFileSource {

@@ -2,6 +2,7 @@ import type { Client } from '@libsql/client'
 
 const SCHEMA_STATEMENTS = [
   'PRAGMA foreign_keys = ON',
+  'PRAGMA busy_timeout = 5000',
   `CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT NOT NULL UNIQUE,

@@ -1,10 +1,10 @@
 import {
-  registerExecutionFileResolver,
   registerExecutionResultSink,
+  registerExecutionWorkdirStager,
 } from '../../../server/utils/execution-registry'
 import {
-  createCmsExecutionFileResolver,
   createCmsExecutionResultSink,
+  createCmsExecutionWorkdirStager,
 } from '../utils/execution-hooks'
 
 /**
@@ -13,6 +13,6 @@ import {
  * the CMS guarantees zero SQLite initialization or disk writes.
  */
 export default defineNitroPlugin(() => {
-  registerExecutionFileResolver(createCmsExecutionFileResolver())
+  registerExecutionWorkdirStager(createCmsExecutionWorkdirStager())
   registerExecutionResultSink(createCmsExecutionResultSink())
 })

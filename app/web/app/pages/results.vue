@@ -18,7 +18,7 @@ const results = ref<any>(null)
 const workflowData = computed(() => store.getWorkflowData())
 
 function goBack() {
-  router.push('/')
+  router.push('/node-demo')
 }
 
 function handleExecutionComplete(result: CompleteResult) {

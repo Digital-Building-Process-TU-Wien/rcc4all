@@ -8,10 +8,10 @@ import type {
 } from '../../../shared/contracts/editor-sources'
 import type { CmsFileEntryDto, CmsFileType } from '../../shared/types/cms'
 import type { CmsBackendAdapter } from '../adapters/cms-adapter'
+import { sanitizeUploadFilename } from '#shared/utils/local-upload-ref'
 import {
   buildCmsRevisionRef,
   CMS_PROJECT_SOURCE_ID,
-  formatCmsRevisionRefLabel,
   parseCmsEntryRef,
   parseCmsProjectContextId,
   parseCmsRevisionRef,
@@ -29,7 +29,22 @@ function mapEditorKindToCmsFileType(kind: EditorFileKind): CmsFileType {
   return kind === 'ifc' ? 'IFC' : 'IDS'
 }
 
-function mapEntriesToFileDescriptors(entries: CmsFileEntryDto[]): EditorFileDescriptor[] {
+function resolvePlainWorkflowFilename(
+  entryKey: string,
+  revisionFilename: string,
+  expectedExt: string,
+): string {
+  const safeKey = sanitizeUploadFilename(entryKey)
+  if (safeKey && safeKey.toLowerCase().endsWith(expectedExt))
+    return safeKey
+  return sanitizeUploadFilename(revisionFilename) || safeKey || revisionFilename
+}
+
+function mapEntriesToFileDescriptors(
+  entries: CmsFileEntryDto[],
+  kind: EditorFileKind,
+): EditorFileDescriptor[] {
+  const expectedExt = kind === 'ifc' ? '.ifc' : '.ids'
   const descriptors: EditorFileDescriptor[] = []
   for (const entry of entries) {
     const revisions = entry.revisions && entry.revisions.length > 0
@@ -38,13 +53,18 @@ function mapEntriesToFileDescriptors(entries: CmsFileEntryDto[]): EditorFileDesc
 
     for (const rev of revisions) {
       const isLatest = rev.id === entry.latestRevisionId
+      const plainFilename = resolvePlainWorkflowFilename(entry.entryKey, rev.filename, expectedExt)
       descriptors.push({
-        ref: buildCmsRevisionRef(rev.id, rev.filename),
+        id: `cms-rev:${rev.id}`,
+        ref: plainFilename,
         label: isLatest
           ? entry.entryKey
           : `${entry.entryKey} (Rev ${rev.revisionNumber})`,
         hash: rev.sha256,
         subtitle: `Rev ${rev.revisionNumber} · ${rev.filename} · ${formatFileSize(rev.filesize)}`,
+        executionBinding: {
+          cmsRevisionId: rev.id,
+        },
       })
     }
   }
@@ -111,10 +131,7 @@ export function createCmsProjectFileSource(
       const entries = await adapter.listProjectFiles(projectId, {
         type: mapEditorKindToCmsFileType(kind),
       })
-      return mapEntriesToFileDescriptors(entries)
-    },
-    formatRefLabel(ref) {
-      return formatCmsRevisionRefLabel(ref)
+      return mapEntriesToFileDescriptors(entries, kind)
     },
   }
 }

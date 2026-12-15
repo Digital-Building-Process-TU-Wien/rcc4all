@@ -113,7 +113,15 @@ export function useWorkflowExecution(
       })
 
       if (!response.ok) {
-        throw new Error('Failed to start execution')
+        let message = response.statusText || 'Failed to start execution'
+        try {
+          const body = await response.json() as { statusMessage?: string, message?: string }
+          message = body.statusMessage || body.message || message
+        }
+        catch {
+          // Non-JSON error body; keep statusText fallback.
+        }
+        throw new Error(message)
       }
 
       const reader = response.body?.getReader()
@@ -167,6 +175,7 @@ export function useWorkflowExecution(
               else if (eventType === 'error') {
                 error.value = eventData as ExecutionError
                 status.value = 'error'
+                isRunning.value = false
                 callbacks.onError(eventData)
               }
               else if (eventType === 'complete') {
@@ -196,6 +205,13 @@ export function useWorkflowExecution(
       finally {
         decoder.decode()
         reader.releaseLock()
+        if (isRunning.value) {
+          isRunning.value = false
+          if (status.value === 'running') {
+            status.value = 'error'
+            error.value = error.value ?? { message: 'Execution stream closed unexpectedly' }
+          }
+        }
       }
     }
     catch (e: any) {

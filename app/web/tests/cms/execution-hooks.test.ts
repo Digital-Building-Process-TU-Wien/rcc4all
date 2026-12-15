@@ -4,7 +4,7 @@ import type { CmsUserRecord } from '../../cms-layer/server/db/schema'
 import type { WorkflowPayload } from '../../shared/types/workflow-files'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -18,14 +18,12 @@ import { createUser } from '../../cms-layer/server/services/users'
 import { listProjectWorkflowRuns } from '../../cms-layer/server/services/workflow-runs'
 import { hashPassword } from '../../cms-layer/server/utils/auth'
 import {
-  createCmsExecutionFileResolver,
   createCmsExecutionResultSink,
+  createCmsExecutionWorkdirStager,
 } from '../../cms-layer/server/utils/execution-hooks'
 import { createLocalCmsFileStorage } from '../../cms-layer/server/utils/storage'
 import {
   buildCmsRevisionRef,
-  extractCmsRevisionIdsFromWorkflow,
-  formatCmsRevisionRefLabel,
   parseCmsEntryRef,
   parseCmsProjectContextId,
   parseCmsProjectIdFromMeta,
@@ -35,7 +33,7 @@ import { createExecutionRegistry } from '../../server/utils/execution-registry'
 
 const fakeEvent = {} as H3Event
 
-describe('CMS Editor Refs & Execution Hooks', () => {
+describe('CMS Editor Refs & Execution Workdir Hooks', () => {
   let handle: CmsDbHandle
   let tempRoot: string
   let uploadDir: string
@@ -49,7 +47,9 @@ describe('CMS Editor Refs & Execution Hooks', () => {
   let otherProjectId: number
   let publicProjectId: number
 
-  let ifcRevisionId: number
+  let ifcRevisionV1Id: number
+  let ifcRevisionV1Hash: string
+  let ifcRevisionV2Id: number
   let idsRevisionId: number
   let otherProjectRevisionId: number
   let publicRevisionId: number
@@ -64,6 +64,8 @@ describe('CMS Editor Refs & Execution Hooks', () => {
     tempRoot = await mkdtemp(join(tmpdir(), 'rcc4all-cms-hooks-'))
     uploadDir = join(tempRoot, 'uploads')
     devFilesDir = join(tempRoot, 'dev-files')
+    await mkdir(devFilesDir, { recursive: true })
+    await writeFile(join(devFilesDir, 'local-model.ifc'), 'LOCAL-DISK-IFC', 'utf-8')
     const storage = createLocalCmsFileStorage(uploadDir)
 
     const now = new Date().toISOString()
@@ -126,7 +128,7 @@ describe('CMS Editor Refs & Execution Hooks', () => {
     })
     publicProjectId = pubProj.id
 
-    const ifcUpload = await uploadProjectFile(
+    const ifcV1 = await uploadProjectFile(
       handle.db,
       memberUser,
       projectId,
@@ -135,11 +137,27 @@ describe('CMS Editor Refs & Execution Hooks', () => {
         type: 'IFC',
         filename: 'building.ifc',
         mimeType: 'application/octet-stream',
-        data: Buffer.from('ISO-10303-21;'),
+        data: Buffer.from('ISO-10303-21;V1'),
       },
       storage,
     )
-    ifcRevisionId = ifcUpload.revision.id
+    ifcRevisionV1Id = ifcV1.revision.id
+    ifcRevisionV1Hash = ifcV1.revision.sha256
+
+    const ifcV2 = await uploadProjectFile(
+      handle.db,
+      memberUser,
+      projectId,
+      {
+        entryKey: 'building.ifc',
+        type: 'IFC',
+        filename: 'building.ifc',
+        mimeType: 'application/octet-stream',
+        data: Buffer.from('ISO-10303-21;V2'),
+      },
+      storage,
+    )
+    ifcRevisionV2Id = ifcV2.revision.id
 
     const idsUpload = await uploadProjectFile(
       handle.db,
@@ -150,7 +168,7 @@ describe('CMS Editor Refs & Execution Hooks', () => {
         type: 'IDS',
         filename: 'rules.ids',
         mimeType: 'application/xml',
-        data: Buffer.from('<ids />'),
+        data: Buffer.from('<ids>rules</ids>'),
       },
       storage,
     )
@@ -192,15 +210,12 @@ describe('CMS Editor Refs & Execution Hooks', () => {
     await rm(tempRoot, { recursive: true, force: true })
   })
 
-  it('parses CMS revision refs, entry refs, context IDs, and extracts workflow revisions recursively', () => {
+  it('parses CMS UI navigation refs and execution context metadata', () => {
     const refWithName = buildCmsRevisionRef(42, 'nested/path/model.ifc')
     assert.equal(refWithName, 'cms:rev:42/model.ifc')
     assert.deepEqual(parseCmsRevisionRef(refWithName), { revisionId: 42, filename: 'model.ifc' })
     assert.deepEqual(parseCmsRevisionRef('cms:rev:42'), { revisionId: 42, filename: null })
     assert.equal(parseCmsRevisionRef('cms:rev:0'), null)
-    assert.equal(parseCmsRevisionRef('local-upload:abc/model.ifc'), null)
-    assert.equal(formatCmsRevisionRefLabel(refWithName), 'model.ifc')
-    assert.equal(formatCmsRevisionRefLabel('cms:rev:7'), 'CMS Rev #7')
 
     assert.equal(parseCmsEntryRef('cms:entry:15'), 15)
     assert.equal(parseCmsEntryRef('cms:entry:abc'), null)
@@ -216,38 +231,9 @@ describe('CMS Editor Refs & Execution Hooks', () => {
     assert.equal(parseCmsProjectIdFromMeta({ cmsProjectId: 12 }), 12)
     assert.equal(parseCmsProjectIdFromMeta({ sourceId: 'cms-project', contextId: '14' }), 14)
     assert.equal(parseCmsProjectIdFromMeta({ sourceId: 'other', contextId: '14' }), null)
-
-    const workflow: WorkflowPayload = {
-      files: [
-        { slug: 'main', path: 'cms:rev:10/a.ifc' },
-        { slug: 'local', path: 'plain.ifc' },
-      ],
-      nodes: [
-        {
-          id: 'n1',
-          type: 'ids_checker',
-          settings: { ids_file: 'cms:rev:20/spec.ids' },
-        },
-        {
-          id: 'sub1',
-          type: 'subworkflow',
-          subworkflow: {
-            nodes: [
-              {
-                id: 'n2',
-                type: 'ids_checker',
-                settings: { ids_file: 'cms:rev:30' },
-              },
-            ],
-          },
-        },
-      ],
-      edges: [],
-    }
-    assert.deepEqual(extractCmsRevisionIdsFromWorkflow(workflow), [10, 20, 30])
   })
 
-  it('resolves cms:rev:<id> IFC & IDS references with RBAC while preserving local disk resolution', async () => {
+  it('stages plain local filenames from CMS projects into run workdir with RBAC and version matching', async () => {
     const storage = createLocalCmsFileStorage(uploadDir)
     let currentActor: CmsUserRecord | null = memberUser
     let cmsEnabled = true
@@ -256,59 +242,121 @@ describe('CMS Editor Refs & Execution Hooks', () => {
       devFilesDir,
       localFilesEnabled: () => true,
     })
-    registry.registerFileResolver(createCmsExecutionFileResolver({
+    registry.registerWorkdirStager(createCmsExecutionWorkdirStager({
       isEnabled: () => cmsEnabled,
       getDb: async () => handle.db,
       getActor: async () => currentActor,
       storage,
     }))
 
-    // Authorized member resolves project IFC, project IDS, AND mixes a local disk file in the same workflow
+    // Plain workflow JSON — zero cms:rev: prefixes anywhere!
     const workflow: WorkflowPayload = {
       files: [
-        { slug: 'main', path: buildCmsRevisionRef(ifcRevisionId, 'building.ifc') },
+        { slug: 'main', path: 'building.ifc' },
         { slug: 'local', path: 'local-model.ifc' },
       ],
       nodes: [
         {
           id: 'ids-1',
           type: 'ids_checker',
-          settings: { ids_file: buildCmsRevisionRef(idsRevisionId, 'rules.ids') },
+          settings: { ids_file: 'rules.ids' },
         },
       ],
       edges: [],
     }
 
-    const resolved = await registry.resolveWorkflowRefs(workflow, fakeEvent)
-    const files = resolved.files as Array<{ slug: string, path: string }>
-    const nodes = resolved.nodes as Array<{ settings: { ids_file: string } }>
-    assert.ok(files[0]!.path.startsWith(uploadDir))
-    assert.ok(files[0]!.path.endsWith('building.ifc'))
-    assert.equal(files[1]!.path, join(devFilesDir, 'local-model.ifc'))
-    assert.ok(nodes[0]!.settings.ids_file.startsWith(uploadDir))
-    assert.ok(nodes[0]!.settings.ids_file.endsWith('rules.ids'))
+    // 1. Authorized member stages latest CMS revisions + mixed local disk file
+    const runDir1 = join(tempRoot, 'run-latest')
+    const prepared1 = await registry.prepareWorkdir(
+      runDir1,
+      workflow,
+      { sourceId: 'cms-project', contextId: String(projectId) },
+      fakeEvent,
+    )
+    assert.equal(await readFile(join(runDir1, 'building.ifc'), 'utf-8'), 'ISO-10303-21;V2')
+    assert.equal(await readFile(join(runDir1, 'rules.ids'), 'utf-8'), '<ids>rules</ids>')
+    assert.equal(await readFile(join(runDir1, 'local-model.ifc'), 'utf-8'), 'LOCAL-DISK-IFC')
+    assert.equal(prepared1.stagedMetadata['building.ifc']?.cmsRevisionId, ifcRevisionV2Id)
+    assert.equal(prepared1.stagedMetadata['rules.ids']?.cmsRevisionId, idsRevisionId)
 
-    // Outsider cannot resolve private project revision
+    // 2. Plain workflow with ModelFile.hash matches older V1 revision automatically
+    const runDirHash = join(tempRoot, 'run-hash-v1')
+    const preparedHash = await registry.prepareWorkdir(
+      runDirHash,
+      { files: [{ slug: 'main', path: 'building.ifc', hash: ifcRevisionV1Hash }], nodes: [], edges: [] },
+      { sourceId: 'cms-project', contextId: String(projectId) },
+      fakeEvent,
+    )
+    assert.equal(await readFile(join(runDirHash, 'building.ifc'), 'utf-8'), 'ISO-10303-21;V1')
+    assert.equal(preparedHash.stagedMetadata['building.ifc']?.cmsRevisionId, ifcRevisionV1Id)
+
+    // 3. Explicit fileBindings.cmsRevisionId stages pinned V1 revision; cross-project binding rejected
+    const runDirPinned = join(tempRoot, 'run-pinned-v1')
+    const preparedPinned = await registry.prepareWorkdir(
+      runDirPinned,
+      { files: [{ slug: 'main', path: 'building.ifc' }], nodes: [], edges: [] },
+      {
+        sourceId: 'cms-project',
+        contextId: String(projectId),
+        fileBindings: { 'building.ifc': { cmsRevisionId: ifcRevisionV1Id } },
+      },
+      fakeEvent,
+    )
+    assert.equal(await readFile(join(runDirPinned, 'building.ifc'), 'utf-8'), 'ISO-10303-21;V1')
+    assert.equal(preparedPinned.stagedMetadata['building.ifc']?.cmsRevisionId, ifcRevisionV1Id)
+
+    await assert.rejects(
+      () => registry.prepareWorkdir(
+        join(tempRoot, 'run-cross-project'),
+        { files: [{ slug: 'main', path: 'other.ifc' }], nodes: [], edges: [] },
+        {
+          sourceId: 'cms-project',
+          contextId: String(projectId),
+          fileBindings: { 'other.ifc': { cmsRevisionId: otherProjectRevisionId } },
+        },
+        fakeEvent,
+      ),
+      /does not belong to project/i,
+    )
+
+    // 4. Outsider cannot stage files from private project
     currentActor = outsiderUser
     await assert.rejects(
-      () => registry.resolveFileRef(`cms:rev:${ifcRevisionId}`, 'model', fakeEvent),
+      () => registry.prepareWorkdir(
+        join(tempRoot, 'run-outsider'),
+        { files: [{ slug: 'main', path: 'building.ifc' }], nodes: [], edges: [] },
+        { sourceId: 'cms-project', contextId: String(projectId) },
+        fakeEvent,
+      ),
       /not allowed/i,
     )
 
-    // Anonymous visitor CAN resolve public project revision
+    // 5. Anonymous visitor CAN stage files from public project
     currentActor = null
-    const pubPath = await registry.resolveFileRef(`cms:rev:${publicRevisionId}`, 'model', fakeEvent)
-    assert.ok(pubPath.startsWith(uploadDir))
+    const runDirPub = join(tempRoot, 'run-public')
+    const preparedPub = await registry.prepareWorkdir(
+      runDirPub,
+      { files: [{ slug: 'main', path: 'public.ifc' }], nodes: [], edges: [] },
+      { sourceId: 'cms-project', contextId: String(publicProjectId) },
+      fakeEvent,
+    )
+    assert.equal(await readFile(join(runDirPub, 'public.ifc'), 'utf-8'), 'PUBLIC-IFC')
+    assert.equal(preparedPub.stagedMetadata['public.ifc']?.cmsRevisionId, publicRevisionId)
 
-    // Disabled CMS rejects CMS refs without touching DB
+    // 6. Disabled CMS rejects CMS project staging without touching DB
     cmsEnabled = false
     await assert.rejects(
-      () => registry.resolveFileRef(`cms:rev:${publicRevisionId}`, 'model', fakeEvent),
+      () => registry.prepareWorkdir(
+        join(tempRoot, 'run-disabled'),
+        { files: [{ slug: 'main', path: 'public.ifc' }], nodes: [], edges: [] },
+        { sourceId: 'cms-project', contextId: String(publicProjectId) },
+        fakeEvent,
+      ),
       /CMS is disabled/i,
     )
   })
 
-  it('persists WorkflowRun and Report revision on completion, ignoring non-project inputs and unauthorized/disabled runs', async () => {
+  it('persists WorkflowRun and Report revision from stagedMetadata, ignoring non-project inputs and unauthorized/disabled runs', async () => {
     const storage = createLocalCmsFileStorage(uploadDir)
     let currentActor: CmsUserRecord | null = memberUser
     let cmsEnabled = true
@@ -324,18 +372,16 @@ describe('CMS Editor Refs & Execution Hooks', () => {
     const resultsPath = join(tempRoot, 'results-2026-12-15.json')
     await writeFile(resultsPath, JSON.stringify({ success: true, passed: 5 }), 'utf-8')
 
-    // Workflow mixes a project IFC, project IDS, an outside-project IFC, and a local file
     const workflow: WorkflowPayload = {
       files: [
-        { slug: 'main', path: buildCmsRevisionRef(ifcRevisionId, 'building.ifc') },
-        { slug: 'other', path: buildCmsRevisionRef(otherProjectRevisionId, 'other.ifc') },
-        { slug: 'local', path: 'local.ifc' },
+        { slug: 'main', path: 'building.ifc' },
+        { slug: 'local', path: 'local-model.ifc' },
       ],
       nodes: [
         {
           id: 'ids-1',
           type: 'ids_checker',
-          settings: { ids_file: buildCmsRevisionRef(idsRevisionId, 'rules.ids') },
+          settings: { ids_file: 'rules.ids' },
         },
       ],
       edges: [],
@@ -348,6 +394,11 @@ describe('CMS Editor Refs & Execution Hooks', () => {
           sourceId: 'cms-project',
           contextId: String(projectId),
           runName: 'Automated QA Run',
+        },
+        stagedMetadata: {
+          'building.ifc': { cmsRevisionId: ifcRevisionV2Id, cmsProjectId: projectId },
+          'rules.ids': { cmsRevisionId: idsRevisionId, cmsProjectId: projectId },
+          'other.ifc': { cmsRevisionId: otherProjectRevisionId, cmsProjectId: otherProjectId },
         },
         success: true,
         exitCode: 0,
@@ -365,8 +416,11 @@ describe('CMS Editor Refs & Execution Hooks', () => {
     assert.equal(runs[0]!.name, 'Automated QA Run')
     assert.equal(runs[0]!.status, 'completed')
     assert.equal(runs[0]!.exitCode, 0)
-    // Only project-owned revisions (ifcRevisionId & idsRevisionId) were linked; otherProjectRevisionId was safely filtered out
-    assert.deepEqual([...runs[0]!.inputRevisionIds].sort((a, b) => a - b), [ifcRevisionId, idsRevisionId].sort((a, b) => a - b))
+    // Only project-owned revisions were linked; otherProjectRevisionId was safely filtered out
+    assert.deepEqual(
+      [...runs[0]!.inputRevisionIds].sort((a, b) => a - b),
+      [ifcRevisionV2Id, idsRevisionId].sort((a, b) => a - b),
+    )
     assert.equal(runs[0]!.outputRevisionIds.length, 1)
 
     const reportEntries = await listProjectFileEntries(handle.db, memberUser, projectId, { type: 'Report' })
@@ -379,6 +433,7 @@ describe('CMS Editor Refs & Execution Hooks', () => {
       {
         workflow,
         executionMeta: { sourceId: 'cms-project', contextId: String(projectId) },
+        stagedMetadata: {},
         success: true,
         exitCode: 0,
         parseError: null,
@@ -398,6 +453,7 @@ describe('CMS Editor Refs & Execution Hooks', () => {
       {
         workflow,
         executionMeta: { sourceId: 'cms-project', contextId: String(projectId) },
+        stagedMetadata: {},
         success: true,
         exitCode: 0,
         parseError: null,

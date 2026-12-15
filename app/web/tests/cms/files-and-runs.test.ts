@@ -320,4 +320,35 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       403,
     )
   })
+
+  it('stores concurrent revision uploads under unique non-colliding paths without overwriting bytes', async () => {
+    const v1Bytes = new TextEncoder().encode('concurrent-payload-alpha')
+    const v2Bytes = new TextEncoder().encode('concurrent-payload-beta')
+
+    const [first, second] = await Promise.all([
+      uploadProjectFile(handle.db, memberUser, memberProjectId, {
+        entryKey: 'concurrent.ifc',
+        type: 'IFC',
+        filename: 'concurrent.ifc',
+        mimeType: 'application/octet-stream',
+        data: v1Bytes,
+      }, storage),
+      uploadProjectFile(handle.db, memberUser, memberProjectId, {
+        entryKey: 'concurrent.ifc',
+        type: 'IFC',
+        filename: 'concurrent.ifc',
+        mimeType: 'application/octet-stream',
+        data: v2Bytes,
+      }, storage),
+    ])
+
+    const revNumbers = [first.revision.revisionNumber, second.revision.revisionNumber].sort((a, b) => a - b)
+    assert.deepEqual(revNumbers, [1, 2])
+
+    const resolvedFirst = await resolveAccessibleFileRevisionPath(handle.db, memberUser, first.revision.id, storage)
+    const resolvedSecond = await resolveAccessibleFileRevisionPath(handle.db, memberUser, second.revision.id, storage)
+    assert.notEqual(resolvedFirst.absolutePath, resolvedSecond.absolutePath)
+    assert.equal(await readFile(resolvedFirst.absolutePath, 'utf-8'), 'concurrent-payload-alpha')
+    assert.equal(await readFile(resolvedSecond.absolutePath, 'utf-8'), 'concurrent-payload-beta')
+  })
 })

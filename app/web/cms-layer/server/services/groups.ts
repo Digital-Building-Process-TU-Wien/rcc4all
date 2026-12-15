@@ -15,6 +15,7 @@ import {
   getAdminGroupIds,
   getDescendantGroupIds,
   getGroupDepth,
+  getSharedGroupUserIds,
   getSubtreeHeight,
   isSuperAdmin,
   MAX_GROUP_DEPTH,
@@ -168,12 +169,17 @@ async function hydrateGroups(
   return allGroups
     .filter(group => targetSet.has(group.id))
     .map((group): CmsGroupDto => {
-      const adminUsers = (directAdminsByGroupId.get(group.id) ?? [])
-        .map(id => userById.get(id))
-        .filter((item): item is CmsUserDto => Boolean(item))
-      const memberUsers = (directUsersByGroupId.get(group.id) ?? [])
-        .map(id => userById.get(id))
-        .filter((item): item is CmsUserDto => Boolean(item))
+      // Never expose user PII (emails, names, roles) to unauthenticated callers.
+      const adminUsers = actor
+        ? (directAdminsByGroupId.get(group.id) ?? [])
+            .map(id => userById.get(id))
+            .filter((item): item is CmsUserDto => Boolean(item))
+        : []
+      const memberUsers = actor
+        ? (directUsersByGroupId.get(group.id) ?? [])
+            .map(id => userById.get(id))
+            .filter((item): item is CmsUserDto => Boolean(item))
+        : []
 
       return {
         id: group.id,
@@ -182,7 +188,7 @@ async function hydrateGroups(
         depth: computeDepth(group.id),
         admins: adminUsers,
         users: memberUsers,
-        inheritedAdmins: computeInheritedAdmins(group.id),
+        inheritedAdmins: actor ? computeInheritedAdmins(group.id) : [],
         canManage: actorIsSuper || adminGroupSet.has(group.id),
         subgroupCount: subgroupCountById.get(group.id) ?? 0,
         projectCount: projectCountByGroupId.get(group.id) ?? 0,
@@ -258,6 +264,26 @@ export async function createGroup(
   const title = input.title.trim()
   await assertUniqueGroupTitle(db, title, parentId)
 
+  const adminIds = Array.from(new Set(input.adminIds ?? []))
+  const userIds = Array.from(new Set(input.userIds ?? []))
+  const allUserIds = Array.from(new Set([...adminIds, ...userIds]))
+
+  if (allUserIds.length > 0) {
+    const existingUsers = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, allUserIds))
+    if (existingUsers.length !== allUserIds.length) {
+      throw new CmsServiceError(400, 'One or more user IDs do not exist')
+    }
+    if (!actorIsSuper) {
+      const visibleIds = new Set(await getSharedGroupUserIds(db, actor))
+      if (!allUserIds.every(id => visibleIds.has(id))) {
+        throw new CmsServiceError(403, 'You can only add users who share a group with you')
+      }
+    }
+  }
+
   const now = new Date().toISOString()
   const [created] = await db
     .insert(groups)
@@ -272,9 +298,6 @@ export async function createGroup(
   if (!created) {
     throw new CmsServiceError(500, 'Failed to create group')
   }
-
-  const adminIds = Array.from(new Set(input.adminIds ?? []))
-  const userIds = Array.from(new Set(input.userIds ?? []))
 
   if (adminIds.length > 0) {
     await db
@@ -588,6 +611,12 @@ export async function setGroupMembers(
     if (existingUsers.length !== allUserIds.length) {
       throw new CmsServiceError(400, 'One or more user IDs do not exist')
     }
+    if (!isSuperAdmin(actor)) {
+      const visibleIds = new Set(await getSharedGroupUserIds(db, actor))
+      if (!allUserIds.every(id => visibleIds.has(id))) {
+        throw new CmsServiceError(403, 'You can only add users who share a group with you')
+      }
+    }
   }
 
   await db.transaction(async (tx) => {
@@ -632,6 +661,13 @@ export async function addGroupMember(
     throw new CmsServiceError(404, 'Group not found')
   if (!userRow[0])
     throw new CmsServiceError(404, 'User not found')
+
+  if (!isSuperAdmin(actor)) {
+    const visibleIds = await getSharedGroupUserIds(db, actor)
+    if (!visibleIds.includes(userId)) {
+      throw new CmsServiceError(403, 'You can only add users who share a group with you')
+    }
+  }
 
   await db
     .insert(groupMemberships)

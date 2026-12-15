@@ -95,6 +95,7 @@ function selectSource(sourceId: string) {
   if (activeSourceId.value === sourceId)
     return
   activeSourceId.value = sourceId
+  selectedDescriptor.value = null
   query.value = ''
   error.value = ''
   fetchSourceFiles()
@@ -133,6 +134,16 @@ function onMainChange(value: boolean | 'indeterminate') {
   isMain.value = value === true
   if (isMain.value)
     nameInput.value = 'main'
+}
+
+function descriptorKey(descriptor: EditorFileDescriptor): string {
+  return descriptor.id ?? descriptor.ref
+}
+
+function isDescriptorSelected(descriptor: EditorFileDescriptor): boolean {
+  if (!selectedDescriptor.value)
+    return false
+  return descriptorKey(selectedDescriptor.value) === descriptorKey(descriptor)
 }
 
 function selectDescriptor(descriptor: EditorFileDescriptor) {
@@ -210,6 +221,12 @@ async function confirm() {
     const hash = await resolveHash(descriptor)
     if (descriptor.label && descriptor.label !== descriptor.ref) {
       store.setFileDisplayLabel(descriptor.ref, descriptor.label)
+    }
+    if (descriptor.executionBinding) {
+      store.setFileBinding(descriptor.ref, descriptor.executionBinding)
+    }
+    else {
+      store.clearFileBinding(descriptor.ref)
     }
     store.addFile({ slug, path: descriptor.ref, hash })
     isOpen.value = false
@@ -364,10 +381,10 @@ async function confirm() {
               <div v-else class="flex flex-col">
                 <button
                   v-for="file in filteredFiles"
-                  :key="file.ref"
+                  :key="descriptorKey(file)"
                   type="button"
                   class="flex items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
-                  :class="selectedDescriptor?.ref === file.ref ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
+                  :class="isDescriptorSelected(file) ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
                   @click="selectDescriptor(file)"
                 >
                   <Icon name="i-lucide-file" class="size-4 shrink-0 text-muted" />
@@ -378,7 +395,7 @@ async function confirm() {
                     </span>
                   </span>
                   <Icon
-                    v-if="selectedDescriptor?.ref === file.ref"
+                    v-if="isDescriptorSelected(file)"
                     name="i-lucide-check"
                     class="ml-auto size-4 shrink-0 text-primary"
                   />

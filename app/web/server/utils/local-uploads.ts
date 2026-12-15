@@ -6,15 +6,15 @@ import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { resolveRelativeIn } from '../../shared/utils/dev-paths'
 import {
-  formatLocalUploadRef,
-  parseLocalUploadRef,
+  isValidLocalUploadToken,
   sanitizeUploadFilename,
 } from '../../shared/utils/local-upload-ref'
 
 export const MAX_LOCAL_UPLOAD_BYTES = 256 * 1024 * 1024
 
 export interface SavedLocalUpload {
-  ref: string
+  token: string
+  filename: string
   label: string
   hash: string
   size: number
@@ -63,7 +63,8 @@ export async function saveLocalUpload(options: {
   await writeFile(resolved.absolute, options.data)
 
   return {
-    ref: formatLocalUploadRef(token, safeName),
+    token,
+    filename: safeName,
     label: safeName,
     hash,
     size: options.data.byteLength,
@@ -71,16 +72,20 @@ export async function saveLocalUpload(options: {
   }
 }
 
-export async function resolveLocalUploadPath(
-  ref: string,
+export async function resolveLocalUploadByToken(
+  token: string,
+  filename: string,
   rootDir?: string,
 ): Promise<string | null> {
-  const parsed = parseLocalUploadRef(ref)
-  if (!parsed)
+  if (!isValidLocalUploadToken(token))
+    return null
+
+  const safeName = sanitizeUploadFilename(filename)
+  if (!safeName || safeName !== filename)
     return null
 
   const root = getLocalUploadRoot(rootDir)
-  const resolved = resolveRelativeIn(root, `${parsed.token}/${parsed.filename}`)
+  const resolved = resolveRelativeIn(root, `${token.trim()}/${safeName}`)
   if (!resolved)
     return null
 

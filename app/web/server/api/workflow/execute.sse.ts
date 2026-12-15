@@ -1,11 +1,10 @@
 import type { WorkflowPayload } from '#shared/types/workflow-files'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { DEV_FILES_DIRECTORY, isLocalFilesEnabled } from '../../utils/dev-files'
 import { executionRegistry } from '../../utils/execution-registry'
 import { isWorkflowPayload } from '../../utils/workflow-files'
 
@@ -47,31 +46,41 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  let resolvedWorkflow: WorkflowPayload
+  const timestamp = new Date().toISOString().replace(TIMESTAMP_SEPARATOR_RE, '-').slice(0, -5)
+  const filename = `workflow-${timestamp}.json`
+  const resultsFilename = `results-${timestamp}.json`
+  const workdir = join(tmpdir(), 'rcc4all-runs', `${timestamp}-${randomBytes(4).toString('hex')}`)
+
+  let stagedMetadata: Record<string, Record<string, unknown>>
   try {
-    resolvedWorkflow = await executionRegistry.resolveWorkflowRefs(parsed.workflow, event)
+    const prepared = await executionRegistry.prepareWorkdir(
+      workdir,
+      parsed.workflow,
+      parsed.executionMeta,
+      event,
+    )
+    stagedMetadata = prepared.stagedMetadata
   }
   catch (cause: unknown) {
-    const message = cause instanceof Error ? cause.message : 'Failed to resolve workflow file references'
+    await rm(workdir, { recursive: true, force: true }).catch(() => {})
+    const message = cause instanceof Error ? cause.message : 'Failed to prepare workflow run directory'
     throw createError({
       statusCode: 400,
       statusMessage: message,
     })
   }
 
-  const timestamp = new Date().toISOString().replace(TIMESTAMP_SEPARATOR_RE, '-').slice(0, -5)
-  const filename = `workflow-${timestamp}.json`
-  const resultsFilename = `results-${timestamp}.json`
+  const workflowPath = join(workdir, filename)
+  const resultsPath = join(workdir, resultsFilename)
 
-  const outputDir = isLocalFilesEnabled()
-    ? DEV_FILES_DIRECTORY
-    : join(tmpdir(), 'rcc4all-runs', `${timestamp}-${randomBytes(4).toString('hex')}`)
-
-  const workflowPath = join(outputDir, filename)
-  const resultsPath = join(outputDir, resultsFilename)
-
-  await mkdir(outputDir, { recursive: true })
-  await writeFile(workflowPath, JSON.stringify(resolvedWorkflow, null, 2), 'utf-8')
+  try {
+    // Write the plain, unmodified workflow JSON directly into the prepared workdir.
+    await writeFile(workflowPath, JSON.stringify(parsed.workflow, null, 2), 'utf-8')
+  }
+  catch (cause: unknown) {
+    await rm(workdir, { recursive: true, force: true }).catch(() => {})
+    throw cause
+  }
 
   const runnerDir = join(process.cwd(), '..', 'runner')
   const command = 'uv'
@@ -83,6 +92,7 @@ export default defineEventHandler(async (event) => {
 
   const encoder = new TextEncoder()
   const stream = event.node.res
+  let finished = false
 
   stream.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
   stream.setHeader('Cache-Control', 'no-cache')
@@ -90,8 +100,14 @@ export default defineEventHandler(async (event) => {
   stream.setHeader('X-Accel-Buffering', 'no')
 
   function sendEvent(type: string, data: unknown): void {
+    if (stream.writableEnded)
+      return
     const payload = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`
     stream.write(encoder.encode(payload))
+  }
+
+  async function cleanupWorkdir(): Promise<void> {
+    await rm(workdir, { recursive: true, force: true }).catch(() => {})
   }
 
   let stdoutData = ''
@@ -109,15 +125,25 @@ export default defineEventHandler(async (event) => {
     sendEvent('stderr', { chunk, timestamp: Date.now() })
   })
 
-  runner.on('error', (error) => {
+  runner.on('error', async (error) => {
+    if (finished)
+      return
+    finished = true
     sendEvent('error', {
       message: 'Failed to start runner process',
       error: error.message,
       code: error.name,
     })
+    await cleanupWorkdir()
+    if (!stream.writableEnded)
+      stream.end()
   })
 
   runner.on('close', async (code) => {
+    if (finished)
+      return
+    finished = true
+
     let results: unknown
     let parseError: string | null = null
 
@@ -141,23 +167,32 @@ export default defineEventHandler(async (event) => {
       exitCode: code,
     }
 
-    await writeFile(resultsPath, JSON.stringify(resultPayload, null, 2), 'utf-8')
+    try {
+      await writeFile(resultsPath, JSON.stringify(resultPayload, null, 2), 'utf-8')
 
-    await executionRegistry.notifyComplete(
-      {
-        workflow: parsed.workflow,
-        executionMeta: parsed.executionMeta,
-        success,
-        exitCode: code,
-        parseError,
-        results,
-        stderr: stderrData || undefined,
-        workflowPath,
-        resultsPath,
-        outputDir,
-      },
-      event,
-    )
+      await executionRegistry.notifyComplete(
+        {
+          workflow: parsed.workflow,
+          executionMeta: parsed.executionMeta,
+          stagedMetadata,
+          success,
+          exitCode: code,
+          parseError,
+          results,
+          stderr: stderrData || undefined,
+          workflowPath,
+          resultsPath,
+          outputDir: workdir,
+        },
+        event,
+      )
+    }
+    catch (cause: unknown) {
+      console.error('[execute.sse] Failed to finalize workflow run:', cause)
+    }
+    finally {
+      await cleanupWorkdir()
+    }
 
     sendEvent('complete', {
       success,
@@ -169,7 +204,8 @@ export default defineEventHandler(async (event) => {
       exitCode: code,
     })
 
-    stream.end()
+    if (!stream.writableEnded)
+      stream.end()
   })
 
   sendEvent('started', {

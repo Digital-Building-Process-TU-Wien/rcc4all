@@ -109,9 +109,30 @@ function clearSelection() {
   node.value.data.settings!.ids_file = ''
 }
 
+function descriptorKey(descriptor: EditorFileDescriptor): string {
+  return descriptor.id ?? descriptor.ref
+}
+
+function isFileSelected(descriptor: EditorFileDescriptor): boolean {
+  if (selectedFileRef.value !== descriptor.ref)
+    return false
+  const currentBinding = store.fileBindings[descriptor.ref]
+  const revId = descriptor.executionBinding?.cmsRevisionId
+  if (revId !== undefined && currentBinding?.cmsRevisionId !== undefined) {
+    return currentBinding.cmsRevisionId === revId
+  }
+  return true
+}
+
 function selectFile(descriptor: EditorFileDescriptor) {
   if (descriptor.label && descriptor.label !== descriptor.ref) {
     store.setFileDisplayLabel(descriptor.ref, descriptor.label)
+  }
+  if (descriptor.executionBinding) {
+    store.setFileBinding(descriptor.ref, descriptor.executionBinding)
+  }
+  else {
+    store.clearFileBinding(descriptor.ref)
   }
   node.value.data.settings!.ids_file = descriptor.ref
 }
@@ -267,9 +288,9 @@ const reportFormat = computed({
           <div v-else class="flex flex-col gap-2">
             <UButton
               v-for="file in filteredFiles"
-              :key="file.ref"
+              :key="descriptorKey(file)"
               color="neutral"
-              :variant="selectedFileRef === file.ref ? 'soft' : 'ghost'"
+              :variant="isFileSelected(file) ? 'soft' : 'ghost'"
               block
               class="justify-start truncate"
               @click="selectFile(file)"

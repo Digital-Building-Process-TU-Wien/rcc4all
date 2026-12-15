@@ -35,10 +35,14 @@ export async function canManageProject(
     return false
   if (isSuperAdmin(actor))
     return true
-  if (project.creatorId !== null && project.creatorId === actor.id)
-    return true
   const adminGroupIds = await getAdminGroupIds(db, actor.id)
-  return adminGroupIds.includes(project.groupId)
+  if (adminGroupIds.includes(project.groupId))
+    return true
+  if (project.creatorId !== null && project.creatorId === actor.id) {
+    const memberGroupIds = await getMemberGroupIds(db, actor.id)
+    return memberGroupIds.includes(project.groupId)
+  }
+  return false
 }
 
 export async function listProjects(

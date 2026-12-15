@@ -3,19 +3,45 @@ import type { WorkflowPayload } from '../types/workflow-files'
 
 export type ExecutionFileRefKind = 'model' | 'ids'
 
+export interface WorkflowFileReference {
+  /** Plain relative path stored in workflow JSON (`files[].path` or `ids_file`). */
+  path: string
+  kind: ExecutionFileRefKind
+  /** Optional SHA-256 hash recorded on `ModelFile.hash`. */
+  hash?: string
+}
+
+export interface ExecutionWorkdirContext {
+  workdir: string
+  workflow: WorkflowPayload
+  references: WorkflowFileReference[]
+  executionMeta?: Record<string, unknown>
+  /**
+   * Optional per-file metadata recorded by stagers (keyed by plain relative path),
+   * e.g. `{ 'building.ifc': { cmsRevisionId: 42 } }`, forwarded to post-run sinks.
+   */
+  stagedMetadata: Record<string, Record<string, unknown>>
+}
+
 /**
- * Resolves an opaque file reference (`files[].path` or `ids_checker.settings.ids_file`)
- * into a concrete on-disk path readable by `rcc4all-runner`.
+ * Stages a referenced plain local file into the runner's per-execution workdir
+ * before `rcc4all-runner` is invoked. Returns `true` if this stager handled the file.
  */
-export interface ExecutionFileResolver {
+export interface ExecutionWorkdirStager {
   id: string
-  matches: (ref: string) => boolean
-  resolve: (ref: string, kind: ExecutionFileRefKind, event: H3Event) => Promise<string>
+  /** Higher priority runs earlier. */
+  priority?: number
+  stageFile: (
+    ref: WorkflowFileReference,
+    ctx: ExecutionWorkdirContext,
+    event: H3Event,
+  ) => Promise<boolean>
 }
 
 export interface ExecutionCompletionPayload {
   workflow: WorkflowPayload
   executionMeta?: Record<string, unknown>
+  stagedMetadata: Record<string, Record<string, unknown>>
   success: boolean
   exitCode: number | null
   parseError: string | null

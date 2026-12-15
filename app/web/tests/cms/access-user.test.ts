@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { createCmsDb } from '../../cms-layer/server/db'
 import { users } from '../../cms-layer/server/db/schema'
-import { createGroup } from '../../cms-layer/server/services/groups'
+import { addGroupMember, createGroup, setGroupMembers } from '../../cms-layer/server/services/groups'
 import {
   createUser,
   deleteUser,
@@ -200,6 +200,58 @@ describe('CMS User Collection Access Control', () => {
       await expectCmsError(() => updateUser(handle.db, ga, superAdminId, { name: 'Attack' }), 403)
       await expectCmsError(() => updateUser(handle.db, ga, anotherGroupAdminId, { name: 'Attack' }), 403)
       await expectCmsError(() => updateUser(handle.db, ga, outsideUserId, { name: 'Attack' }), 403)
+    })
+
+    it('group admin cannot recruit outside users or hijack shared-group users', async () => {
+      const sa = await actorById(superAdminId)
+      const ga = await actorById(groupAdminId)
+
+      // 1. Group admin cannot recruit an unseen outside user into their own group
+      await expectCmsError(
+        () => addGroupMember(handle.db, ga, managedGroupId, outsideUserId, 'member'),
+        403,
+      )
+      await expectCmsError(
+        () => setGroupMembers(handle.db, ga, managedGroupId, {
+          adminIds: [groupAdminId],
+          userIds: [managedUserId, outsideUserId],
+        }),
+        403,
+      )
+      await expectCmsError(
+        () => createGroup(handle.db, ga, {
+          title: 'Sneaky Subgroup',
+          parentId: managedGroupId,
+          userIds: [outsideUserId],
+        }),
+        403,
+      )
+
+      // 2. If a user belongs to BOTH managedGroup and an outside group, groupAdmin
+      // cannot reset their password or edit their profile (prevents cross-group takeover)
+      const sharedUser = await createUser(handle.db, sa, {
+        name: 'Shared User',
+        email: 'ua-shared@test.com',
+        password: 'original-password',
+        roles: ['user'],
+      })
+      await addGroupMember(handle.db, sa, managedGroupId, sharedUser.id, 'member')
+      await addGroupMember(handle.db, sa, otherGroupId, sharedUser.id, 'member')
+
+      await expectCmsError(
+        () => updateUser(handle.db, ga, sharedUser.id, { password: 'hijacked-password' }),
+        403,
+      )
+      await expectCmsError(
+        () => updateUser(handle.db, ga, sharedUser.id, { email: 'hijacked@test.com' }),
+        403,
+      )
+
+      // 3. A user strictly inside managedGroup's subtree CAN still have settings/password managed by ga
+      const updatedManaged = await updateUser(handle.db, ga, managedUserId, {
+        password: 'reset-by-group-admin',
+      })
+      assert.equal(updatedManaged.id, managedUserId)
     })
 
     it('regular user can update self, but cannot update another user', async () => {

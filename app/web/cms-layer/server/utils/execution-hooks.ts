@@ -1,29 +1,35 @@
 import type { H3Event } from 'h3'
 import type {
-  ExecutionFileResolver,
   ExecutionResultSink,
+  ExecutionWorkdirStager,
 } from '../../../shared/contracts/execution-hooks'
 import type { CmsDb } from '../db'
 import type { CmsUserRecord } from '../db/schema'
 import type { CmsFileStorage } from './storage'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import {
-  extractCmsRevisionIdsFromWorkflow,
+  readFileBinding,
+  stageFileIntoWorkdir,
+} from '../../../server/utils/execution-registry'
+import { sanitizeUploadFilename } from '../../../shared/utils/local-upload-ref'
+import {
   parseCmsProjectIdFromMeta,
-  parseCmsRevisionRef,
+  parsePositiveInt,
 } from '../../shared/utils/cms-refs'
 import { getCmsDb } from '../db'
 import { fileEntries, fileRevisions, projects } from '../db/schema'
 import { resolveAccessibleFileRevisionPath, uploadProjectFile } from '../services/files'
 import { canManageProject } from '../services/projects'
 import { createWorkflowRun } from '../services/workflow-runs'
+import { getAccessibleGroupIds } from './access'
 import { getCmsRequestUser } from './auth'
 import { isCmsEnabled } from './config'
+import { CmsServiceError } from './errors'
 import { defaultCmsFileStorage } from './storage'
 
-export const CMS_EXECUTION_RESOLVER_ID = 'cms-revision-resolver'
+export const CMS_EXECUTION_STAGER_ID = 'cms-project-workdir-stager'
 export const CMS_EXECUTION_SINK_ID = 'cms-workflow-run-sink'
 
 export interface CmsExecutionHookDeps {
@@ -33,36 +39,118 @@ export interface CmsExecutionHookDeps {
   storage?: CmsFileStorage
 }
 
-export function createCmsExecutionFileResolver(
+export function createCmsExecutionWorkdirStager(
   deps: CmsExecutionHookDeps = {},
-): ExecutionFileResolver {
+): ExecutionWorkdirStager {
   const checkEnabled = deps.isEnabled ?? isCmsEnabled
   const resolveDb = deps.getDb ?? getCmsDb
   const resolveActor = deps.getActor ?? getCmsRequestUser
   const storage = deps.storage ?? defaultCmsFileStorage
 
   return {
-    id: CMS_EXECUTION_RESOLVER_ID,
-    matches: ref => parseCmsRevisionRef(ref) !== null,
-    async resolve(ref, _kind, event) {
-      if (!checkEnabled()) {
-        throw new Error(`CMS is disabled; cannot resolve file reference: ${ref}`)
-      }
+    id: CMS_EXECUTION_STAGER_ID,
+    priority: 20,
+    async stageFile(ref, ctx, event) {
+      const binding = readFileBinding(ctx.executionMeta, ref.path)
+      const explicitRevisionId = parsePositiveInt(binding?.cmsRevisionId)
+      const projectId = parseCmsProjectIdFromMeta(ctx.executionMeta)
 
-      const parsed = parseCmsRevisionRef(ref)
-      if (!parsed) {
-        throw new Error(`Invalid CMS file reference: ${ref}`)
+      if (projectId === null && explicitRevisionId === null)
+        return false
+
+      if (!checkEnabled()) {
+        throw new Error(`CMS is disabled; cannot stage CMS file: ${ref.path}`)
       }
 
       const db = await resolveDb()
       const actor = await resolveActor(event, db)
-      const { absolutePath } = await resolveAccessibleFileRevisionPath(
-        db,
-        actor,
-        parsed.revisionId,
-        storage,
-      )
-      return absolutePath
+
+      // 1. Explicit revision pinned by editor metadata (still RBAC-checked).
+      if (explicitRevisionId !== null) {
+        const { absolutePath, revision, entry } = await resolveAccessibleFileRevisionPath(
+          db,
+          actor,
+          explicitRevisionId,
+          storage,
+        )
+        if (projectId !== null && entry.projectId !== projectId) {
+          throw new CmsServiceError(
+            400,
+            `File revision #${revision.id} does not belong to project #${projectId}`,
+          )
+        }
+        await stageFileIntoWorkdir(absolutePath, ctx.workdir, ref.path)
+        ctx.stagedMetadata[ref.path] = {
+          cmsRevisionId: revision.id,
+          cmsProjectId: entry.projectId,
+        }
+        return true
+      }
+
+      // 2. Resolve plain filename against the active CMS project's files.
+      const projectRows = await db.select().from(projects).where(eq(projects.id, projectId!)).limit(1)
+      const project = projectRows[0]
+      if (!project) {
+        throw new CmsServiceError(404, 'Project not found')
+      }
+
+      const accessibleGroupIds = await getAccessibleGroupIds(db, actor)
+      if (!accessibleGroupIds.includes(project.groupId)) {
+        throw new CmsServiceError(403, 'You are not allowed to access this project')
+      }
+      if (project.deletedAt && !(await canManageProject(db, actor, project))) {
+        throw new CmsServiceError(404, 'Project not found')
+      }
+
+      const expectedType = ref.kind === 'model' ? 'IFC' : 'IDS'
+      const entries = await db
+        .select()
+        .from(fileEntries)
+        .where(and(eq(fileEntries.projectId, project.id), eq(fileEntries.type, expectedType)))
+
+      if (entries.length === 0)
+        return false
+
+      const entryIds = entries.map(entry => entry.id)
+      const revisions = await db
+        .select()
+        .from(fileRevisions)
+        .where(inArray(fileRevisions.fileEntryId, entryIds))
+        .orderBy(desc(fileRevisions.revisionNumber))
+
+      const revisionsByEntryId = new Map<number, typeof revisions>()
+      for (const rev of revisions) {
+        const list = revisionsByEntryId.get(rev.fileEntryId) ?? []
+        list.push(rev)
+        revisionsByEntryId.set(rev.fileEntryId, list)
+      }
+
+      const normalizedTarget = ref.path.trim()
+      const matchingEntry = entries.find((entry) => {
+        if (entry.entryKey === normalizedTarget || sanitizeUploadFilename(entry.entryKey) === normalizedTarget)
+          return true
+        const entryRevs = revisionsByEntryId.get(entry.id) ?? []
+        return entryRevs.some(rev => rev.filename === normalizedTarget)
+      })
+
+      if (!matchingEntry)
+        return false
+
+      const entryRevs = revisionsByEntryId.get(matchingEntry.id) ?? []
+      const chosenRevision = (ref.hash ? entryRevs.find(rev => rev.sha256 === ref.hash) : undefined)
+        ?? entryRevs.find(rev => rev.id === matchingEntry.latestRevisionId)
+        ?? entryRevs[0]
+
+      if (!chosenRevision)
+        return false
+
+      const absolutePath = await storage.resolveLocalPath(chosenRevision.storagePath)
+      await stageFileIntoWorkdir(absolutePath, ctx.workdir, ref.path)
+      ctx.stagedMetadata[ref.path] = {
+        cmsRevisionId: chosenRevision.id,
+        cmsProjectId: project.id,
+      }
+      return true
     },
   }
 }
@@ -82,6 +170,21 @@ async function filterProjectScopedRevisionIds(
     .where(and(eq(fileEntries.projectId, projectId), inArray(fileRevisions.id, candidateIds)))
 
   return rows.map(row => row.revisionId)
+}
+
+function collectStagedRevisionIds(
+  stagedMetadata: Record<string, Record<string, unknown>> | undefined,
+): number[] {
+  if (!stagedMetadata)
+    return []
+
+  const ids = new Set<number>()
+  for (const meta of Object.values(stagedMetadata)) {
+    const revId = parsePositiveInt(meta?.cmsRevisionId)
+    if (revId !== null)
+      ids.add(revId)
+  }
+  return Array.from(ids)
 }
 
 export function createCmsExecutionResultSink(
@@ -114,7 +217,7 @@ export function createCmsExecutionResultSink(
       if (!(await canManageProject(db, actor, project)))
         return
 
-      const candidateInputs = extractCmsRevisionIdsFromWorkflow(payload.workflow)
+      const candidateInputs = collectStagedRevisionIds(payload.stagedMetadata)
       const inputRevisionIds = await filterProjectScopedRevisionIds(db, projectId, candidateInputs)
       const outputRevisionIds: number[] = []
 

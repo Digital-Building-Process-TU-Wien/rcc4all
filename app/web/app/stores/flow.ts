@@ -68,8 +68,11 @@ export const useFlowStore = defineStore('flow', () => {
   const activeWorkflowSourceId = ref<string | null>(null)
   const isWorkflowDirty = ref(false)
   let suppressDirtyTracking = false
-  // UI-only display labels keyed by opaque file ref (never exported to runner JSON).
+  // UI-only display labels keyed by plain file path (never exported to runner JSON).
   const fileDisplayLabels = ref<Record<string, string>>({})
+  // Execution-only file bindings keyed by plain file path (e.g. CMS revision or upload token;
+  // forwarded in `executionMeta.fileBindings` and never exported to runner JSON).
+  const fileBindings = ref<Record<string, Record<string, unknown>>>({})
   // The `main` slot is always present but starts unassigned; no file is implied.
   const files = ref<ModelFile[]>([{ slug: 'main', path: '', hash: '' }])
   const scopeStack = ref<ScopeFrame[]>([
@@ -324,6 +327,7 @@ export const useFlowStore = defineStore('flow', () => {
       loadScope(hydrated.rootFrame)
       // Loading a file replaces the canvas, so inherited model slots must not linger.
       files.value = hydrated.files
+      fileBindings.value = {}
       isWorkflowDirty.value = false
     }
     finally {
@@ -505,6 +509,7 @@ export const useFlowStore = defineStore('flow', () => {
       ]
       activeWorkflowPath.value = null
       activeWorkflowSourceId.value = null
+      fileBindings.value = {}
       isWorkflowDirty.value = false
     }
     finally {
@@ -556,6 +561,23 @@ export const useFlowStore = defineStore('flow', () => {
 
   function getFileDisplayLabel(refPath: string): string | undefined {
     return fileDisplayLabels.value[refPath]
+  }
+
+  function setFileBinding(refPath: string, binding: Record<string, unknown>) {
+    if (!refPath)
+      return
+    fileBindings.value = {
+      ...fileBindings.value,
+      [refPath]: { ...binding },
+    }
+  }
+
+  function clearFileBinding(refPath: string) {
+    if (!refPath || !(refPath in fileBindings.value))
+      return
+    const next = { ...fileBindings.value }
+    delete next[refPath]
+    fileBindings.value = next
   }
 
   function setWorkflowData(data: ExportedWorkflow) {
@@ -680,6 +702,7 @@ export const useFlowStore = defineStore('flow', () => {
     sourceContext,
     executionMeta,
     fileDisplayLabels,
+    fileBindings,
     setActiveWorkflowPath,
     setActiveWorkflowSourceId,
     markWorkflowSaved,
@@ -687,6 +710,8 @@ export const useFlowStore = defineStore('flow', () => {
     setExecutionMeta,
     setFileDisplayLabel,
     getFileDisplayLabel,
+    setFileBinding,
+    clearFileBinding,
     setWorkflowData,
     getWorkflowData,
     addFile,

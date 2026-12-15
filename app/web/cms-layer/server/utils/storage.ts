@@ -1,4 +1,5 @@
 import type { ReadStream } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -19,9 +20,11 @@ export function buildRevisionStoragePath(options: {
   fileEntryId: number
   revisionNumber: number
   filename: string
+  uniqueToken?: string
 }): string {
   const safeName = sanitizeUploadFilename(options.filename) || 'file.bin'
-  return `projects/${options.projectId}/${options.fileEntryId}/r${options.revisionNumber}-${safeName}`
+  const token = options.uniqueToken ?? randomBytes(6).toString('hex')
+  return `projects/${options.projectId}/${options.fileEntryId}/r${options.revisionNumber}-${token}-${safeName}`
 }
 
 export function createLocalCmsFileStorage(rootDir?: string): CmsFileStorage {

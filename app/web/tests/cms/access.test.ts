@@ -12,6 +12,7 @@ import {
   getGroupById,
   listGroups,
   reassignGroupChildren,
+  removeGroupMember,
   updateGroup,
 } from '../../cms-layer/server/services/groups'
 import {
@@ -382,16 +383,88 @@ describe('CMS Access Control, Group Hierarchy & Guard Tests', () => {
     assert.equal(deleted.id, emptyGroup.id)
   })
 
-  it('Assigning a plain user as group admin auto-ensures group-admin role', async () => {
-    const plainDto = await createUser(handle.db, superAdmin, {
+  it('Assigning a plain group member as group admin auto-ensures group-admin role', async () => {
+    const plainDto = await createUser(handle.db, rootAdmin, {
       name: 'Plain Member',
       email: 'plain-member@test.com',
       password: 'password123',
       roles: ['user'],
+      groupId: childGroupId,
+      membershipRole: 'member',
     })
 
     await addGroupMember(handle.db, rootAdmin, childGroupId, plainDto.id, 'admin')
     const updatedUser = await fetchUserRecord(plainDto.id)
     assert.ok(updatedUser.roles.includes('group-admin'))
+  })
+
+  it('Anonymous group reads hide user PII and private subgroups named "public" stay private', async () => {
+    // Add an admin & member to the root public group, then fetch anonymously
+    await addGroupMember(handle.db, superAdmin, publicGroupId, superAdmin.id, 'admin')
+    await addGroupMember(handle.db, superAdmin, publicGroupId, regularUser.id, 'member')
+
+    const anonGroups = await listGroups(handle.db, null)
+    const anonPublic = anonGroups.find(g => g.id === publicGroupId)
+    assert.ok(anonPublic)
+    assert.deepEqual(anonPublic.admins, [])
+    assert.deepEqual(anonPublic.users, [])
+    assert.deepEqual(anonPublic.inheritedAdmins, [])
+
+    // A subgroup titled "public" under a private parent must NOT be visible to anonymous callers
+    const nestedPublic = await createGroup(handle.db, rootAdmin, {
+      title: 'public',
+      parentId: rootGroupId,
+    })
+    const nestedProj = await createProject(handle.db, rootAdmin, {
+      title: 'Private Nested Public Project',
+      groupId: nestedPublic.id,
+    })
+
+    const anonGroupsAfter = await listGroups(handle.db, null)
+    assert.ok(!anonGroupsAfter.some(g => g.id === nestedPublic.id))
+    const anonProjects = await listProjects(handle.db, null)
+    assert.ok(!anonProjects.some(p => p.id === nestedProj.id))
+  })
+
+  it('Removed project creator loses edit and move rights on their former project', async () => {
+    const tempMemberDto = await createUser(handle.db, rootAdmin, {
+      name: 'Evicted Creator',
+      email: 'evicted-creator@test.com',
+      password: 'password123',
+      roles: ['user'],
+      groupId: childGroupId,
+      membershipRole: 'member',
+    })
+    const otherGroup = await createGroup(handle.db, superAdmin, {
+      title: 'Evicted Creator Other Group',
+      userIds: [tempMemberDto.id],
+    })
+    const tempMember = await fetchUserRecord(tempMemberDto.id)
+
+    const proj = await createProject(handle.db, tempMember, {
+      title: 'Creator Project',
+      groupId: childGroupId,
+    })
+
+    // While a member, creator can update their project
+    const edited = await updateProject(handle.db, tempMember, proj.id, { title: 'Edited Once' })
+    assert.equal(edited.title, 'Edited Once')
+
+    // Remove creator from childGroupId
+    await removeGroupMember(handle.db, rootAdmin, childGroupId, tempMember.id, 'member')
+
+    // Evicted creator can no longer edit, move out to another group, or soft-delete the project
+    await expectCmsError(
+      () => updateProject(handle.db, tempMember, proj.id, { title: 'After Removal' }),
+      403,
+    )
+    await expectCmsError(
+      () => updateProject(handle.db, tempMember, proj.id, { groupId: otherGroup.id }),
+      403,
+    )
+    await expectCmsError(
+      () => softDeleteProject(handle.db, tempMember, proj.id),
+      403,
+    )
   })
 })

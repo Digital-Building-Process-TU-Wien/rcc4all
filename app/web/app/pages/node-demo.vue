@@ -368,15 +368,16 @@ async function handleWorkflowLoaded() {
 
 async function runWorkflow() {
   store.setWorkflowData(store.exportWorkflow())
-  store.setExecutionMeta(
-    store.sourceContext
-      ? {
-          sourceId: store.sourceContext.sourceId,
-          contextId: store.sourceContext.contextId,
-          ...(store.sourceContext.meta ?? {}),
-        }
-      : null,
-  )
+  const meta: Record<string, unknown> = {}
+  if (store.sourceContext) {
+    meta.sourceId = store.sourceContext.sourceId
+    meta.contextId = store.sourceContext.contextId
+    Object.assign(meta, store.sourceContext.meta ?? {})
+  }
+  if (Object.keys(store.fileBindings).length > 0) {
+    meta.fileBindings = { ...store.fileBindings }
+  }
+  store.setExecutionMeta(Object.keys(meta).length > 0 ? meta : null)
 
   router.push({
     path: '/results',
