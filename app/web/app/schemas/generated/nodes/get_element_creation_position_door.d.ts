@@ -6,13 +6,13 @@
 export interface GetElementCreationPositionDoorNodeSchema {
   settings: {
     /**
-     * Which footprint point to return: 1-4 = corners (clockwise from closest to placement), 5-6 = midpoints, 7 = centroid. Point 7 is independent of the space input: exactly one entry per element.
+     * Which footprint point to return: 1-4 = corners (P1 is the left corner of the front side as seen by an observer looking along the front direction — the space-facing side when space express IDs are bound, the placement opening direction otherwise — then clockwise in plan view), 5-6 = midpoints, 7 = centroid. Point 7 is independent of the space input: exactly one entry per element.
      */
     point_index?: (1 | 2 | 3 | 4 | 5 | 6 | 7)
     /**
-     * Which footprint side the points describe when space express IDs are bound: the side facing the matched adjacent space ('facing_space', the default) or the opposite side ('opposite'). P1-P6 move to the selected side, P7 stays the centroid. Inert when the space input is unbound or point_index is 7 (center mode).
+     * Deprecated compatibility field: the points always describe the side facing the matched adjacent space ('facing_space'). The former 'opposite' option was removed — legacy workflows carrying it fail validation until re-saved from the editor. P1/P2/P5 describe the space-facing side, P3/P4/P6 the opposite side. Inert when the space input is unbound or point_index is 7 (center mode).
      */
-    space_surface?: ('facing_space' | 'opposite')
+    space_surface?: 'facing_space'
   }
   result: {
     /**
@@ -53,7 +53,7 @@ export interface GetElementCreationPositionDoorNodeSchema {
         rotation_z: number
       } | null)
       /**
-       * Which footprint side the point describes with space selection active: 'front' (the side facing the entry's matched adjacent space) or 'back' (the opposite side). None when space selection is inactive.
+       * Which footprint side the point describes with space selection active: always 'front' (the side facing the entry's matched adjacent space); 'back' is legacy and no longer emitted. None when space selection is inactive.
        */
       selected_surface?: (('front' | 'back') | null)
       /**
@@ -78,7 +78,7 @@ export interface GetElementCreationPositionDoorNodeSchema {
        */
       point_index: number
       /**
-       * Why the element was skipped: 'element not found', 'unsupported element type' (side modes accept doors and walls only), 'door has no associated opening', 'opening has no hosting wall' (space-side resolution), 'no tessellatable geometry', 'fewer than 4 bottom vertices' or 'no object placement'.
+       * Why the element was skipped: 'element not found', 'unsupported element type' (side modes accept doors and walls only), 'door has no associated opening', 'no adjacent space bounds this door' (space-side resolution), 'no tessellatable geometry', 'fewer than 4 bottom vertices' or 'no object placement'. Wall-clipping and footprint failures carry the underlying reason, e.g. 'footprint points need at least 4 bottom vertices, got 3'.
        */
       error: string
     }[]

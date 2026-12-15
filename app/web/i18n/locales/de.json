@@ -293,7 +293,7 @@
         "elementNotFound": "Element konnte nicht aufgelöst werden.",
         "unsupportedElementType": "Nicht unterstützter Elementtyp im Seitenmodus (nur Türen und Wände).",
         "doorWithoutOpening": "Tür hat keine zugehörige Öffnung.",
-        "openingWithoutWall": "Öffnung hat keine tragende Wand für die Raumseiten-Auflösung.",
+        "noAdjacentSpace": "Keine Space-Boundary auf Tür-, Öffnungs- oder Wand-Ebene - die Seite kann nicht aufgelöst werden.",
         "noTessellatableGeometry": "Keine tessellierbare Geometrie vorhanden.",
         "fewerThan4BottomVertices": "Weniger als 4 Boden-Vertices - Fußpunkte können nicht berechnet werden.",
         "noObjectPlacement": "Kein Object Placement vorhanden."

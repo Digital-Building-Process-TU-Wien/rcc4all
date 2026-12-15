@@ -62,10 +62,22 @@ def _caps_output(
         return [_failed(refs, "no cap faces", result_type="caps")]
 
     if space_ids is not None:
+        # No filled product or opening void carries a space boundary: the side
+        # cannot be resolved. Reported as an error (the door node's equivalent
+        # error), distinct from an opening whose boundaries exist but match no
+        # bound space — which is a deliberate silent skip below.
+        if not boundaries:
+            return [
+                _failed(
+                    refs,
+                    "no adjacent space bounds this opening",
+                    result_type="caps",
+                )
+            ]
         axis = _caps_axis(cap_info, caps)
         if axis is None:
             return [_failed(refs, "no planar surfaces", result_type="caps")]
-        sides = resolve_facing_sides(boundaries or [], space_ids, axis)
+        sides = resolve_facing_sides(boundaries, space_ids, axis)
         if not sides:
             return []
         # One entry per matched side: with spaces on both sides of the host

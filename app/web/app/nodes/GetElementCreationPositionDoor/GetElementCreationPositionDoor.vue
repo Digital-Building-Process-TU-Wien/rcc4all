@@ -37,10 +37,13 @@ else if (node.value.data.settings.space_surface === undefined) {
   node.value.data.settings.space_surface = 'facing_space'
 }
 
-// The "opposite" footprint side is no longer offered in the UI: with the space
-// fixed on one diagram side, P1/P2/P5 vs P3/P4/P6 already encode which side a
-// point describes. Remap legacy "opposite" data to the physically identical
-// facing_space point (front/back corners and midpoints swap).
+// The "opposite" footprint side was removed from the runner schema: the points
+// are room-anchored now (P1/P2/P5 always describe the space-facing side), so
+// "opposite" no longer exists as an option and the runner rejects legacy data
+// carrying it. This guard migrates such workflows to facing_space when the
+// node opens in the editor. Midpoints (5 <-> 6) map exactly; the corner remap
+// is best-effort — after the convention change, preserving the exact corner is
+// no longer geometry-independent.
 const OPPOSITE_TO_FACING: Record<1 | 2 | 3 | 4 | 5 | 6 | 7, 1 | 2 | 3 | 4 | 5 | 6 | 7> = {
   1: 4,
   2: 3,
@@ -51,7 +54,10 @@ const OPPOSITE_TO_FACING: Record<1 | 2 | 3 | 4 | 5 | 6 | 7, 1 | 2 | 3 | 4 | 5 | 
   7: 7,
 }
 
-if (node.value.data.settings.space_surface === 'opposite') {
+// Cast: the generated type only knows 'facing_space' now, but legacy data may
+// still carry 'opposite' until it is re-saved from the editor.
+const surface = node.value.data.settings.space_surface as string | undefined
+if (surface === 'opposite') {
   node.value.data.settings.point_index = OPPOSITE_TO_FACING[node.value.data.settings.point_index ?? 7]
   node.value.data.settings.space_surface = 'facing_space'
 }
@@ -164,7 +170,7 @@ const ERROR_REASON_KEYS: Record<string, string> = {
   'element not found': 'node.getElementCreationPositionDoor.errorReasons.elementNotFound',
   'unsupported element type': 'node.getElementCreationPositionDoor.errorReasons.unsupportedElementType',
   'door has no associated opening': 'node.getElementCreationPositionDoor.errorReasons.doorWithoutOpening',
-  'opening has no hosting wall': 'node.getElementCreationPositionDoor.errorReasons.openingWithoutWall',
+  'no adjacent space bounds this door': 'node.getElementCreationPositionDoor.errorReasons.noAdjacentSpace',
   'no tessellatable geometry': 'node.getElementCreationPositionDoor.errorReasons.noTessellatableGeometry',
   'fewer than 4 bottom vertices': 'node.getElementCreationPositionDoor.errorReasons.fewerThan4BottomVertices',
   'no object placement': 'node.getElementCreationPositionDoor.errorReasons.noObjectPlacement',

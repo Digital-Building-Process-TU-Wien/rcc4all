@@ -2091,7 +2091,12 @@ def real_result(real_pipeline: _RealPipeline) -> LightExposureResult:
 def test_real_model_checks_both_rooms_and_they_pass(
     real_result: LightExposureResult,
 ) -> None:
-    assert real_result.errors == []
+    # Opening 2555 carries no filled product and no opening-void space
+    # boundary, so it is reported (instead of resolving via the host wall).
+    assert {error.reference for error in real_result.errors} == {"main:expr:2555"}
+    assert {error.error for error in real_result.errors} == {
+        "no adjacent space bounds this opening"
+    }
     assert real_result.summary_space_count == 2
     assert real_result.summary_passed_count == 2
     assert real_result.summary_failed_count == 0
@@ -2178,7 +2183,10 @@ def test_real_model_caches_export_geometry(
     """The prisms and exposed areas are cached and keyed per opening."""
     context = real_pipeline.context
     result = real_pipeline.result
-    assert result.errors == []
+    assert {error.reference for error in result.errors} == {"main:expr:2555"}
+    assert {error.error for error in result.errors} == {
+        "no adjacent space bounds this opening"
+    }
     for opening in result.openings:
         exposed = opening.exposed_area or 0.0
         # Both prisms are always exported.
@@ -2441,7 +2449,15 @@ def test_window_classification_overhang_footprint_reference(
     the reference reach; the tie-break keeps the largest prism by area.
     """
     result = window_classification_pipeline.result
-    assert result.errors == []
+    # Openings 7595 / 8321 carry no filled product and no opening-void space
+    # boundary, so they are reported (instead of resolving via the host wall).
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
+    assert {error.error for error in result.errors} == {
+        "no adjacent space bounds this opening"
+    }
     by_ref = {opening.express_id: opening for opening in result.openings}
 
     # 1Xqxbw (opening 8088, host Wand-008 8078): the prism reaches 1.6 m past
@@ -2530,7 +2546,15 @@ def test_window_classification_shared_opening_sides_are_attributed_separately(
     each side keeps its own slab.
     """
     result = window_classification_pipeline.result
-    assert result.errors == []
+    # Openings 7595 / 8321 carry no filled product and no opening-void space
+    # boundary, so they are reported (instead of resolving via the host wall).
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
+    assert {error.error for error in result.errors} == {
+        "no adjacent space bounds this opening"
+    }
 
     # Every sight slab must carry its own adjacent space in its export key —
     # never a shared-opening sibling's space. (Pre-fix, 3394's W02.06 side

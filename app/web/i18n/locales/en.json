@@ -293,7 +293,7 @@
         "elementNotFound": "Element could not be resolved.",
         "unsupportedElementType": "Unsupported element type in side mode (doors and walls only).",
         "doorWithoutOpening": "Door has no associated opening.",
-        "openingWithoutWall": "Opening has no hosting wall for space-side resolution.",
+        "noAdjacentSpace": "No space boundary at door, opening or wall - the side cannot be resolved.",
         "noTessellatableGeometry": "No tessellatable geometry available.",
         "fewerThan4BottomVertices": "Fewer than 4 bottom vertices - footprint points cannot be computed.",
         "noObjectPlacement": "No object placement available."

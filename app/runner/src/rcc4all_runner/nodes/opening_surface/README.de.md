@@ -19,7 +19,7 @@ Hohlraum begrenzen — die letzten beiden als offene (nicht wasserdichte)
 Flächensätze. Die Öffnung wird einmal klassifiziert, sodass alle drei Ausgaben
 zum selben Pfad gehören; in jedem nicht-degenerierten Fall tragen die Flächensätze `caps` und `ring` zusammen genau die Flächen des `envelope`.
 
-Werden Raum-Express-IDs gebunden, gibt der Node die Deckelfläche zurück, die dem zugeordneten angrenzenden Raum zugewandt ist (oder die gegenüberliegende, gemäß der Einstellung space_surface). Eine Öffnung, deren Bauteil von keinem der gebundenen Räume begrenzt wird, wird übersprungen; Räume auf beiden Seiten des Bauteils ergeben einen Eintrag pro Seite.
+Werden Raum-Express-IDs gebunden, gibt der Node die Deckelfläche zurück, die dem zugeordneten angrenzenden Raum zugewandt ist (oder die gegenüberliegende, gemäß der Einstellung space_surface). Eine Öffnung, deren eingefülltes Produkt und Öffnungsaussparung eine Begrenzung tragen, die aber auf keinen gebundenen Raum passt, wird übersprungen; eine Öffnung ohne Begrenzung auf Produkt oder Öffnungsaussparung wird als Fehler gemeldet. Räume auf beiden Seiten des Bauteils ergeben einen Eintrag pro Seite.
 
 ## Funktionsweise
 
@@ -88,7 +88,7 @@ Ein **gebundener** **Raum-Express-IDs**-Eingang aktiviert eine
 Deckelflächenauswahl pro Öffnung: Der Node liest die
 `IfcRelSpaceBoundary`-Beziehungen der Öffnung für die gebundenen Räume aus —
 zuerst die des eingefüllten Fensters/Türs (`IfcRelFillsElement`), dann die der
-Öffnungsaussparung, dann als Fallback die des Bauteils — und ermittelt, auf
+Öffnungsaussparung; das Bauteil wird nie konsultiert — und ermittelt, auf
 welcher Seite sie liegen. Ein **ungebundener** Eingang behält beide Deckelflächen
 (keine Auswahl).
 
@@ -98,9 +98,12 @@ welcher Seite sie liegen. Ein **ungebundener** Eingang behält beide Deckelfläc
 - Räume auf **beiden Seiten** ergeben **einen Eintrag pro Seite**, jeder trägt
   die gegenüber seinem eigenen zugeordneten Raum gewählte Deckelfläche und
   dessen Raumreferenz.
-- Öffnungen, deren Bauteil von keinem gebundenen Raum begrenzt wird, werden
-  **übersprungen**; eine gebundene, aber **leere** Raumliste begrenzt kein
-  Bauteil, daher wird jede Öffnung übersprungen.
+- Eine Öffnung, deren eingefülltes Produkt und Öffnungsaussparung eine Begrenzung
+  tragen, die aber auf keinen gebundenen Raum passt, wird **übersprungen**; eine
+  Öffnung ohne Begrenzung auf Produkt oder Öffnungsaussparung wird mit
+  `"no adjacent space bounds this opening"` gemeldet. Eine gebundene, aber
+  **leere** Raumliste begrenzt kein Bauteil, daher wird jede Öffnung
+  übersprungen.
 - Die Raumauswahl erfordert `output_type = "caps"`; bei jedem anderen Ausgabetyp
   meldet jede Öffnung `"space selection requires output type 'caps'"`.
 
@@ -147,8 +150,9 @@ ergeben kein positives Volumen.
 - Öffnungen werden nur aus den Eingabe-Elementen selbst gesammelt, nicht aus
   Teilen zerlegter Elemente.
 - Die Raumauswahl liest die `IfcRelSpaceBoundary`-Beziehungen der Öffnung
-  (zuerst das eingefüllte Fenster/Tür, dann die Öffnungsaussparung, dann das
-  Bauteil). Öffnungen, deren Begrenzungen mit keinem gebundenen Raum überein­
-  stimmen, können keine Seite ermitteln; mit gebundenen Räumen werden sie
-  übersprungen. Nur planare Begrenzungsflächen (`IfcPlane`-Basen) werden
-  ausgewertet.
+  (zuerst das eingefüllte Fenster/Tür, dann die Öffnungsaussparung; das Bauteil
+  wird nie konsultiert). Öffnungen, deren Begrenzungen mit keinem gebundenen Raum
+  übereinstimmen, können keine Seite ermitteln; mit gebundenen Räumen werden sie
+  übersprungen. Eine Öffnung ohne Begrenzung auf Produkt oder Öffnungsaussparung
+  wird als Fehler gemeldet. Nur planare Begrenzungsflächen (`IfcPlane`-Basen)
+  werden ausgewertet.

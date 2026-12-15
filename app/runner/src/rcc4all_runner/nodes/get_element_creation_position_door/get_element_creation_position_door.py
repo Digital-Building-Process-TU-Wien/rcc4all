@@ -20,6 +20,7 @@ from rcc4all_runner.util.references import ElementRef, expr_key, parse_element_r
 from rcc4all_runner.util.spaces import (
     bound_space_ids_by_slug,
     build_space_boundary_map,
+    opening_space_boundaries,
     resolve_facing_sides,
 )
 
@@ -59,8 +60,8 @@ def _round_position(position: list[float]) -> list[float]:
 
 
 # A resolved facing direction must run parallel to the opening's placement-local
-# Y axis (the front/back split axis) before the space selection may flip the
-# front side; below this the split would be a guess and the element is skipped.
+# Y axis (the front/back split axis) before the space selection may re-anchor
+# the front side; below this the split would be a guess and the element is skipped.
 _LOCAL_Y_PARALLEL_COS = 0.9
 
 
@@ -69,20 +70,25 @@ class GetElementCreationPositionDoorSettings(NodeModel):
         default=7,
         title="Point index",
         description=(
-            "Which footprint point to return: 1-4 = corners (clockwise from "
-            "closest to placement), 5-6 = midpoints, 7 = centroid. Point 7 is "
-            "independent of the space input: exactly one entry per element."
+            "Which footprint point to return: 1-4 = corners (P1 is the left "
+            "corner of the front side as seen by an observer looking along the "
+            "front direction — the space-facing side when space express IDs "
+            "are bound, the placement opening direction otherwise — then "
+            "clockwise in plan view), 5-6 = midpoints, 7 = centroid. Point 7 "
+            "is independent of the space input: exactly one entry per element."
         ),
     )
-    space_surface: Literal["facing_space", "opposite"] = Field(
+    space_surface: Literal["facing_space"] = Field(
         default="facing_space",
         title="Space surface",
         description=(
-            "Which footprint side the points describe when space express IDs are "
-            "bound: the side facing the matched adjacent space ('facing_space', "
-            "the default) or the opposite side ('opposite'). P1-P6 move to the "
-            "selected side, P7 stays the centroid. Inert when the space input "
-            "is unbound or point_index is 7 (center mode)."
+            "Deprecated compatibility field: the points always describe the "
+            "side facing the matched adjacent space ('facing_space'). The "
+            "former 'opposite' option was removed — legacy workflows carrying "
+            "it fail validation until re-saved from the editor. P1/P2/P5 "
+            "describe the space-facing side, P3/P4/P6 the opposite side. "
+            "Inert when the space input is unbound or point_index is 7 "
+            "(center mode)."
         ),
     )
 
@@ -157,9 +163,9 @@ class ElementPositionResult(NodeModel):
         title="Selected surface",
         description=(
             "Which footprint side the point describes with space selection "
-            "active: 'front' (the side facing the entry's matched adjacent "
-            "space) or 'back' (the opposite side). None when space selection "
-            "is inactive."
+            "active: always 'front' (the side facing the entry's matched "
+            "adjacent space); 'back' is legacy and no longer emitted. None "
+            "when space selection is inactive."
         ),
     )
     adjacent_space_ref: str | None = Field(
@@ -199,9 +205,11 @@ class ElementPositionError(NodeModel):
         description=(
             "Why the element was skipped: 'element not found', 'unsupported "
             "element type' (side modes accept doors and walls only), 'door has "
-            "no associated opening', 'opening has no hosting wall' (space-side "
-            "resolution), 'no tessellatable geometry', 'fewer than 4 bottom "
-            "vertices' or 'no object placement'."
+            "no associated opening', 'no adjacent space bounds this door' "
+            "(space-side resolution), 'no tessellatable geometry', 'fewer than "
+            "4 bottom vertices' or 'no object placement'. Wall-clipping and "
+            "footprint failures carry the underlying reason, e.g. 'footprint "
+            "points need at least 4 bottom vertices, got 3'."
         ),
     )
 
@@ -633,6 +641,13 @@ def _get_footprint_points(
 
     Used for IfcWall and IfcOpeningElement (door openings).
 
+    The points are anchored to the footprint's front side: P1/P2/P5 describe
+    the front side (the space-facing side when a front axis is given, the
+    placement opening direction otherwise), P3/P4/P6 the opposite back side.
+    An observer standing at the element and looking along the front axis sees
+    P1 as the left corner of the front side; P1 -> P2 -> P3 -> P4 then runs
+    clockwise in plan view.
+
     Args:
         bottom_vertices: N x 3 array of bottom vertices in world coordinates
         placement: IfcLocalPlacement of the element (IfcWall or IfcOpeningElement)
@@ -641,14 +656,13 @@ def _get_footprint_points(
             Pass the space-facing direction to make the space-facing side front.
 
     Returns:
-        Dictionary with point indices as keys and [x, y, z] world coordinates as values.
-        Points are sorted clockwise in local coordinate system starting from P1:
-        - P1: corner on the front side, lowest local X
-        - P2: next corner clockwise
-        - P3: next corner clockwise
-        - P4: next corner clockwise
-        - P5: midpoint between P1 and P2
-        - P6: midpoint between P3 and P4
+        Dictionary with point indices as keys and [x, y, z] world coordinates as values:
+        - P1: left corner of the front side (observer looking along the front axis)
+        - P2: right corner of the front side
+        - P3: right corner of the back side
+        - P4: left corner of the back side
+        - P5: midpoint between P1 and P2 (front side)
+        - P6: midpoint between P3 and P4 (back side)
         - P7: centroid (center point)
 
     Raises:
@@ -679,37 +693,15 @@ def _get_footprint_points(
             f"got {len(bottom_vertices)}"
         )
 
-    # Exactly 4 vertices: direct use with sorting
     # =====================================================================
-    # OLD LOGIC (commented out) - placement-based assignment
+    # Room-anchored corner assignment
     # =====================================================================
-    # Find P1: corner with the smallest distance to Location (local origin)
-    # def distance_to_origin(p: np.ndarray) -> float:
-    #     return math.sqrt(p[0]**2 + p[1]**2)
-
-    # Sort all 4 points by angle around the centroid (clockwise)
-    # centroid_x = np.mean(local_verts_array[:, 0])
-    # centroid_y = np.mean(local_verts_array[:, 1])
-
-    # def angle_from_centroid(p: np.ndarray) -> float:
-    #     return math.atan2(p[1] - centroid_y, p[0] - centroid_x)
-
-    # Sort by angle (counter-clockwise), then reverse for clockwise
-    # local_verts_sorted = sorted(local_verts_array, key=angle_from_centroid)
-    # local_verts_sorted.reverse()  # Clockwise
-
-    # Find P1 (corner closest to origin) and rotate the list
-    # p1_index = min(range(4), key=lambda i: distance_to_origin(local_verts_sorted[i]))
-    # local_verts_final = local_verts_sorted[p1_index:] + local_verts_sorted[:p1_index]
-    # =====================================================================
-
-    # =====================================================================
-    # Y-axis-based assignment (opening direction)
-    # =====================================================================
-    # P1-P4 are assigned based on the front axis (the local Y-axis / opening
-    # direction by default, or an explicit space-facing direction).
-    # P1/P2 lie on the front (left/right by local X), P3/P4 on the back.
-    # Clockwise order: P1 → P2 → P3 → P4
+    # P1-P4 are anchored to the front axis (the local Y-axis / opening
+    # direction by default, or an explicit space-facing direction): P1/P2/P5
+    # describe the front side, P3/P4/P6 the back side — always. An observer
+    # standing at the element and looking along the front axis sees P1 as the
+    # left corner of the front side; P1 -> P2 -> P3 -> P4 runs clockwise in
+    # plan view.
 
     if front_axis is None:
         axis = np.array([0.0, 1.0, 0.0])
@@ -723,74 +715,47 @@ def _get_footprint_points(
     front_mask = projections > projections.mean()
     back_mask = ~front_mask
 
-    front_verts = local_verts_array[front_mask]
-    back_verts = local_verts_array[back_mask]
+    # Left/right for the observer looking along the front axis: the world
+    # lateral axis is the front direction crossed with world up (the
+    # observer's right). A vertical front axis (degenerate footprint) falls
+    # back to the placement's local X axis in world coordinates.
+    rotation = full_matrix[:3, :3]
+    front_world = rotation @ axis
+    front_world = front_world / np.linalg.norm(front_world)
+    lateral = np.cross(front_world, np.array([0.0, 0.0, 1.0]))
+    if np.linalg.norm(lateral) < 1e-9:
+        lateral = rotation @ np.array([1.0, 0.0, 0.0])
 
-    # Assign corners in the local coordinate system:
-    # P1 = lowest X on the front (left of the opening direction)
-    # P2 = highest X on the front (right of the opening direction)
-    # P3 = highest X on the back (right)
-    # P4 = lowest X on the back (left)
-    p1_local = front_verts[front_verts[:, 0].argmin()]
-    p2_local = front_verts[front_verts[:, 0].argmax()]
-    p3_local = back_verts[back_verts[:, 0].argmax()]
-    p4_local = back_verts[back_verts[:, 0].argmin()]
+    front_verts = bottom_vertices[front_mask]
+    back_verts = bottom_vertices[back_mask]
+    front_lateral = front_verts @ lateral
+    back_lateral = back_verts @ lateral
 
-    # List for clockwise assignment: P1 → P2 → P3 → P4
-    local_verts_final = [p1_local, p2_local, p3_local, p4_local]
+    # P1 = left corner of the front, P2 = right corner of the front,
+    # P3 = right corner of the back, P4 = left corner of the back.
+    p1_world = front_verts[int(front_lateral.argmin())]
+    p2_world = front_verts[int(front_lateral.argmax())]
+    p3_world = back_verts[int(back_lateral.argmax())]
+    p4_world = back_verts[int(back_lateral.argmin())]
     # =====================================================================
 
-    # 5. Compute P5 and P6 (midpoints)
-    p1_local = local_verts_final[0]
-    p2_local = local_verts_final[1]
-    p3_local = local_verts_final[2]
-    p4_local = local_verts_final[3]
+    # 5. Compute P5 and P6 (midpoints of the corner pairs, world coordinates)
+    p5_world = [float((p1_world[i] + p2_world[i]) / 2) for i in range(3)]
+    p6_world = [float((p3_world[i] + p4_world[i]) / 2) for i in range(3)]
 
-    # P5 = midpoint between P1 and P2
-    p5_local = np.array(
-        [
-            (p1_local[0] + p2_local[0]) / 2,
-            (p1_local[1] + p2_local[1]) / 2,
-            p1_local[2],
-        ]
-    )
-
-    # P6 = midpoint between P3 and P4
-    p6_local = np.array(
-        [
-            (p3_local[0] + p4_local[0]) / 2,
-            (p3_local[1] + p4_local[1]) / 2,
-            p3_local[2],
-        ]
-    )
-
-    # 6. Helper: transform local coordinates back to world coordinates
-    def to_world(local_point: np.ndarray) -> list[float]:
-        lx, ly, lz = local_point[0], local_point[1], local_point[2]
-        world = full_matrix @ np.array([lx, ly, lz, 1])
-        return [float(world[0]), float(world[1]), float(world[2])]
-
-    # 7. Return all points
-    p1_world = to_world(p1_local)
-    p2_world = to_world(p2_local)
-    p3_world = to_world(p3_local)
-    p4_world = to_world(p4_local)
-
-    # P7 = centroid of the 4 corners (world coordinates)
-    p7_world = [
-        (p1_world[0] + p2_world[0] + p3_world[0] + p4_world[0]) / 4,
-        (p1_world[1] + p2_world[1] + p3_world[1] + p4_world[1]) / 4,
-        (p1_world[2] + p2_world[2] + p3_world[2] + p4_world[2]) / 4,
-    ]
-
+    # 6. Return all points (P7 = centroid of the 4 corners)
     return {
-        1: p1_world,  # P1: corner closest to Location
-        2: p2_world,  # P2: next clockwise
-        3: p3_world,  # P3: next clockwise
-        4: p4_world,  # P4: next clockwise
-        5: to_world(p5_local),  # P5: midpoint P1-P2
-        6: to_world(p6_local),  # P6: midpoint P3-P4
-        7: p7_world,  # centroid
+        1: [float(c) for c in p1_world],  # P1: left corner of the front side
+        2: [float(c) for c in p2_world],  # P2: right corner of the front side
+        3: [float(c) for c in p3_world],  # P3: right corner of the back side
+        4: [float(c) for c in p4_world],  # P4: left corner of the back side
+        5: p5_world,  # P5: midpoint P1-P2 (front side)
+        6: p6_world,  # P6: midpoint P3-P4 (back side)
+        7: [
+            float((p1_world[0] + p2_world[0] + p3_world[0] + p4_world[0]) / 4),
+            float((p1_world[1] + p2_world[1] + p3_world[1] + p4_world[1]) / 4),
+            float((p1_world[2] + p2_world[2] + p3_world[2] + p4_world[2]) / 4),
+        ],  # centroid
     }
 
 
@@ -866,14 +831,21 @@ async def get_element_creation_position_door(
             # (kept robust against over-thick openings via wall clipping);
             # anything without an opening falls back to its own footprint
             # instead of being skipped.
-            position = _center_position(
-                entity,
-                model,
-                element_ref.slug,
-                context.geometry_cache,
-                door_to_opening_map,
-                opening_to_wall_map,
-            )
+            try:
+                position = _center_position(
+                    entity,
+                    model,
+                    element_ref.slug,
+                    context.geometry_cache,
+                    door_to_opening_map,
+                    opening_to_wall_map,
+                )
+            except ValueError as exc:
+                # Degenerate clipped/opening geometry (e.g. a wall clip that
+                # leaves fewer than 4 bottom vertices): report it per element
+                # instead of failing the whole run.
+                _record_error(_element_type_label(entity), str(exc))
+                continue
             if position is None:
                 _record_error(_element_type_label(entity), "no tessellatable geometry")
                 continue
@@ -914,73 +886,99 @@ async def get_element_creation_position_door(
 
             # For openings with 4+ vertices, support all 7 points (P1-P7)
             if len(bottom_vertices) >= 4 and opening.ObjectPlacement:
-                # === Thickness detection & clipping ===
-                wall = opening_to_wall_map.get(opening.id())
-                wall_bottom_vertices = None
-                if wall is not None:
-                    _, wall_bottom_vertices, _ = _get_element_centroid(
-                        wall,
-                        return_bottom_vertices=True,
-                        model=model,
-                        slug=element_ref.slug,
-                        geometry_cache=context.geometry_cache,
-                    )
+                # Wall clipping and footprint extraction can raise ValueError
+                # on degenerate geometry (e.g. an opening corner exactly on
+                # the wall face line clips the footprint to fewer than 4
+                # vertices). Record it as a per-element error instead of
+                # failing the whole run.
+                try:
+                    # === Thickness detection & clipping ===
+                    wall = opening_to_wall_map.get(opening.id())
+                    wall_bottom_vertices = None
+                    if wall is not None:
+                        _, wall_bottom_vertices, _ = _get_element_centroid(
+                            wall,
+                            return_bottom_vertices=True,
+                            model=model,
+                            slug=element_ref.slug,
+                            geometry_cache=context.geometry_cache,
+                        )
 
-                thickness_info = _get_thickness_info(
-                    bottom_vertices,
-                    wall_bottom_vertices,
-                    tolerance=0.01,
-                )
-
-                if thickness_info.needs_clipping and wall_bottom_vertices is not None:
-                    bottom_vertices = _clip_opening_to_wall_polygon(
+                    thickness_info = _get_thickness_info(
                         bottom_vertices,
                         wall_bottom_vertices,
+                        tolerance=0.01,
                     )
-                # === End thickness detection & clipping ===
 
-                # === Adjacent-space side selection ===
-                # One spec per resolved side: (front axis, selected-surface
-                # marker, matched space). Without selection a single unmarked
-                # spec — the placement-based default side.
-                if space_ids is not None:
-                    if wall is None:
-                        _record_error(element_type, "opening has no hosting wall")
-                        continue
-                    if element_ref.slug not in boundary_maps:
-                        boundary_maps[element_ref.slug] = build_space_boundary_map(
-                            model
+                    if (
+                        thickness_info.needs_clipping
+                        and wall_bottom_vertices is not None
+                    ):
+                        bottom_vertices = _clip_opening_to_wall_polygon(
+                            bottom_vertices,
+                            wall_bottom_vertices,
                         )
-                    boundaries = boundary_maps[element_ref.slug].get(wall.id(), [])
-                    side_specs = _resolve_space_sides(
-                        bottom_vertices,
-                        boundaries,
-                        space_ids,
-                        opening.ObjectPlacement,
-                        settings.space_surface,
-                    )
-                    if not side_specs:
-                        continue
-                else:
-                    side_specs: list[_SideSpec] = [(None, None, None)]
-                # === End adjacent-space side selection ===
+                    # === End thickness detection & clipping ===
 
-                for front_axis, selected_surface, space in side_specs:
-                    all_points = _get_footprint_points(
-                        bottom_vertices, opening.ObjectPlacement, front_axis
-                    )
-                    position = all_points.get(settings.point_index, centroid)
-                    elements.append(
-                        _position_result(
-                            element_type,
-                            element_ref,
-                            settings.point_index,
-                            position,
-                            rotation,
-                            selected_surface,
-                            space,
+                    # === Adjacent-space side selection ===
+                    # One spec per resolved side: (front axis, selected-surface
+                    # marker, matched space). Without selection a single unmarked
+                    # spec — the placement-based default side.
+                    if space_ids is not None:
+                        if element_ref.slug not in boundary_maps:
+                            boundary_maps[element_ref.slug] = build_space_boundary_map(
+                                model
+                            )
+                        # Door-first cascade: the door product's own boundaries,
+                        # then the opening void's. The host wall is never used —
+                        # the model records opening boundaries against the filled
+                        # product, not the host, so a wall spanning several rooms
+                        # must not over-assign a door. A door whose own boundaries
+                        # exist resolves without the opening.
+                        boundaries = opening_space_boundaries(
+                            boundary_maps[element_ref.slug], opening, [entity]
                         )
-                    )
+                        if not boundaries:
+                            # Neither the door nor the opening void carries a
+                            # space boundary: the side cannot be resolved.
+                            _record_error(
+                                element_type, "no adjacent space bounds this door"
+                            )
+                            continue
+                        side_specs = _resolve_space_sides(
+                            bottom_vertices,
+                            boundaries,
+                            space_ids,
+                            opening.ObjectPlacement,
+                        )
+                        if not side_specs:
+                            # Room-side filter: no bound space matches the
+                            # door's sides — a deliberate silent skip, not an
+                            # error (matches opening_surface's semantics).
+                            continue
+                    else:
+                        side_specs: list[_SideSpec] = [(None, None, None)]
+                    # === End adjacent-space side selection ===
+
+                    for front_axis, selected_surface, space in side_specs:
+                        all_points = _get_footprint_points(
+                            bottom_vertices, opening.ObjectPlacement, front_axis
+                        )
+                        position = all_points.get(settings.point_index, centroid)
+                        elements.append(
+                            _position_result(
+                                element_type,
+                                element_ref,
+                                settings.point_index,
+                                position,
+                                rotation,
+                                selected_surface,
+                                space,
+                            )
+                        )
+                except ValueError as exc:
+                    _record_error(element_type, str(exc))
+                    continue
             elif len(bottom_vertices) < 4:
                 _record_error(element_type, "fewer than 4 bottom vertices")
             else:
@@ -1012,7 +1010,6 @@ async def get_element_creation_position_door(
                         boundaries,
                         space_ids,
                         entity.ObjectPlacement,
-                        settings.space_surface,
                     )
                     if not side_specs:
                         continue
@@ -1059,17 +1056,16 @@ def _resolve_space_sides(
     boundaries: list[tuple[Any, np.ndarray]],
     space_ids: set[int],
     placement: Any,
-    space_surface: Literal["facing_space", "opposite"],
 ) -> list[_SideSpec]:
     """The placement-local front axis per host side the given spaces bound.
 
     Returns one entry per matched side — ``(front_axis, selected_surface,
     space)``: the unit vector in the placement's local frame pointing toward
-    that side (flipped for ``space_surface = "opposite"``, marked "back"), the
-    entry's marker, and the representative space of that side. Spaces on both
-    sides yield two entries, one per side. An empty list skips the element: no
-    given space bounds the host, or the facing direction is not parallel to
-    the placement's local Y axis, so the front/back flip would be a guess.
+    that side, the entry's marker (always "front"), and the representative
+    space of that side. Spaces on both sides yield two entries, one per side.
+    An empty list skips the element: no given space bounds the host, or the
+    facing direction is not parallel to the placement's local Y axis, so the
+    side resolution would be a guess.
 
     The reference axis is the footprint's short (thickness) axis from an SVD of
     the bottom vertices; the space's boundary normal votes for a side when
@@ -1081,16 +1077,12 @@ def _resolve_space_sides(
 
     sides = resolve_facing_sides(boundaries, space_ids, axis)
     to_local = _get_placement_matrix(placement)[:3, :3].T
-    marker: Literal["front", "back"] = (
-        "front" if space_surface == "facing_space" else "back"
-    )
     resolved: list[_SideSpec] = []
     for direction, space in sides:
-        toward = direction if space_surface == "facing_space" else -direction
-        local = to_local @ toward
+        local = to_local @ direction
         if abs(float(local[1])) < _LOCAL_Y_PARALLEL_COS:
             return []
-        resolved.append((local, marker, space))
+        resolved.append((local, "front", space))
     return resolved
 
 

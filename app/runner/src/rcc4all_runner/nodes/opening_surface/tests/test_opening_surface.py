@@ -2999,9 +2999,10 @@ class _FakeFilledOpening(_FakeOpening):
 
 
 def _wand002_space_context() -> ExecutionContext:
-    """A Wand-002 context whose host is bounded by space 67424 on the space side."""
+    """A Wand-002 context whose Fenster-001 opening void carries space 67424 on
+    the space side (the opening-void / filled-product source, not the host)."""
     context = _real_world_window_context()
-    _add_space_boundary(context, 94301, 67424, _WAND002_SPACE_TOWARD)
+    _add_space_boundary(context, 64044, 67424, _WAND002_SPACE_TOWARD)
     return context
 
 
@@ -3134,6 +3135,27 @@ def test_space_selection_skips_openings_without_adjacent_space() -> None:
     assert result.geometry_keys == []
 
 
+def test_space_selection_without_opening_boundary_reports_error() -> None:
+    """An opening whose filled product and opening void carry no space boundary
+    is reported as an error instead of falling back to the host wall (and
+    instead of the pre-wall-fallback silent skip)."""
+    context = _real_world_window_context()
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67424)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.opening_count == 1
+    entry = result.openings[0]
+    assert entry.error == "no adjacent space bounds this opening"
+    assert entry.geometry_key is None
+    assert result.geometry_keys == []
+
+
 def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides() -> None:
     """Bound spaces on both sides of the host yield one entry per side.
 
@@ -3144,7 +3166,7 @@ def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides() ->
     context = _wand002_space_context()
     _add_space_boundary(
         context,
-        94301,
+        64044,
         67000,
         (-_WAND002_SPACE_TOWARD[0], -_WAND002_SPACE_TOWARD[1], 0.0),
     )
@@ -3193,7 +3215,7 @@ def test_space_selection_both_sides_opposite_marks_both_entries_back() -> None:
     context = _wand002_space_context()
     _add_space_boundary(
         context,
-        94301,
+        64044,
         67000,
         (-_WAND002_SPACE_TOWARD[0], -_WAND002_SPACE_TOWARD[1], 0.0),
     )

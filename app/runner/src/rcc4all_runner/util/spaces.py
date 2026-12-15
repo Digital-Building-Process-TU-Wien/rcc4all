@@ -101,6 +101,32 @@ def build_space_boundary_map(ifc_model: Any) -> dict[int, list[tuple[Any, np.nda
     return mapping
 
 
+def opening_space_boundaries(
+    boundary_map: dict[int, list[tuple[Any, np.ndarray]]],
+    opening: Any,
+    filled_products: Sequence[Any] = (),
+) -> list[tuple[Any, np.ndarray]]:
+    """The adjacent-space boundaries of one opening, product-first.
+
+    The model records opening ``IfcRelSpaceBoundary`` entries against the
+    filled window/door product (``IfcRelFillsElement``), not the host wall, so
+    a wall spanning several rooms must not over-assign an opening to rooms the
+    window/door itself does not bound (e.g. a door in a long interior wall).
+    Prefer the first filled product's boundaries, then the opening void's own;
+    the host wall is never consulted. Returns ``[]`` when neither the product
+    nor the opening void carries a boundary.
+
+    Empty-list map entries fall through to the next source (products are
+    resolved independently, so several may be tried); a missing product is
+    tolerated.
+    """
+    for product in filled_products:
+        product_bounds = boundary_map.get(product.id())
+        if product_bounds:
+            return product_bounds
+    return boundary_map.get(opening.id()) or []
+
+
 def bound_space_ids_by_slug(
     space_express_ids: list[str], *, node: str
 ) -> dict[str, set[int]]:
@@ -515,5 +541,6 @@ __all__ = [
     "bound_space_ids_by_slug",
     "build_space_boundary_map",
     "merge_rooms",
+    "opening_space_boundaries",
     "resolve_facing_sides",
 ]

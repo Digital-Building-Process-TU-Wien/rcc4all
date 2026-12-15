@@ -6,7 +6,7 @@ categories: IFC, Geometry
 
 The `get_element_creation_position_door` node extracts footprint points from the footprint of IFC door openings. It uses each opening's `ObjectPlacement` to calculate world coordinates at bottom elevation.
 
-When **Space express IDs** are bound, the points describe the side facing the matched adjacent space instead of the placement-based default: P1–P6 move to the space-facing side (or the opposite one, per the **Space surface** setting). Spaces on both sides yield one entry per side. **Center mode (P7) is fully independent of the space input**: it always returns exactly one centroid entry per element — no filtering, no per-side duplication.
+When **Space express IDs** are bound, the points describe the side facing the matched adjacent space instead of the placement-based default: P1–P6 move to the space-facing side. Spaces on both sides yield one entry per side. **Center mode (P7) is fully independent of the space input**: it always returns exactly one centroid entry per element — no filtering, no per-side duplication.
 
 ## The 7 Points
 
@@ -31,7 +31,8 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 ```
 
 **Notes:**
-- P1-P4: 4 corner points (clockwise sorted, starting from corner closest to placement location)
+- P1-P4: 4 corner points — P1 is the LEFT corner of the front side as seen by an observer looking along the front direction, then P1 → P2 → P3 → P4 runs clockwise in plan view
+- P1/P2/P5 always describe the front (space-facing) side; P3/P4/P6 the opposite back side
 - P5: Midpoint between P1 and P2
 - P6: Midpoint between P3 and P4
 - P7: Centroid (geometric center)
@@ -43,8 +44,8 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
-| `point_index` | `1-7` | `7` | Which footprint point to return: 1-4 = corners (clockwise), 5-6 = midpoints, 7 = center point. P1-P6 require at least 4 bottom vertices. Point 7 is independent of the space input: exactly one entry per element. |
-| `space_surface` | `"facing_space" \| "opposite"` | `"facing_space"` | Which footprint side the points describe when the space input is bound: the side facing the matched adjacent space or the opposite side. P1-P6 move to the selected side, P7 stays the centroid. Inert when the space input is unbound or point_index is 7 (center mode). |
+| `point_index` | `1-7` | `7` | Which footprint point to return: 1-4 = corners (P1 = left corner of the front side as seen looking along the front direction, then clockwise), 5-6 = midpoints, 7 = center point. P1-P6 require at least 4 bottom vertices. Point 7 is independent of the space input: exactly one entry per element. |
+| `space_surface` | `"facing_space"` | `"facing_space"` | Deprecated compatibility field — the points always describe the side facing the matched adjacent space. The former "opposite" option was removed; legacy workflows carrying it fail validation until re-saved from the editor. Inert when the space input is unbound or point_index is 7 (center mode). |
 
 ## Inputs
 
@@ -69,7 +70,7 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 | `point_index` | `int` | Which point was returned (1-7). P1-P6 require at least 4 bottom vertices. |
 | `position` | `list[float]` | World coordinates `[x, y, z]` in meters at bottom elevation (rounded to 3 decimals). |
 | `rotation` | `ElementRotation \| None` | Euler rotation angles (X°, Y°, Z°) in degrees (0-360). None if placement not available. |
-| `selected_surface` | `"front" \| "back" \| None` | Which footprint side the point describes with space selection active: `front` (the side facing this entry's matched adjacent space) or `back` (the opposite side). None without space selection. |
+| `selected_surface` | `"front" \| "back" \| None` | Which footprint side the point describes with space selection active: always `front` (the side facing this entry's matched adjacent space); `back` is legacy and no longer emitted. None without space selection. |
 | `adjacent_space_ref` | `str \| None` | Qualified reference of the matched adjacent space that selected this entry's side. None without space selection. |
 
 ## ElementRotation Structure
@@ -87,7 +88,7 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 | `express_id` | `str` | The qualified element reference (`<slug>:expr:<id>`) that could not be processed. |
 | `element_type` | `str \| None` | IFC entity type when the element could be resolved; None for unknown references. |
 | `point_index` | `int` | The requested footprint point (1-7). |
-| `error` | `str` | Why the element was skipped: `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `opening has no hosting wall` (space-side resolution), `no tessellatable geometry`, `fewer than 4 bottom vertices` or `no object placement`. |
+| `error` | `str` | Why the element was skipped: `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `no adjacent space bounds this door` (space-side resolution), `no tessellatable geometry`, `fewer than 4 bottom vertices` or `no object placement`. Wall-clipping and footprint failures carry the underlying reason, e.g. `footprint points need at least 4 bottom vertices, got 3`. |
 
 ## Example
 
@@ -131,11 +132,19 @@ is "front": the node reads the host's `IfcRelSpaceBoundary` records for the
 bound spaces and resolves which side of the host they lie on. An **unbound**
 input keeps the placement-based default side.
 
-- With `space_surface = "facing_space"` (default), P1/P2/P5 describe the side
-  facing the matched space; with `"opposite"` they describe the far side. P7
-  (centroid) never moves — and is fully independent of the space input: center
-  mode always returns exactly one entry per element, without filtering or
-  per-side duplication.
+Doors resolve their side through a **source cascade**: the **door product's
+own** `IfcRelSpaceBoundary` records first, then the opening void's — the host
+wall is never consulted, so a wall spanning several rooms never over-assigns a
+door to a room the door itself does not bound. `IfcWall` inputs are their own
+host. A door with no boundary at door or opening level is reported as an error
+(`no adjacent space bounds this door`); a door whose boundaries exist but
+match no bound space stays an intentional silent skip.
+
+- P1/P2/P5 always describe the side facing the matched space (P3/P4/P6 the
+  opposite side); the former `space_surface = "opposite"` option was removed.
+  P7 (centroid) never moves — and is fully independent of the space input:
+  center mode always returns exactly one entry per element, without filtering
+  or per-side duplication.
 - Spaces on **both sides** of the host yield **two entries**, one per side
   (P1–P6 only): each describes the points facing its own space
   (`adjacent_space_ref` names it), so with `point_index = 1` one entry sits on
@@ -149,8 +158,7 @@ input keeps the placement-based default side.
   run parallel to the opening's local Y axis (the opening direction).
   Otherwise the element is skipped rather than guessed.
 
-Doors resolve their side via the wall that hosts their opening; `IfcWall`
-inputs are their own host. Typical wiring: an `ifc_element_filter` with
+Typical wiring: an `ifc_element_filter` with
 `IfcDoor` (or `IfcWall`) feeds **Express IDs**, and a second `ifc_element_filter`
 with `IfcSpace` — e.g. all spaces of one fire compartment — feeds **Space
 express IDs**.
@@ -163,9 +171,9 @@ over-thick), everything else from its own geometry — and the adjacent-space
 selection is skipped entirely. The steps below describe the side-point path:
 
 1. Load each `IfcDoor` entity by express ID and find the associated `IfcOpeningElement` via `IfcRelFillsElement` relation
-2. Find associated wall via `IfcRelVoidsElement` relation (for thickness detection and space-side resolution)
+2. Find associated wall via `IfcRelVoidsElement` relation (for thickness detection only; the host wall is never used for space-boundary resolution)
 3. Tessellate 3D geometry of the opening and extract bottom vertices (minimum Z elevation)
-4. For 4+ bottom vertices: Transform vertices to local coordinate system, use the front axis (local +Y, or the space-facing direction when spaces are bound) as front/back separator, assign P1-P4 via X-min/max, calculate P5-P6 midpoints and P7 centroid, transform back to world coordinates
+4. For 4+ bottom vertices: Transform vertices to local coordinate system, use the front axis (local +Y, or the space-facing direction when spaces are bound) as front/back separator, assign P1-P4 via the world lateral axis (left/right of an observer looking along the front axis), calculate P5-P6 midpoints and P7 centroid
 5. For >4 bottom vertices: Calculate OBB (Oriented Bounding Box) and determine 4 extreme corners via min/max
 6. Thickness Detection: Compare opening and wall thickness, clip opening vertices to wall bounds (>1% tolerance, placement-aligned)
 7. Fewer than 4 bottom vertices or a missing `ObjectPlacement` produce an error entry instead of a result (no centroid fallback)
@@ -175,12 +183,12 @@ selection is skipped entirely. The steps below describe the side-point path:
 ## Notes
 
 - All express IDs in the input list are processed
-- **Error reporting:** elements that cannot be processed are reported in `errors` (with a reason) and omitted from `elements`: unknown references, unsupported element types (side modes), doors without associated openings, openings without a hosting wall (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (no matching bound space) remains an intentional silent skip
+- **Error reporting:** elements that cannot be processed are reported in `errors` (with a reason) and omitted from `elements`: unknown references, unsupported element types (side modes), doors without associated openings, doors with no space boundary at door/opening/wall level (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (boundaries exist but no matching bound space) remains an intentional silent skip. A degenerate wall clip (fewer than 4 resulting bottom vertices) or a host wall that cannot be clipped is reported per element with the underlying reason instead of failing the entire run
 - **P1-P6:** Require at least 4 bottom vertices
 - **P7:** Available for all elements with geometry (including openings with 3 bottom vertices)
 - The algorithm supports IFC2x3 and IFC4 schemas
 - Full 3D rotation is supported via placement matrix calculation
-- Corner points are sorted clockwise (starting from corner closest to placement location)
+- Corner points run clockwise starting from P1, the left corner of the front side (observer looking along the front direction / toward the bound space)
 - **Thickness Detection:** Openings thicker than the wall (>1% tolerance) are automatically clipped to wall thickness
 - **Clipping Method:** Placement-aligned (oriented to wall placement, not symmetric)
 - Rotation is only calculated if `ObjectPlacement` is available
