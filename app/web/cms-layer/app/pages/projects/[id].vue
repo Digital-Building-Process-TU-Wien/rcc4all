@@ -55,6 +55,7 @@ const fileTypeOptions: Array<{ value: CmsFileType, label: string }> = [
   { value: 'IFC', label: 'IFC' },
   { value: 'IDS', label: 'IDS' },
   { value: 'Workflow JSON', label: 'Workflow JSON' },
+  { value: 'Report', label: 'Report' },
   { value: 'CSV', label: 'CSV' },
   { value: 'Image', label: 'Image' },
 ]

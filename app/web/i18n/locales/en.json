@@ -16,6 +16,8 @@
     "localDisk": "Local Files",
     "fromComputer": "From Computer",
     "fromComputerJson": "From Computer (.json)",
+    "cmsProject": "Project Files",
+    "cmsProjectWorkflows": "Project Workflows",
     "clearContext": "Clear active workspace context"
   },
   "auth": {

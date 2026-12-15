@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const cmsRoleSchema = z.enum(['super-admin', 'group-admin', 'user'])
 export const cmsGroupMembershipRoleSchema = z.enum(['admin', 'member'])
-export const cmsFileTypeSchema = z.enum(['IFC', 'IDS', 'CSV', 'Image', 'Workflow JSON'])
+export const cmsFileTypeSchema = z.enum(['IFC', 'IDS', 'CSV', 'Image', 'Workflow JSON', 'Report'])
 export const cmsWorkflowRunStatusSchema = z.enum(['pending', 'running', 'completed', 'failed'])
 
 export const loginSchema = z.object({

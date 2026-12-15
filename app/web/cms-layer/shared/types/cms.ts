@@ -2,7 +2,7 @@ export type CmsRole = 'super-admin' | 'group-admin' | 'user'
 
 export type CmsGroupMembershipRole = 'admin' | 'member'
 
-export type CmsFileType = 'IFC' | 'IDS' | 'CSV' | 'Image' | 'Workflow JSON'
+export type CmsFileType = 'IFC' | 'IDS' | 'CSV' | 'Image' | 'Workflow JSON' | 'Report'
 
 export type CmsWorkflowRunStatus = 'pending' | 'running' | 'completed' | 'failed'
 

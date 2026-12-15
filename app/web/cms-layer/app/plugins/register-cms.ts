@@ -1,4 +1,8 @@
 import CmsHeaderAuth from '../components/CmsHeaderAuth.vue'
+import {
+  createCmsProjectFileSource,
+  createCmsProjectWorkflowProvider,
+} from '../utils/editor-providers'
 
 function parseFlag(value: unknown): boolean {
   if (typeof value === 'boolean')
@@ -82,6 +86,10 @@ export default defineNuxtPlugin(async () => {
     order: 50,
     component: CmsHeaderAuth,
   })
+
+  const { registerFileSource, registerWorkflowProvider } = useEditorSources()
+  registerFileSource(createCmsProjectFileSource(cms, () => cmsEnabled.value))
+  registerWorkflowProvider(createCmsProjectWorkflowProvider(cms, () => cmsEnabled.value))
 
   if (!cms.sessionLoaded.value) {
     await cms.refreshSession()
