@@ -5,6 +5,7 @@ import collisionSchema from '../../../../../shared/schemas/nodes/collision.schem
 import comparisonSchema from '../../../../../shared/schemas/nodes/comparison.schema.json'
 import concatStringSchema from '../../../../../shared/schemas/nodes/concat_string.schema.json'
 import fileInputSchema from '../../../../../shared/schemas/nodes/file_input.schema.json'
+import filterElementsByAdjacentSpacesSchema from '../../../../../shared/schemas/nodes/filter_elements_by_adjacent_spaces.schema.json'
 import generate3DCubeSchema from '../../../../../shared/schemas/nodes/generate_3d_cube.schema.json'
 import geometryProjectionSchema from '../../../../../shared/schemas/nodes/geometry_projection.schema.json'
 import getElementCreationPositionDoorSchema from '../../../../../shared/schemas/nodes/get_element_creation_position_door.schema.json'
@@ -24,6 +25,7 @@ export const NODE_SCHEMAS = {
   comparison: comparisonSchema,
   concat_string: concatStringSchema,
   file_input: fileInputSchema,
+  filter_elements_by_adjacent_spaces: filterElementsByAdjacentSpacesSchema,
   generate_3d_cube: generate3DCubeSchema,
   geometry_projection: geometryProjectionSchema,
   get_element_creation_position_door: getElementCreationPositionDoorSchema,

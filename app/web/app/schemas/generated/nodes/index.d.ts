@@ -5,6 +5,7 @@ import type { CollisionNodeSchema } from './collision'
 import type { ComparisonNodeSchema } from './comparison'
 import type { ConcatStringNodeSchema } from './concat_string'
 import type { FileInputNodeSchema } from './file_input'
+import type { FilterElementsByAdjacentSpacesNodeSchema } from './filter_elements_by_adjacent_spaces'
 import type { Generate3DCubeNodeSchema } from './generate_3d_cube'
 import type { GeometryProjectionNodeSchema } from './geometry_projection'
 import type { GetElementCreationPositionDoorNodeSchema } from './get_element_creation_position_door'
@@ -24,6 +25,7 @@ export interface NodeRegistrySchema {
   comparison: ComparisonNodeSchema
   concat_string: ConcatStringNodeSchema
   file_input: FileInputNodeSchema
+  filter_elements_by_adjacent_spaces: FilterElementsByAdjacentSpacesNodeSchema
   generate_3d_cube: Generate3DCubeNodeSchema
   geometry_projection: GeometryProjectionNodeSchema
   get_element_creation_position_door: GetElementCreationPositionDoorNodeSchema

@@ -11,6 +11,9 @@ from .collision.collision import collision
 from .comparison.comparison import comparison
 from .concat_string.concat_string import concat_string
 from .file_input.file_input import file_input
+from .filter_elements_by_adjacent_spaces.filter_elements_by_adjacent_spaces import (
+    filter_elements_by_adjacent_spaces,
+)
 from .generate_3d_cube.generate_3d_cube import generate_3d_cube
 from .geometry_projection.geometry_projection import geometry_projection
 from .get_element_creation_position_door.get_element_creation_position_door import (
@@ -38,6 +41,7 @@ __all__ = [
     "concat_string",
     "dispatch",
     "file_input",
+    "filter_elements_by_adjacent_spaces",
     "generate_3d_cube",
     "geometry_projection",
     "get_element_creation_position_door",
