@@ -1,9 +1,12 @@
 import type {
+  CmsFileEntryDto,
+  CmsFileRevisionDto,
   CmsGroupDto,
   CmsProjectDto,
   CmsReassignResultDto,
   CmsSessionResponse,
   CmsUserDto,
+  CmsWorkflowRunDto,
 } from '../../shared/types/cms'
 import type { CmsBackendAdapter } from './cms-adapter'
 
@@ -140,12 +143,113 @@ export function createHttpCmsAdapter(): CmsBackendAdapter {
       return response.docs
     },
 
+    async getProject(projectId, options) {
+      const response = await $fetch<{ project: CmsProjectDto }>(`/api/cms/projects/${projectId}`, {
+        headers: buildRequestHeaders(),
+        query: options?.includeDeleted ? { includeDeleted: 'true' } : undefined,
+      })
+      return response.project
+    },
+
     async createProject(input) {
       const response = await $fetch<{ project: CmsProjectDto }>('/api/cms/projects', {
         method: 'POST',
         body: input,
       })
       return response.project
+    },
+
+    async updateProject(projectId, input) {
+      const response = await $fetch<{ project: CmsProjectDto }>(`/api/cms/projects/${projectId}`, {
+        method: 'PATCH',
+        body: input,
+      })
+      return response.project
+    },
+
+    async softDeleteProject(projectId) {
+      const response = await $fetch<{ project: CmsProjectDto }>(`/api/cms/projects/${projectId}`, {
+        method: 'DELETE',
+      })
+      return response.project
+    },
+
+    async restoreProject(projectId) {
+      const response = await $fetch<{ project: CmsProjectDto }>(`/api/cms/projects/${projectId}/restore`, {
+        method: 'POST',
+      })
+      return response.project
+    },
+
+    async hardDeleteProject(projectId) {
+      return await $fetch<{ id: number }>(`/api/cms/projects/${projectId}`, {
+        method: 'DELETE',
+        query: { permanent: 'true' },
+      })
+    },
+
+    async listProjectFiles(projectId, options) {
+      const response = await $fetch<{ docs: CmsFileEntryDto[] }>(`/api/cms/projects/${projectId}/files`, {
+        headers: buildRequestHeaders(),
+        query: options?.type ? { type: options.type } : undefined,
+      })
+      return response.docs
+    },
+
+    async uploadProjectFile(projectId, input) {
+      const formData = new FormData()
+      formData.append('type', input.type)
+      if (input.entryKey)
+        formData.append('entryKey', input.entryKey)
+      formData.append('file', input.file)
+
+      return await $fetch<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }>(
+        `/api/cms/projects/${projectId}/files`,
+        {
+          method: 'POST',
+          body: formData,
+        },
+      )
+    },
+
+    async saveProjectWorkflowJson(projectId, input) {
+      return await $fetch<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }>(
+        `/api/cms/projects/${projectId}/files`,
+        {
+          method: 'POST',
+          body: {
+            entryKey: input.entryKey,
+            filename: input.filename,
+            type: 'Workflow JSON',
+            workflow: input.workflow,
+          },
+        },
+      )
+    },
+
+    getFileRevisionDownloadUrl(revisionId) {
+      return `/api/cms/files/revisions/${revisionId}/download`
+    },
+
+    async listProjectWorkflowRuns(projectId) {
+      const response = await $fetch<{ docs: CmsWorkflowRunDto[] }>(
+        `/api/cms/projects/${projectId}/workflow-runs`,
+        {
+          headers: buildRequestHeaders(),
+        },
+      )
+      return response.docs
+    },
+
+    async createProjectWorkflowRun(projectId, input) {
+      const response = await $fetch<{ run: CmsWorkflowRunDto }>(
+        `/api/cms/projects/${projectId}/workflow-runs`,
+        {
+          method: 'POST',
+          body: input,
+        },
+      )
+      return response.run
     },
   }
 }

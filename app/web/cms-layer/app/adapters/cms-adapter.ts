@@ -1,10 +1,15 @@
 import type {
+  CmsFileEntryDto,
+  CmsFileRevisionDto,
+  CmsFileType,
   CmsGroupDto,
   CmsGroupMembershipRole,
   CmsProjectDto,
   CmsReassignResultDto,
   CmsRole,
   CmsUserDto,
+  CmsWorkflowRunDto,
+  CmsWorkflowRunStatus,
 } from '../../shared/types/cms'
 
 export interface CmsLoginInput {
@@ -60,6 +65,34 @@ export interface CmsCreateProjectInput {
   groupId: number
 }
 
+export interface CmsUpdateProjectInput {
+  title?: string
+  description?: string | null
+  groupId?: number
+  titleImageRevisionId?: number | null
+}
+
+export interface CmsUploadFileInput {
+  file: File
+  type: CmsFileType
+  entryKey?: string
+}
+
+export interface CmsSaveWorkflowJsonInput {
+  entryKey: string
+  filename?: string
+  workflow: Record<string, unknown>
+}
+
+export interface CmsCreateWorkflowRunInput {
+  name: string
+  timestamp?: string
+  status?: CmsWorkflowRunStatus
+  exitCode?: number | null
+  inputRevisionIds?: number[]
+  outputRevisionIds?: number[]
+}
+
 /**
  * Narrow client-side persistence/auth contract for the CMS layer.
  * All CMS UI pages and components talk strictly through this interface so
@@ -86,5 +119,18 @@ export interface CmsBackendAdapter {
   removeGroupMember: (groupId: number, userId: number, role: CmsGroupMembershipRole) => Promise<CmsGroupDto>
 
   listProjects: (options?: { groupId?: number, includeDeleted?: boolean }) => Promise<CmsProjectDto[]>
+  getProject: (projectId: number, options?: { includeDeleted?: boolean }) => Promise<CmsProjectDto>
   createProject: (input: CmsCreateProjectInput) => Promise<CmsProjectDto>
+  updateProject: (projectId: number, input: CmsUpdateProjectInput) => Promise<CmsProjectDto>
+  softDeleteProject: (projectId: number) => Promise<CmsProjectDto>
+  restoreProject: (projectId: number) => Promise<CmsProjectDto>
+  hardDeleteProject: (projectId: number) => Promise<{ id: number }>
+
+  listProjectFiles: (projectId: number, options?: { type?: CmsFileType }) => Promise<CmsFileEntryDto[]>
+  uploadProjectFile: (projectId: number, input: CmsUploadFileInput) => Promise<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }>
+  saveProjectWorkflowJson: (projectId: number, input: CmsSaveWorkflowJsonInput) => Promise<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }>
+  getFileRevisionDownloadUrl: (revisionId: number) => string
+
+  listProjectWorkflowRuns: (projectId: number) => Promise<CmsWorkflowRunDto[]>
+  createProjectWorkflowRun: (projectId: number, input: CmsCreateWorkflowRunInput) => Promise<CmsWorkflowRunDto>
 }

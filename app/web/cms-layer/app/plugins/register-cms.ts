@@ -30,6 +30,19 @@ export default defineNuxtPlugin(async () => {
   const { registerAppNavItem, registerHeaderWidget } = useAppExtensions()
 
   registerAppNavItem({
+    id: 'cms-projects',
+    to: '/projects',
+    labelKey: 'nav.projects',
+    order: 10,
+    landingCard: {
+      actionLabelKey: 'cms.landing.openProjects',
+      descriptionKey: 'cms.landing.projectsDescription',
+      icon: 'i-lucide-folder-kanban',
+      order: 10,
+    },
+  })
+
+  registerAppNavItem({
     id: 'cms-groups',
     to: '/groups',
     labelKey: 'nav.groups',

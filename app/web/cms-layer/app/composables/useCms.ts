@@ -92,6 +92,17 @@ export function useCms() {
     addGroupMember: adapter.addGroupMember,
     removeGroupMember: adapter.removeGroupMember,
     listProjects: adapter.listProjects,
+    getProject: adapter.getProject,
     createProject: adapter.createProject,
+    updateProject: adapter.updateProject,
+    softDeleteProject: adapter.softDeleteProject,
+    restoreProject: adapter.restoreProject,
+    hardDeleteProject: adapter.hardDeleteProject,
+    listProjectFiles: adapter.listProjectFiles,
+    uploadProjectFile: adapter.uploadProjectFile,
+    saveProjectWorkflowJson: adapter.saveProjectWorkflowJson,
+    getFileRevisionDownloadUrl: adapter.getFileRevisionDownloadUrl,
+    listProjectWorkflowRuns: adapter.listProjectWorkflowRuns,
+    createProjectWorkflowRun: adapter.createProjectWorkflowRun,
   }
 }

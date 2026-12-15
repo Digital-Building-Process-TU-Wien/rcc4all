@@ -621,10 +621,11 @@ async function submitNewProject() {
             </div>
 
             <div v-else-if="groupProjects.length" class="space-y-2">
-              <div
+              <NuxtLink
                 v-for="project in groupProjects"
                 :key="project.id"
-                class="flex items-center justify-between gap-3 rounded-xl border border-default bg-default px-4 py-3"
+                :to="`/projects/${project.id}`"
+                class="flex items-center justify-between gap-3 rounded-xl border border-default bg-default px-4 py-3 transition-colors hover:border-primary/40"
               >
                 <div class="min-w-0">
                   <p class="truncate text-sm font-semibold text-highlighted">
@@ -637,7 +638,7 @@ async function submitNewProject() {
                 <span class="shrink-0 text-xs text-muted">
                   {{ formatDate(project.updatedAt) }}
                 </span>
-              </div>
+              </NuxtLink>
             </div>
 
             <p v-else class="rounded-xl border border-default bg-elevated/30 px-4 py-6 text-center text-sm text-muted">

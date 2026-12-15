@@ -74,3 +74,20 @@ export const updateProjectSchema = z.object({
   groupId: z.number().int().positive().optional(),
   titleImageRevisionId: z.number().int().positive().nullable().optional(),
 })
+
+export const uploadWorkflowJsonSchema = z.object({
+  entryKey: z.string().trim().min(1).max(200),
+  filename: z.string().trim().min(1).max(200).optional(),
+  type: cmsFileTypeSchema.optional().default('Workflow JSON'),
+  workflow: z.record(z.string(), z.unknown()),
+  meta: z.record(z.string(), z.unknown()).nullable().optional(),
+})
+
+export const createWorkflowRunSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  timestamp: z.string().trim().min(1).optional(),
+  status: cmsWorkflowRunStatusSchema.optional().default('completed'),
+  exitCode: z.number().int().nullable().optional(),
+  inputRevisionIds: z.array(z.number().int().positive()).optional().default([]),
+  outputRevisionIds: z.array(z.number().int().positive()).optional().default([]),
+})

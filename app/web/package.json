@@ -14,7 +14,7 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "test:unit": "tsx --tsconfig .nuxt/tsconfig.json --test tests/dev-paths.test.ts tests/execution-registry.test.ts tests/workflow-schema.test.ts tests/workflow-bindings.test.ts tests/workflow-graph.test.ts tests/cms/access.test.ts tests/cms/access-user.test.ts",
+    "test:unit": "tsx --tsconfig .nuxt/tsconfig.json --test tests/dev-paths.test.ts tests/execution-registry.test.ts tests/workflow-schema.test.ts tests/workflow-bindings.test.ts tests/workflow-graph.test.ts tests/cms/access.test.ts tests/cms/access-user.test.ts tests/cms/files-and-runs.test.ts",
     "cms:seed": "tsx cms-layer/scripts/seed-cms.ts",
     "check": "npm run lint && npm run typecheck",
     "generate:schema": "uv run --directory ../runner rcc4all-runner export-schema ../../shared/schemas && tsx scripts/generate-schemas.ts"
