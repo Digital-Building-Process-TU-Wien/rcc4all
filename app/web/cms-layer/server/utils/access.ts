@@ -4,7 +4,6 @@ import type { CmsUserRecord } from '../db/schema'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { groupMemberships, groups } from '../db/schema'
 
-export const MAX_GROUP_DEPTH = 5
 export const PUBLIC_GROUP_TITLE = 'public'
 
 type DbOrTx = Pick<CmsDb, 'all' | 'select'>

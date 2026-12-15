@@ -1,7 +1,3 @@
-import type { EditorSourceContext } from '../../../shared/contracts/editor-sources'
-
-export const CMS_PROJECT_SOURCE_ID = 'cms-project'
-
 const PATH_SEPARATOR_RE = /[/\\]/
 const UNSAFE_FILENAME_CHARS_RE = /[^\w.-]/g
 const MULTI_DOT_RE = /\.{2,}/g
@@ -23,25 +19,5 @@ export function parsePositiveInt(value: unknown): number | null {
     const num = Number(value.trim())
     return Number.isInteger(num) && num > 0 ? num : null
   }
-  return null
-}
-
-export function parseCmsProjectContextId(context?: EditorSourceContext | null): number | null {
-  if (!context || context.sourceId !== CMS_PROJECT_SOURCE_ID)
-    return null
-  return parsePositiveInt(context.contextId)
-}
-
-export function parseCmsProjectIdFromMeta(executionMeta?: Record<string, unknown>): number | null {
-  if (!executionMeta)
-    return null
-
-  const explicit = parsePositiveInt(executionMeta.cmsProjectId)
-  if (explicit !== null)
-    return explicit
-
-  if (executionMeta.sourceId === CMS_PROJECT_SOURCE_ID)
-    return parsePositiveInt(executionMeta.contextId)
-
   return null
 }

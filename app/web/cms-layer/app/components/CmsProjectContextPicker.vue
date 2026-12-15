@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { CmsGroupDto, CmsProjectDto } from '../../shared/types/cms'
 import { useFlowStore } from '~/stores/flow'
-import { CMS_PROJECT_SOURCE_ID, parseCmsProjectContextId } from '../../shared/utils/cms-refs'
 
 const cms = useCms()
 const store = useFlowStore()
@@ -22,11 +21,11 @@ const newProjectGroupId = ref<number | undefined>(undefined)
 const creatingProject = ref(false)
 const createProjectError = ref('')
 
-const activeProjectId = computed(() => parseCmsProjectContextId(store.sourceContext))
+const activeProjectId = computed(() => store.cmsProject?.id ?? null)
 const activeProjectLabel = computed(() => {
-  if (activeProjectId.value === null)
+  if (!store.cmsProject)
     return ''
-  return store.sourceContext?.label || `#${activeProjectId.value}`
+  return store.cmsProject.title || `#${store.cmsProject.id}`
 })
 
 const creatableGroups = computed(() => {
@@ -93,18 +92,13 @@ function openPicker() {
 }
 
 function selectProject(project: CmsProjectDto) {
-  store.setSourceContext({
-    sourceId: CMS_PROJECT_SOURCE_ID,
-    contextId: String(project.id),
-    label: project.title,
-  })
+  store.setCmsProject({ id: project.id, title: project.title })
   const { workflow: _workflow, ...restQuery } = route.query
   router.replace({
     query: {
       ...restQuery,
-      source: CMS_PROJECT_SOURCE_ID,
-      context: String(project.id),
-      contextLabel: project.title,
+      project: String(project.id),
+      projectTitle: project.title,
     },
   })
   modalOpen.value = false
@@ -142,11 +136,10 @@ async function submitQuickCreateProject() {
 }
 
 function detachProject() {
-  store.setSourceContext(null)
+  store.setCmsProject(null)
   const nextQuery = { ...route.query }
-  delete nextQuery.source
-  delete nextQuery.context
-  delete nextQuery.contextLabel
+  delete nextQuery.project
+  delete nextQuery.projectTitle
   delete nextQuery.workflow
   router.replace({ query: nextQuery })
   modalOpen.value = false

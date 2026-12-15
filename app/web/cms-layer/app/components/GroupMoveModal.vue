@@ -1,5 +1,18 @@
 <script setup lang="ts">
 import type { CmsGroupDto } from '../../shared/types/cms'
+import {
+  buildGroupMaps,
+  buildGroupPath,
+  collectDescendantIds,
+  computeSubtreeHeight,
+  MAX_GROUP_DEPTH,
+} from '../../shared/utils/group-tree'
+
+interface Props {
+  open: boolean
+  group: CmsGroupDto | null
+  allGroups: CmsGroupDto[]
+}
 
 const props = defineProps<Props>()
 
@@ -7,14 +20,6 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   'moved': [group: CmsGroupDto]
 }>()
-
-const MAX_GROUP_DEPTH = 5
-
-interface Props {
-  open: boolean
-  group: CmsGroupDto | null
-  allGroups: CmsGroupDto[]
-}
 
 const cms = useCms()
 const { t } = useI18n()
@@ -30,59 +35,12 @@ const isOpen = computed({
   set: (value: boolean) => emit('update:open', value),
 })
 
-const groupsById = computed(() => {
-  const map = new Map<number, CmsGroupDto>()
-  for (const item of props.allGroups) {
-    map.set(item.id, item)
-  }
-  return map
-})
+const groupMaps = computed(() => buildGroupMaps(props.allGroups))
 
-const childrenMap = computed(() => {
-  const map = new Map<number | null, CmsGroupDto[]>()
-  for (const item of props.allGroups) {
-    const list = map.get(item.parentId) ?? []
-    list.push(item)
-    map.set(item.parentId, list)
-  }
-  return map
-})
-
-function buildPath(groupId: number | null): string {
+function formatPath(groupId: number | null): string {
   if (groupId === null)
     return t('groups.topLevelRoot')
-  const parts: string[] = []
-  let cursor: number | null = groupId
-  const visited = new Set<number>()
-  while (cursor !== null && !visited.has(cursor)) {
-    visited.add(cursor)
-    const entry = groupsById.value.get(cursor)
-    if (!entry)
-      break
-    parts.unshift(entry.title)
-    cursor = entry.parentId
-  }
-  return parts.join(' / ')
-}
-
-function collectDescendantIds(groupId: number): Set<number> {
-  const result = new Set<number>()
-  const queue = [...(childrenMap.value.get(groupId) ?? [])]
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    if (result.has(current.id))
-      continue
-    result.add(current.id)
-    queue.push(...(childrenMap.value.get(current.id) ?? []))
-  }
-  return result
-}
-
-function computeSubtreeHeight(groupId: number): number {
-  const children = childrenMap.value.get(groupId) ?? []
-  if (children.length === 0)
-    return 1
-  return 1 + Math.max(...children.map(child => computeSubtreeHeight(child.id)))
+  return buildGroupPath(groupMaps.value.byId, groupId)
 }
 
 interface DestinationOption {
@@ -97,8 +55,9 @@ const destinationOptions = computed<DestinationOption[]>(() => {
   if (!target)
     return []
 
-  const descendants = collectDescendantIds(target.id)
-  const height = computeSubtreeHeight(target.id)
+  const { childrenByParentId } = groupMaps.value
+  const descendants = collectDescendantIds(childrenByParentId, target.id)
+  const height = computeSubtreeHeight(childrenByParentId, target.id)
   const options: DestinationOption[] = []
 
   if (cms.isSuperAdmin.value && target.parentId !== null) {
@@ -123,7 +82,7 @@ const destinationOptions = computed<DestinationOption[]>(() => {
     options.push({
       parentId: candidate.id,
       label: candidate.title,
-      path: buildPath(candidate.id),
+      path: formatPath(candidate.id),
       depth: candidate.depth,
     })
   }
@@ -140,13 +99,13 @@ const filteredOptions = computed(() => {
   )
 })
 
-const currentPath = computed(() => (props.group ? buildPath(props.group.id) : ''))
+const currentPath = computed(() => (props.group ? formatPath(props.group.id) : ''))
 const nextPathPreview = computed(() => {
   if (!props.group || selectedParentId.value === undefined)
     return ''
   if (selectedParentId.value === null)
     return props.group.title
-  return `${buildPath(selectedParentId.value)} / ${props.group.title}`
+  return `${formatPath(selectedParentId.value)} / ${props.group.title}`
 })
 
 watch(

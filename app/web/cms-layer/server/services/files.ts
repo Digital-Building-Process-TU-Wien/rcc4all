@@ -10,15 +10,23 @@ import type {
   CmsProjectRecord,
   CmsUserRecord,
 } from '../db/schema'
-import type { CmsFileStorage } from '../utils/storage'
 import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { sanitizeUploadFilename } from '../../shared/utils/cms-refs'
 import { fileEntries, fileRevisions, projects } from '../db/schema'
 import { getAccessibleGroupIds } from '../utils/access'
 import { CmsServiceError } from '../utils/errors'
-import { buildRevisionStoragePath, defaultCmsFileStorage } from '../utils/storage'
-import { canManageProject } from './projects'
+import {
+  buildRevisionStoragePath,
+  removeCmsFile,
+  resolveCmsFilePath,
+  writeCmsFile,
+} from '../utils/storage'
+import {
+  assertProjectReadAccess,
+  assertProjectWriteAccess,
+  canManageProject,
+} from './projects'
 
 export const MAX_CMS_UPLOAD_BYTES = 256 * 1024 * 1024
 
@@ -43,16 +51,10 @@ async function withDbWriteLock<T>(db: CmsDb, fn: () => Promise<T>): Promise<T> {
 }
 
 export function toFileRevisionDto(record: CmsFileRevisionRecord): CmsFileRevisionDto {
+  const { storagePath: _storagePath, ...dto } = record
   return {
-    id: record.id,
-    fileEntryId: record.fileEntryId,
-    revisionNumber: record.revisionNumber,
-    filename: record.filename,
-    mimeType: record.mimeType,
-    filesize: record.filesize,
-    sha256: record.sha256,
+    ...dto,
     meta: record.meta ?? null,
-    createdAt: record.createdAt,
   }
 }
 
@@ -66,62 +68,11 @@ export function toFileEntryDto(
     ?? null
 
   return {
-    id: record.id,
-    projectId: record.projectId,
-    entryKey: record.entryKey,
-    type: record.type,
+    ...record,
     meta: record.meta ?? null,
-    latestRevisionId: record.latestRevisionId,
     latestRevision: latestRecord ? toFileRevisionDto(latestRecord) : null,
     revisions: sortedRevisions.map(toFileRevisionDto),
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
   }
-}
-
-async function assertProjectReadAccess(
-  db: CmsDb,
-  actor: CmsUserRecord | null,
-  projectId: number,
-): Promise<CmsProjectRecord> {
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const project = found[0]
-  if (!project) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  const accessibleGroupIds = await getAccessibleGroupIds(db, actor)
-  if (!accessibleGroupIds.includes(project.groupId)) {
-    throw new CmsServiceError(403, 'You are not allowed to access this project')
-  }
-
-  if (project.deletedAt && !(await canManageProject(db, actor, project))) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  return project
-}
-
-async function assertProjectWriteAccess(
-  db: CmsDb,
-  actor: CmsUserRecord | null,
-  projectId: number,
-): Promise<CmsProjectRecord> {
-  if (!actor) {
-    throw new CmsServiceError(401, 'Authentication required')
-  }
-
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const project = found[0]
-  if (!project) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  if (!(await canManageProject(db, actor, project))) {
-    throw new CmsServiceError(403, 'You are not allowed to modify files in this project')
-  }
-
-  return project
 }
 
 export async function listProjectFileEntries(
@@ -177,9 +128,14 @@ export async function uploadProjectFile(
   actor: CmsUserRecord | null,
   projectId: number,
   input: UploadProjectFileInput,
-  storage: CmsFileStorage = defaultCmsFileStorage,
+  uploadDir?: string,
 ): Promise<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }> {
-  await assertProjectWriteAccess(db, actor, projectId)
+  await assertProjectWriteAccess(
+    db,
+    actor,
+    projectId,
+    'You are not allowed to modify files in this project',
+  )
 
   if (input.data.byteLength === 0) {
     throw new CmsServiceError(400, 'File cannot be empty')
@@ -266,7 +222,7 @@ export async function uploadProjectFile(
     uniqueToken,
   })
 
-  await storage.write(relativeStoragePath, input.data)
+  await writeCmsFile(relativeStoragePath, input.data, uploadDir)
 
   // 3. Allocate the next revisionNumber & insert atomically inside a serialized transaction.
   try {
@@ -315,7 +271,7 @@ export async function uploadProjectFile(
     }
   }
   catch (error) {
-    await storage.remove(relativeStoragePath)
+    await removeCmsFile(relativeStoragePath, uploadDir)
     throw error
   }
 }
@@ -364,9 +320,9 @@ export async function resolveAccessibleFileRevisionPath(
   db: CmsDb,
   actor: CmsUserRecord | null,
   revisionId: number,
-  storage: CmsFileStorage = defaultCmsFileStorage,
+  uploadDir?: string,
 ): Promise<{ absolutePath: string, revision: CmsFileRevisionRecord, entry: CmsFileEntryRecord }> {
   const { revision, entry } = await getAccessibleFileRevision(db, actor, revisionId)
-  const absolutePath = await storage.resolveLocalPath(revision.storagePath)
+  const absolutePath = await resolveCmsFilePath(revision.storagePath, uploadDir)
   return { absolutePath, revision, entry }
 }

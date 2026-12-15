@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { EditorFileDescriptor, EditorFileSource } from '#shared/contracts/editor-sources'
+import type { EditorFileItem } from '~~/cms-layer/app/utils/editor-providers'
 import type { ModelFile } from '~/stores/flow'
+import { DEV_FILES_LABEL } from '#shared/types/workflow-files'
 import { useFlowStore } from '~/stores/flow'
 
 // Keep in sync with the runner validator:
@@ -9,21 +10,16 @@ const MODEL_SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/
 
 const { t } = useI18n()
 const store = useFlowStore()
-const { getFileSources } = useEditorSources()
+const cmsEnabled = useCmsEnabled()
 
-const availableSources = computed(() => getFileSources('ifc', store.sourceContext))
-const activeSourceId = ref('')
-
-const activeSource = computed<EditorFileSource | undefined>(() =>
-  availableSources.value.find(source => source.id === activeSourceId.value) ?? availableSources.value[0],
-)
+const hasActiveSource = computed(() => !cmsEnabled || store.cmsProject !== null)
 
 const isOpen = ref(false)
 const query = ref('')
-const sourceFiles = ref<EditorFileDescriptor[]>([])
+const sourceFiles = ref<EditorFileItem[]>([])
 const loadingFiles = ref(false)
 const loadFilesError = ref('')
-const selectedDescriptor = ref<EditorFileDescriptor | null>(null)
+const selectedItem = ref<EditorFileItem | null>(null)
 const isMain = ref(false)
 const nameInput = ref('')
 const error = ref('')
@@ -58,16 +54,8 @@ const orderedFiles = computed(() => [
   ...store.files.filter(file => file.slug !== 'main'),
 ])
 
-function resolveDefaultSourceId(): string {
-  const contextSourceId = store.sourceContext?.sourceId
-  if (contextSourceId && availableSources.value.some(source => source.id === contextSourceId))
-    return contextSourceId
-  return availableSources.value[0]?.id ?? ''
-}
-
 async function fetchSourceFiles() {
-  const source = activeSource.value
-  if (!source?.listFiles) {
+  if (!hasActiveSource.value) {
     sourceFiles.value = []
     loadFilesError.value = ''
     return
@@ -76,7 +64,20 @@ async function fetchSourceFiles() {
   loadingFiles.value = true
   loadFilesError.value = ''
   try {
-    sourceFiles.value = await source.listFiles('ifc', store.sourceContext)
+    if (cmsEnabled) {
+      sourceFiles.value = await listCmsEditorFiles(store.cmsProject!.id, 'ifc')
+    }
+    else {
+      const result = await $fetch<{ files: string[] }>('/api/dev-files')
+      sourceFiles.value = (result?.files ?? [])
+        .filter(file => file.toLowerCase().endsWith('.ifc'))
+        .map(file => ({
+          key: file,
+          ref: file,
+          label: file,
+          subtitle: DEV_FILES_LABEL,
+        }))
+    }
   }
   catch (cause: unknown) {
     sourceFiles.value = []
@@ -87,16 +88,6 @@ async function fetchSourceFiles() {
   }
 }
 
-function selectSource(sourceId: string) {
-  if (activeSourceId.value === sourceId)
-    return
-  activeSourceId.value = sourceId
-  selectedDescriptor.value = null
-  query.value = ''
-  error.value = ''
-  fetchSourceFiles()
-}
-
 function open() {
   // The first assigned file defaults to main; later files default to a named
   // slot. The main slot always exists as an (empty) placeholder, so "first
@@ -105,9 +96,8 @@ function open() {
   isMain.value = !store.files.find(file => file.slug === 'main')?.path
   nameInput.value = isMain.value ? 'main' : ''
   query.value = ''
-  selectedDescriptor.value = null
+  selectedItem.value = null
   error.value = ''
-  activeSourceId.value = resolveDefaultSourceId()
   isOpen.value = true
   fetchSourceFiles()
 }
@@ -117,11 +107,17 @@ function openReplace(file: ModelFile) {
   isMain.value = file.slug === 'main'
   nameInput.value = file.slug
   query.value = ''
-  selectedDescriptor.value = file.path
-    ? { ref: file.path, label: fileDisplayLabel(file.path), hash: file.hash }
+  const pinnedRevId = store.cmsRevisionIds[file.path]
+  selectedItem.value = file.path
+    ? {
+        key: pinnedRevId !== undefined ? String(pinnedRevId) : file.path,
+        ref: file.path,
+        label: fileDisplayLabel(file.path),
+        hash: file.hash,
+        cmsRevisionId: pinnedRevId,
+      }
     : null
   error.value = ''
-  activeSourceId.value = resolveDefaultSourceId()
   isOpen.value = true
   fetchSourceFiles()
 }
@@ -132,28 +128,25 @@ function onMainChange(value: boolean | 'indeterminate') {
     nameInput.value = 'main'
 }
 
-function descriptorKey(descriptor: EditorFileDescriptor): string {
-  return descriptor.id ?? descriptor.ref
+function isItemSelected(item: EditorFileItem): boolean {
+  return selectedItem.value?.key === item.key
 }
 
-function isDescriptorSelected(descriptor: EditorFileDescriptor): boolean {
-  if (!selectedDescriptor.value)
-    return false
-  return descriptorKey(selectedDescriptor.value) === descriptorKey(descriptor)
-}
-
-function selectDescriptor(descriptor: EditorFileDescriptor) {
-  selectedDescriptor.value = descriptor
+function selectItem(item: EditorFileItem) {
+  selectedItem.value = item
   error.value = ''
 }
 
-async function resolveHash(descriptor: EditorFileDescriptor): Promise<string> {
-  if (descriptor.hash)
-    return descriptor.hash
-  if (!activeSource.value?.hashFile)
+async function resolveHash(item: EditorFileItem): Promise<string> {
+  if (item.hash)
+    return item.hash
+  if (cmsEnabled)
     return ''
   try {
-    return await activeSource.value.hashFile(descriptor.ref, store.sourceContext)
+    const result = await $fetch<{ hash: string }>('/api/dev-file-hash', {
+      query: { name: item.ref },
+    })
+    return result?.hash ?? ''
   }
   catch {
     return ''
@@ -162,7 +155,7 @@ async function resolveHash(descriptor: EditorFileDescriptor): Promise<string> {
 
 async function confirm() {
   error.value = ''
-  if (!selectedDescriptor.value?.ref) {
+  if (!selectedItem.value?.ref) {
     error.value = t('modelBar.fileRequired')
     return
   }
@@ -188,15 +181,15 @@ async function confirm() {
 
   adding.value = true
   try {
-    const descriptor = selectedDescriptor.value
-    const hash = await resolveHash(descriptor)
-    if (descriptor.executionBinding) {
-      store.setFileBinding(descriptor.ref, descriptor.executionBinding)
+    const item = selectedItem.value
+    const hash = await resolveHash(item)
+    if (item.cmsRevisionId !== undefined) {
+      store.setCmsRevisionId(item.ref, item.cmsRevisionId)
     }
     else {
-      store.clearFileBinding(descriptor.ref)
+      store.clearCmsRevisionId(item.ref)
     }
-    store.addFile({ slug, path: descriptor.ref, hash })
+    store.addFile({ slug, path: item.ref, hash })
     isOpen.value = false
   }
   finally {
@@ -270,21 +263,8 @@ async function confirm() {
   >
     <template #body>
       <div class="space-y-4">
-        <div v-if="availableSources.length > 1" class="flex flex-wrap gap-2">
-          <UButton
-            v-for="source in availableSources"
-            :key="source.id"
-            size="xs"
-            :icon="source.icon"
-            :label="t(source.labelKey)"
-            :color="activeSource?.id === source.id ? 'primary' : 'neutral'"
-            :variant="activeSource?.id === source.id ? 'soft' : 'outline'"
-            @click="selectSource(source.id)"
-          />
-        </div>
-
         <UFormField :label="t('modelBar.fileLabel')">
-          <div v-if="!activeSource" class="rounded-lg border border-dashed border-default bg-surface/50 px-4 py-6 text-center text-sm text-muted">
+          <div v-if="!hasActiveSource" class="rounded-lg border border-dashed border-default bg-surface/50 px-4 py-6 text-center text-sm text-muted">
             {{ t('modelBar.noActiveSource') }}
           </div>
 
@@ -321,11 +301,11 @@ async function confirm() {
               <div v-else class="flex flex-col">
                 <button
                   v-for="file in filteredFiles"
-                  :key="descriptorKey(file)"
+                  :key="file.key"
                   type="button"
                   class="flex items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
-                  :class="isDescriptorSelected(file) ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
-                  @click="selectDescriptor(file)"
+                  :class="isItemSelected(file) ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
+                  @click="selectItem(file)"
                 >
                   <Icon name="i-lucide-file" class="size-4 shrink-0 text-muted" />
                   <span class="min-w-0 flex-1">
@@ -335,7 +315,7 @@ async function confirm() {
                     </span>
                   </span>
                   <Icon
-                    v-if="isDescriptorSelected(file)"
+                    v-if="isItemSelected(file)"
                     name="i-lucide-check"
                     class="ml-auto size-4 shrink-0 text-primary"
                   />

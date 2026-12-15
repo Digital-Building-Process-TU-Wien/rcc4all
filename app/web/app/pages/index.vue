@@ -64,7 +64,8 @@ interface ParsedLandingPage {
 }
 
 const { locale, t } = useI18n()
-const { landingCards } = useAppExtensions()
+const cmsEnabled = useCmsEnabled()
+const cms = useCms()
 
 const markdownByLocale: Record<string, string> = {
   en: homeEnMarkdown,
@@ -104,12 +105,10 @@ const heroLinks = computed(() => {
     })
   }
 
-  // If an optional layer registered an entry route (e.g. Projects), surface the first one as secondary CTA.
-  const firstExtension = landingCards.value[0]
-  if (firstExtension) {
+  if (cmsEnabled) {
     links.push({
-      label: t(firstExtension.labelKey),
-      to: firstExtension.to,
+      label: t('nav.projects'),
+      to: '/projects',
       color: 'neutral',
       variant: 'subtle',
       icon: 'i-lucide-arrow-right',
@@ -121,17 +120,37 @@ const heroLinks = computed(() => {
 
 const entryPointCards = computed<LandingCard[]>(() => {
   const coreCards = landingPage.value?.frontmatter.entryPoints?.coreCards ?? []
-  const extensionCards: LandingCard[] = landingCards.value
-    .filter(item => Boolean(item.landingCard))
-    .map(item => ({
-      title: t(item.labelKey),
-      description: t(item.landingCard!.descriptionKey),
-      icon: item.landingCard!.icon,
-      linkLabel: t(item.landingCard!.actionLabelKey),
-      to: item.to,
-    }))
+  if (!cmsEnabled)
+    return coreCards
 
-  return [...extensionCards, ...coreCards]
+  const cmsCards: LandingCard[] = [
+    {
+      title: t('nav.projects'),
+      description: t('cms.landing.projectsDescription'),
+      icon: 'i-lucide-folder-kanban',
+      linkLabel: t('cms.landing.openProjects'),
+      to: '/projects',
+    },
+    {
+      title: t('nav.groups'),
+      description: t('cms.landing.groupsDescription'),
+      icon: 'i-lucide-users',
+      linkLabel: t('cms.landing.openGroups'),
+      to: '/groups',
+    },
+  ]
+
+  if (!cms.user.value) {
+    cmsCards.push({
+      title: t('nav.login'),
+      description: t('cms.landing.loginDescription'),
+      icon: 'i-lucide-key-round',
+      linkLabel: t('cms.landing.openLogin'),
+      to: '/login',
+    })
+  }
+
+  return [...cmsCards, ...coreCards]
 })
 
 function resolveCardIcon(card: LandingCard): string {

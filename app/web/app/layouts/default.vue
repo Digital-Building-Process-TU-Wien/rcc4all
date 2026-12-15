@@ -1,7 +1,8 @@
 <script setup lang="ts">
 const isScrolled = ref(false)
 const { t } = useI18n()
-const { navItems, headerWidgets } = useAppExtensions()
+const cmsEnabled = useCmsEnabled()
+const cms = useCms()
 
 function updateHeaderState() {
   isScrolled.value = window.scrollY > 8
@@ -43,21 +44,37 @@ onBeforeUnmount(() => {
           >
             {{ t('nav.nodeEditor') }}
           </NuxtLink>
-          <NuxtLink
-            v-for="item in navItems"
-            :key="item.id"
-            :to="item.to"
-            class="transition hover:text-slate-950"
-          >
-            {{ t(item.labelKey) }}
-          </NuxtLink>
+          <template v-if="cmsEnabled">
+            <NuxtLink
+              to="/projects"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.projects') }}
+            </NuxtLink>
+            <NuxtLink
+              to="/groups"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.groups') }}
+            </NuxtLink>
+            <NuxtLink
+              v-if="cms.user.value"
+              to="/account"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.account') }}
+            </NuxtLink>
+            <NuxtLink
+              v-else
+              to="/login"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.login') }}
+            </NuxtLink>
+          </template>
           <div class="ml-auto flex items-center gap-2">
             <LocaleSwitcher />
-            <component
-              :is="widget.component"
-              v-for="widget in headerWidgets"
-              :key="widget.id"
-            />
+            <CmsHeaderAuth v-if="cmsEnabled" />
           </div>
         </nav>
       </div>

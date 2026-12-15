@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { EditorFileDescriptor, EditorFileSource } from '#shared/contracts/editor-sources'
+import type { EditorFileItem } from '~~/cms-layer/app/utils/editor-providers'
 import type { SchemaNodeType } from '~/schemas'
-import { LOCAL_DISK_SOURCE_ID } from '~/composables/useEditorSources'
+import { DEV_FILES_LABEL } from '#shared/types/workflow-files'
 import { useScopedNode } from '~/composables/useScopedNode'
 import { useFlowStore } from '~/stores/flow'
 
@@ -16,24 +16,17 @@ const props = defineProps<Props>()
 const node = useScopedNode<IdsCheckerNode>(props.node.id)
 const store = useFlowStore()
 const { t } = useI18n()
-const { getFileSources } = useEditorSources()
+const cmsEnabled = useCmsEnabled()
 
 if (!node.value.data.settings) {
   node.value.data.settings = { ids_file: '', generate_detailed_report: false, report_format: null }
 }
 
-const availableSources = computed(() => getFileSources('ids', store.sourceContext))
-const activeSourceId = ref('')
+const hasActiveSource = computed(() => !cmsEnabled || store.cmsProject !== null)
 const search = ref('')
-const idsFiles = ref<EditorFileDescriptor[]>([])
+const idsFiles = ref<EditorFileItem[]>([])
 const pending = ref(false)
 const loadError = ref('')
-
-const activeSource = computed<EditorFileSource | undefined>(() =>
-  availableSources.value.find(source => source.id === activeSourceId.value) ?? availableSources.value[0],
-)
-
-const isLocalDiskSource = computed(() => activeSource.value?.id === LOCAL_DISK_SOURCE_ID)
 
 const selectedFileRef = computed(() => node.value.data?.settings?.ids_file ?? '')
 
@@ -48,8 +41,7 @@ const filteredFiles = computed(() => {
 })
 
 async function refresh() {
-  const source = activeSource.value
-  if (!source?.listFiles) {
+  if (!hasActiveSource.value) {
     idsFiles.value = []
     loadError.value = ''
     return
@@ -58,7 +50,18 @@ async function refresh() {
   pending.value = true
   loadError.value = ''
   try {
-    idsFiles.value = await source.listFiles('ids', store.sourceContext)
+    if (cmsEnabled) {
+      idsFiles.value = await listCmsEditorFiles(store.cmsProject!.id, 'ids')
+    }
+    else {
+      const result = await $fetch<{ files: string[] }>('/api/ids-files')
+      idsFiles.value = (result?.files ?? []).map(file => ({
+        key: file,
+        ref: file,
+        label: file,
+        subtitle: DEV_FILES_LABEL,
+      }))
+    }
   }
   catch (cause: unknown) {
     idsFiles.value = []
@@ -69,59 +72,30 @@ async function refresh() {
   }
 }
 
-watch(
-  [availableSources, () => store.sourceContext?.contextId],
-  () => {
-    const contextSourceId = store.sourceContext?.sourceId
-    if (
-      !activeSourceId.value
-      || !availableSources.value.some(source => source.id === activeSourceId.value)
-    ) {
-      if (contextSourceId && availableSources.value.some(source => source.id === contextSourceId))
-        activeSourceId.value = contextSourceId
-      else
-        activeSourceId.value = availableSources.value[0]?.id ?? ''
-    }
-    refresh()
-  },
-  { immediate: true },
-)
-
-function selectSource(sourceId: string) {
-  if (activeSourceId.value === sourceId)
-    return
-  activeSourceId.value = sourceId
-  search.value = ''
-  refresh()
-}
+watch(() => store.cmsProject?.id, refresh, { immediate: true })
 
 function clearSelection() {
   node.value.data.settings!.ids_file = ''
 }
 
-function descriptorKey(descriptor: EditorFileDescriptor): string {
-  return descriptor.id ?? descriptor.ref
-}
-
-function isFileSelected(descriptor: EditorFileDescriptor): boolean {
-  if (selectedFileRef.value !== descriptor.ref)
+function isFileSelected(file: EditorFileItem): boolean {
+  if (selectedFileRef.value !== file.ref)
     return false
-  const currentBinding = store.fileBindings[descriptor.ref]
-  const revId = descriptor.executionBinding?.cmsRevisionId
-  if (revId !== undefined && currentBinding?.cmsRevisionId !== undefined) {
-    return currentBinding.cmsRevisionId === revId
+  const pinnedRevId = store.cmsRevisionIds[file.ref]
+  if (file.cmsRevisionId !== undefined && pinnedRevId !== undefined) {
+    return pinnedRevId === file.cmsRevisionId
   }
   return true
 }
 
-function selectFile(descriptor: EditorFileDescriptor) {
-  if (descriptor.executionBinding) {
-    store.setFileBinding(descriptor.ref, descriptor.executionBinding)
+function selectFile(file: EditorFileItem) {
+  if (file.cmsRevisionId !== undefined) {
+    store.setCmsRevisionId(file.ref, file.cmsRevisionId)
   }
   else {
-    store.clearFileBinding(descriptor.ref)
+    store.clearCmsRevisionId(file.ref)
   }
-  node.value.data.settings!.ids_file = descriptor.ref
+  node.value.data.settings!.ids_file = file.ref
 }
 
 const reportFormat = computed({
@@ -163,20 +137,7 @@ const reportFormat = computed({
       </div>
     </div>
 
-    <div v-if="availableSources.length > 1" class="flex flex-wrap gap-2">
-      <UButton
-        v-for="source in availableSources"
-        :key="source.id"
-        size="xs"
-        :icon="source.icon"
-        :label="t(source.labelKey)"
-        :color="activeSource?.id === source.id ? 'primary' : 'neutral'"
-        :variant="activeSource?.id === source.id ? 'soft' : 'outline'"
-        @click="selectSource(source.id)"
-      />
-    </div>
-
-    <div v-if="!activeSource" class="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+    <div v-if="!hasActiveSource" class="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
       {{ t('node.idsChecker.fileList.noActiveSource') }}
     </div>
 
@@ -211,7 +172,7 @@ const reportFormat = computed({
           </div>
 
           <div v-else-if="!idsFiles.length" class="px-2 py-3 text-sm text-slate-500">
-            <template v-if="isLocalDiskSource">
+            <template v-if="!cmsEnabled">
               {{ t('node.idsChecker.fileList.noFiles') }}<br>
               {{ t('node.idsChecker.fileList.noFilesHint') }} <span class="font-mono text-slate-700">web/.dev-files</span>
             </template>
@@ -228,7 +189,7 @@ const reportFormat = computed({
           <div v-else class="flex flex-col gap-2">
             <UButton
               v-for="file in filteredFiles"
-              :key="descriptorKey(file)"
+              :key="file.key"
               color="neutral"
               :variant="isFileSelected(file) ? 'soft' : 'ghost'"
               block

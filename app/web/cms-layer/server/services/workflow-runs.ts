@@ -1,4 +1,3 @@
-import type { CreateWorkflowRunInput } from '../../shared/schemas/cms'
 import type {
   CmsWorkflowRunDto,
   CmsWorkflowRunStatus,
@@ -9,13 +8,20 @@ import { desc, eq, inArray } from 'drizzle-orm'
 import {
   fileEntries,
   fileRevisions,
-  projects,
   workflowRunFiles,
   workflowRuns,
 } from '../db/schema'
-import { getAccessibleGroupIds } from '../utils/access'
 import { CmsServiceError } from '../utils/errors'
-import { canManageProject } from './projects'
+import { assertProjectReadAccess, assertProjectWriteAccess } from './projects'
+
+export interface CreateWorkflowRunInput {
+  name: string
+  timestamp?: string
+  status?: CmsWorkflowRunStatus
+  exitCode?: number | null
+  inputRevisionIds?: number[]
+  outputRevisionIds?: number[]
+}
 
 function toWorkflowRunDto(
   run: CmsWorkflowRunRecord,
@@ -23,21 +29,13 @@ function toWorkflowRunDto(
   outputRevisionIds: number[],
 ): CmsWorkflowRunDto {
   return {
-    id: run.id,
-    name: run.name,
-    timestamp: run.timestamp,
-    projectId: run.projectId,
-    status: run.status,
-    exitCode: run.exitCode,
+    ...run,
     inputRevisionIds,
     outputRevisionIds,
-    createdAt: run.createdAt,
-    updatedAt: run.updatedAt,
   }
 }
 
 /**
- * Preserved Payload invariant (`enforceProjectScopedFiles`):
  * Every input and output FileRevision referenced by a WorkflowRun MUST exist
  * and belong to `projectId`.
  */
@@ -78,20 +76,7 @@ export async function listProjectWorkflowRuns(
   actor: CmsUserRecord | null,
   projectId: number,
 ): Promise<CmsWorkflowRunDto[]> {
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const project = found[0]
-  if (!project) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  const accessibleGroupIds = await getAccessibleGroupIds(db, actor)
-  if (!accessibleGroupIds.includes(project.groupId)) {
-    throw new CmsServiceError(403, 'You are not allowed to access this project')
-  }
-
-  if (project.deletedAt && !(await canManageProject(db, actor, project))) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
+  await assertProjectReadAccess(db, actor, projectId)
 
   const runs = await db
     .select()
@@ -133,19 +118,12 @@ export async function createWorkflowRun(
   projectId: number,
   input: CreateWorkflowRunInput,
 ): Promise<CmsWorkflowRunDto> {
-  if (!actor) {
-    throw new CmsServiceError(401, 'Authentication required')
-  }
-
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const project = found[0]
-  if (!project) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  if (!(await canManageProject(db, actor, project))) {
-    throw new CmsServiceError(403, 'You are not allowed to record workflow runs for this project')
-  }
+  await assertProjectWriteAccess(
+    db,
+    actor,
+    projectId,
+    'You are not allowed to record workflow runs for this project',
+  )
 
   const inputIds = Array.from(new Set(input.inputRevisionIds ?? []))
   const outputIds = Array.from(new Set(input.outputRevisionIds ?? []))

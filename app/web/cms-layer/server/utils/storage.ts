@@ -7,11 +7,12 @@ import { resolveRelativeIn } from '../../../shared/utils/dev-paths'
 import { sanitizeUploadFilename } from '../../shared/utils/cms-refs'
 import { getCmsUploadDir } from './config'
 
-export interface CmsFileStorage {
-  write: (relativePath: string, data: Uint8Array) => Promise<string>
-  openReadStream: (relativePath: string) => Promise<ReadStream>
-  resolveLocalPath: (relativePath: string) => Promise<string>
-  remove: (relativePath: string) => Promise<void>
+function resolveSafePath(relativePath: string, uploadDir = getCmsUploadDir()): string {
+  const resolved = resolveRelativeIn(uploadDir, relativePath)
+  if (!resolved) {
+    throw new Error(`Invalid CMS storage path: ${relativePath}`)
+  }
+  return resolved.absolute
 }
 
 export function buildRevisionStoragePath(options: {
@@ -26,44 +27,39 @@ export function buildRevisionStoragePath(options: {
   return `projects/${options.projectId}/${options.fileEntryId}/r${options.revisionNumber}-${token}-${safeName}`
 }
 
-export function createLocalCmsFileStorage(rootDir?: string): CmsFileStorage {
-  function resolveSafePath(relativePath: string): string {
-    const baseDir = rootDir ?? getCmsUploadDir()
-    const resolved = resolveRelativeIn(baseDir, relativePath)
-    if (!resolved) {
-      throw new Error(`Invalid CMS storage path: ${relativePath}`)
-    }
-    return resolved.absolute
-  }
-
-  return {
-    async write(relativePath, data) {
-      const absolute = resolveSafePath(relativePath)
-      await mkdir(dirname(absolute), { recursive: true })
-      await writeFile(absolute, data)
-      return relativePath
-    },
-
-    async openReadStream(relativePath) {
-      const absolute = resolveSafePath(relativePath)
-      await stat(absolute)
-      return createReadStream(absolute)
-    },
-
-    async resolveLocalPath(relativePath) {
-      const absolute = resolveSafePath(relativePath)
-      const info = await stat(absolute)
-      if (!info.isFile()) {
-        throw new Error(`CMS stored file not found: ${relativePath}`)
-      }
-      return absolute
-    },
-
-    async remove(relativePath) {
-      const absolute = resolveSafePath(relativePath)
-      await unlink(absolute).catch(() => {})
-    },
-  }
+export async function writeCmsFile(
+  relativePath: string,
+  data: Uint8Array,
+  uploadDir?: string,
+): Promise<string> {
+  const absolute = resolveSafePath(relativePath, uploadDir)
+  await mkdir(dirname(absolute), { recursive: true })
+  await writeFile(absolute, data)
+  return relativePath
 }
 
-export const defaultCmsFileStorage = createLocalCmsFileStorage()
+export async function openCmsFileReadStream(
+  relativePath: string,
+  uploadDir?: string,
+): Promise<ReadStream> {
+  const absolute = resolveSafePath(relativePath, uploadDir)
+  await stat(absolute)
+  return createReadStream(absolute)
+}
+
+export async function resolveCmsFilePath(
+  relativePath: string,
+  uploadDir?: string,
+): Promise<string> {
+  const absolute = resolveSafePath(relativePath, uploadDir)
+  const info = await stat(absolute)
+  if (!info.isFile()) {
+    throw new Error(`CMS stored file not found: ${relativePath}`)
+  }
+  return absolute
+}
+
+export async function removeCmsFile(relativePath: string, uploadDir?: string): Promise<void> {
+  const absolute = resolveSafePath(relativePath, uploadDir)
+  await unlink(absolute).catch(() => {})
+}

@@ -7,10 +7,4 @@ export default defineNuxtConfig({
       pathPrefix: false,
     },
   ],
-  runtimeConfig: {
-    cmsEnabled: false,
-    cmsDbUrl: '',
-    cmsUploadDir: '',
-    cmsSessionTtlDays: 7,
-  },
 })

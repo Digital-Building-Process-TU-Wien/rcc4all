@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { Connection, Node } from '@vue-flow/core'
+import type { WorkflowExecutionMeta } from '#shared/types/workflow-files'
 import type { AvailableNode, NodeData, SupportedLocale } from '~/utils/nodes'
 import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
+import { parsePositiveInt } from '~~/cms-layer/shared/utils/cms-refs'
 import SlideOver from '~/components/nodes/Slideover.vue'
 import SubworkflowBreadcrumbs from '~/components/nodes/SubworkflowBreadcrumbs.vue'
 import WorkflowFileActions from '~/components/nodes/WorkflowFileActions.vue'
@@ -74,8 +76,7 @@ const route = useRoute()
 const router = useRouter()
 const store = useFlowStore()
 const toast = useToast()
-const { getWorkflowProvider } = useEditorSources()
-const { editorToolbarWidgets } = useAppExtensions()
+const cmsEnabled = useCmsEnabled()
 
 const { hasNodes, nodeCount, viewport, breadcrumbs } = storeToRefs(store)
 const { setNodes, setEdges, fitView } = store
@@ -95,35 +96,33 @@ function readSingleQueryParam(raw: unknown): string {
 }
 
 onMounted(async () => {
-  const sourceId = readSingleQueryParam(route.query.source)
-  const contextId = readSingleQueryParam(route.query.context)
-  const contextLabel = readSingleQueryParam(route.query.contextLabel)
-  const workflowRef = readSingleQueryParam(route.query.workflow)
+  if (!cmsEnabled)
+    return
 
-  if (sourceId && contextId) {
-    store.setSourceContext({
-      sourceId,
-      contextId,
-      label: contextLabel || undefined,
+  const projectId = parsePositiveInt(readSingleQueryParam(route.query.project))
+  const projectTitle = readSingleQueryParam(route.query.projectTitle)
+  const workflowRevisionId = parsePositiveInt(readSingleQueryParam(route.query.workflow))
+
+  if (projectId !== null) {
+    store.setCmsProject({
+      id: projectId,
+      title: projectTitle || undefined,
     })
   }
 
-  if (sourceId && workflowRef) {
-    const provider = getWorkflowProvider(sourceId, store.sourceContext)
-    if (provider?.load) {
-      try {
-        const loaded = await provider.load(workflowRef, store.sourceContext)
-        store.hydrate(loaded.workflow)
-        store.setActiveWorkflowPath(loaded.label)
-        store.setActiveWorkflowSourceId(provider.id)
-        await handleWorkflowLoaded()
-      }
-      catch {
-        toast.add({
-          title: t('workflowFiles.loadFailed'),
-          color: 'error',
-        })
-      }
+  if (workflowRevisionId !== null) {
+    try {
+      const loaded = await loadCmsWorkflowFile(store.cmsProject?.id ?? null, workflowRevisionId)
+      store.hydrate(loaded.workflow)
+      store.setActiveWorkflowPath(loaded.label)
+      store.setActiveWorkflowSource('cms')
+      await handleWorkflowLoaded()
+    }
+    catch {
+      toast.add({
+        title: t('workflowFiles.loadFailed'),
+        color: 'error',
+      })
     }
   }
 })
@@ -352,16 +351,14 @@ async function handleWorkflowLoaded() {
 
 async function runWorkflow() {
   store.setWorkflowData(store.exportWorkflow())
-  const meta: Record<string, unknown> = {}
-  if (store.sourceContext) {
-    meta.sourceId = store.sourceContext.sourceId
-    meta.contextId = store.sourceContext.contextId
-    Object.assign(meta, store.sourceContext.meta ?? {})
+  const meta: WorkflowExecutionMeta = {}
+  if (store.cmsProject) {
+    meta.cmsProjectId = store.cmsProject.id
   }
-  if (Object.keys(store.fileBindings).length > 0) {
-    meta.fileBindings = { ...store.fileBindings }
+  if (Object.keys(store.cmsRevisionIds).length > 0) {
+    meta.cmsRevisionIds = { ...store.cmsRevisionIds }
   }
-  store.setExecutionMeta(Object.keys(meta).length > 0 ? meta : null)
+  store.setExecutionMeta(meta.cmsProjectId || meta.cmsRevisionIds ? meta : null)
 
   router.push({
     path: '/results',
@@ -392,11 +389,7 @@ async function runWorkflow() {
                 <ModelBar />
               </div>
               <div class="flex shrink-0 items-center gap-2 px-4">
-                <component
-                  :is="widget.component"
-                  v-for="widget in editorToolbarWidgets"
-                  :key="widget.id"
-                />
+                <CmsProjectContextPicker v-if="cmsEnabled" />
                 <WorkflowFileActions @loaded="handleWorkflowLoaded" />
               </div>
             </div>

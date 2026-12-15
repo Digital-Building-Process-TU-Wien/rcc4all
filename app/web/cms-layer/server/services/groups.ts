@@ -13,6 +13,7 @@ import type {
 import type { CmsDb } from '../db'
 import type { CmsGroupRecord, CmsUserRecord } from '../db/schema'
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { MAX_GROUP_DEPTH } from '../../shared/utils/group-tree'
 import { groupMemberships, groups, projects, users } from '../db/schema'
 import {
   canManageGroup,
@@ -23,7 +24,6 @@ import {
   getSharedGroupUserIds,
   getSubtreeHeight,
   isSuperAdmin,
-  MAX_GROUP_DEPTH,
 } from '../utils/access'
 import { toUserDto } from '../utils/auth'
 import { CmsServiceError } from '../utils/errors'

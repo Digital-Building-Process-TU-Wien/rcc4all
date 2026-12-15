@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import type {
-  EditorSourceContext,
-  WorkflowSourceEntry,
-  WorkflowSourceListing,
-  WorkflowStorageProvider,
-} from '#shared/contracts/editor-sources'
-import { LOCAL_DISK_SOURCE_ID } from '~/composables/useEditorSources'
+  WorkflowBrowserEntry,
+  WorkflowBrowserListing,
+} from '~~/cms-layer/app/utils/editor-providers'
+import { DEV_FILES_LABEL } from '#shared/types/workflow-files'
 import { workflowFileErrorMessage } from '~/composables/useWorkflowFiles'
 
 interface Props {
   dir: string
-  provider?: WorkflowStorageProvider
-  context?: EditorSourceContext | null
+  source: 'local' | 'cms'
+  cmsProjectId?: number | null
   mode?: 'files' | 'directories'
   selected?: string
   refreshToken?: number
@@ -19,8 +17,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  provider: undefined,
-  context: null,
+  cmsProjectId: null,
   mode: 'files',
   selected: '',
   refreshToken: 0,
@@ -29,22 +26,19 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   'update:dir': [dir: string]
-  'select': [entry: WorkflowSourceEntry]
+  'select': [entry: WorkflowBrowserEntry]
 }>()
 
 const { t, locale } = useI18n()
-const { getWorkflowProvider } = useEditorSources()
+const { listDirectory } = useWorkflowFiles()
 
-const activeProvider = computed<WorkflowStorageProvider | undefined>(() =>
-  props.provider ?? getWorkflowProvider(LOCAL_DISK_SOURCE_ID, props.context),
-)
-
-const listing = ref<WorkflowSourceListing | null>(null)
+const listing = ref<WorkflowBrowserListing | null>(null)
 const query = ref('')
 const pending = ref(false)
 const error = ref('')
 
 const isFileMode = computed(() => props.mode === 'files')
+const isLocalSource = computed(() => props.source === 'local')
 
 const searchPlaceholder = computed(() =>
   isFileMode.value
@@ -76,7 +70,7 @@ const emptyMessage = computed(() => {
     return t('workflowFiles.noMatches')
   if (!isFileMode.value)
     return t('workflowFiles.noFolders')
-  if (activeProvider.value?.supportsDirectories === false)
+  if (!isLocalSource.value)
     return t('workflowFiles.noFilesInSource')
   return t('workflowFiles.noFiles')
 })
@@ -100,18 +94,29 @@ function goUp() {
 }
 
 async function refresh() {
-  const provider = activeProvider.value
-  if (!provider?.list) {
-    listing.value = null
-    return
-  }
-
   pending.value = true
   error.value = ''
   try {
-    listing.value = await provider.list(props.dir, props.context, {
-      latestOnly: props.latestOnly,
-    })
+    if (props.source === 'cms') {
+      if (props.cmsProjectId === null) {
+        listing.value = { dir: '', parent: null, directories: [], files: [] }
+        return
+      }
+      listing.value = await listCmsWorkflowFiles(props.cmsProjectId, props.latestOnly)
+    }
+    else {
+      const localListing = await listDirectory(props.dir)
+      listing.value = {
+        dir: localListing.dir,
+        parent: localListing.parent,
+        directories: localListing.directories,
+        files: localListing.files.map(entry => ({
+          ref: entry.path,
+          name: entry.name,
+          modifiedAt: entry.modifiedAt,
+        })),
+      }
+    }
   }
   catch (cause) {
     listing.value = null
@@ -123,7 +128,7 @@ async function refresh() {
 }
 
 watch(
-  [() => props.dir, () => props.refreshToken, () => activeProvider.value?.id, () => props.context?.contextId],
+  [() => props.dir, () => props.refreshToken, () => props.source, () => props.cmsProjectId],
   refresh,
   { immediate: true },
 )
@@ -209,9 +214,9 @@ watch(
       </div>
     </div>
 
-    <p v-if="activeProvider?.rootLabel" class="flex items-center gap-1.5 truncate font-mono text-xs text-muted">
+    <p v-if="isLocalSource" class="flex items-center gap-1.5 truncate font-mono text-xs text-muted">
       <UIcon name="i-lucide-folder-open" class="size-3.5 shrink-0" />
-      {{ activeProvider.rootLabel }}/{{ listing?.dir ?? dir }}
+      {{ DEV_FILES_LABEL }}/{{ listing?.dir ?? dir }}
     </p>
   </div>
 </template>

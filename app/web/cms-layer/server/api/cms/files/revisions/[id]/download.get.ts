@@ -2,7 +2,7 @@ import { getCmsDb } from '../../../../../db'
 import { getAccessibleFileRevision } from '../../../../../services/files'
 import { getCmsRequestUser } from '../../../../../utils/auth'
 import { handleCmsRouteError, parsePositiveIntParam } from '../../../../../utils/errors'
-import { defaultCmsFileStorage } from '../../../../../utils/storage'
+import { openCmsFileReadStream } from '../../../../../utils/storage'
 
 const DOUBLE_QUOTE_RE = /"/g
 
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
     const revisionId = parsePositiveIntParam(event, 'id')
     const { revision } = await getAccessibleFileRevision(db, actor, revisionId)
 
-    const stream = await defaultCmsFileStorage.openReadStream(revision.storagePath)
+    const stream = await openCmsFileReadStream(revision.storagePath)
     setHeader(event, 'Content-Type', revision.mimeType || 'application/octet-stream')
     setHeader(event, 'Content-Length', revision.filesize)
     setHeader(

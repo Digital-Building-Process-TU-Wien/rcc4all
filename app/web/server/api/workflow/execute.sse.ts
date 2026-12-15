@@ -1,45 +1,70 @@
-import type { WorkflowPayload } from '#shared/types/workflow-files'
+import type { WorkflowExecutionMeta, WorkflowPayload } from '#shared/types/workflow-files'
+import type { CmsDb } from '../../../cms-layer/server/db'
+import type { CmsUserRecord } from '../../../cms-layer/server/db/schema'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
+import { isWorkflowPayload } from '#shared/types/workflow-files'
+import { resolveRelativeIn } from '#shared/utils/dev-paths'
+import { getCmsDb } from '../../../cms-layer/server/db'
+import { getCmsRequestUser } from '../../../cms-layer/server/utils/auth'
+import {
+  recordCmsWorkflowRun,
+  stageCmsWorkflowFile,
+} from '../../../cms-layer/server/utils/execution-hooks'
+import { parsePositiveInt } from '../../../cms-layer/shared/utils/cms-refs'
 import { DEV_FILES_DIRECTORY, isLocalFilesEnabled } from '../../utils/dev-files'
-import { executionRegistry } from '../../utils/execution-registry'
-import { isWorkflowPayload } from '../../utils/workflow-files'
+import {
+  extractWorkflowFileReferences,
+  stageLocalDevFile,
+} from '../../utils/workflow-workdir'
 
 const TIMESTAMP_SEPARATOR_RE = /[:.]/g
 
-function extractExecutionRequest(body: unknown): {
+function parseExecutionMeta(raw: unknown): WorkflowExecutionMeta {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    return {}
+
+  const candidate = raw as Record<string, unknown>
+  const cmsProjectId = parsePositiveInt(candidate.cmsProjectId) ?? undefined
+
+  let cmsRevisionIds: Record<string, number> | undefined
+  if (candidate.cmsRevisionIds && typeof candidate.cmsRevisionIds === 'object' && !Array.isArray(candidate.cmsRevisionIds)) {
+    const parsed: Record<string, number> = {}
+    for (const [path, value] of Object.entries(candidate.cmsRevisionIds as Record<string, unknown>)) {
+      const id = parsePositiveInt(value)
+      if (id !== null)
+        parsed[path] = id
+    }
+    if (Object.keys(parsed).length > 0)
+      cmsRevisionIds = parsed
+  }
+
+  return { cmsProjectId, cmsRevisionIds }
+}
+
+function parseExecutionRequest(body: unknown): {
   workflow: WorkflowPayload
-  executionMeta?: Record<string, unknown>
+  executionMeta: WorkflowExecutionMeta
 } | null {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return null
 
   const candidate = body as Record<string, unknown>
-  if ('workflow' in candidate && isWorkflowPayload(candidate.workflow)) {
-    const meta = candidate.executionMeta
-    return {
-      workflow: candidate.workflow,
-      executionMeta: meta && typeof meta === 'object' && !Array.isArray(meta)
-        ? meta as Record<string, unknown>
-        : undefined,
-    }
-  }
+  if (!isWorkflowPayload(candidate.workflow))
+    return null
 
-  if (isWorkflowPayload(candidate)) {
-    return { workflow: candidate }
+  return {
+    workflow: candidate.workflow,
+    executionMeta: parseExecutionMeta(candidate.executionMeta),
   }
-
-  return null
 }
 
 export default defineEventHandler(async (event) => {
-  const body = await readBody(event)
-  const parsed = extractExecutionRequest(body)
-
+  const parsed = parseExecutionRequest(await readBody(event))
   if (!parsed) {
     throw createError({
       statusCode: 400,
@@ -58,17 +83,47 @@ export default defineEventHandler(async (event) => {
     ? DEV_FILES_DIRECTORY
     : join(tmpdir(), 'rcc4all-runs', `${timestamp}-${randomBytes(4).toString('hex')}`)
 
-  let stagedPaths: string[]
-  let stagedMetadata: Record<string, Record<string, unknown>>
+  const stagedPaths: string[] = []
+  const stagedRevisionIds: number[] = []
+  let cmsDb: CmsDb | null = null
+  let cmsActor: CmsUserRecord | null = null
+
   try {
-    const prepared = await executionRegistry.prepareWorkdir(
-      workdir,
-      parsed.workflow,
-      parsed.executionMeta,
-      event,
-    )
-    stagedPaths = prepared.stagedPaths
-    stagedMetadata = prepared.stagedMetadata
+    await mkdir(workdir, { recursive: true })
+    const references = extractWorkflowFileReferences(parsed.workflow)
+
+    if (!useLocalDevDir) {
+      cmsDb = await getCmsDb()
+      cmsActor = await getCmsRequestUser(event, cmsDb)
+    }
+
+    for (const ref of references) {
+      const dest = resolveRelativeIn(workdir, ref.path)
+      if (!dest) {
+        throw new Error(`Invalid workflow file path: ${ref.path}`)
+      }
+
+      if (useLocalDevDir) {
+        if (!(await stageLocalDevFile(ref, workdir))) {
+          throw new Error(`Workflow file not found in .dev-files: ${ref.path}`)
+        }
+        stagedPaths.push(dest.relative)
+      }
+      else {
+        const staged = await stageCmsWorkflowFile(ref, {
+          workdir,
+          projectId: parsed.executionMeta.cmsProjectId ?? null,
+          explicitRevisionId: parsed.executionMeta.cmsRevisionIds?.[ref.path] ?? null,
+          db: cmsDb!,
+          actor: cmsActor,
+        })
+        if (!staged) {
+          throw new Error(`Workflow file could not be staged from CMS project: ${ref.path}`)
+        }
+        stagedPaths.push(dest.relative)
+        stagedRevisionIds.push(staged.cmsRevisionId)
+      }
+    }
   }
   catch (cause: unknown) {
     if (!useLocalDevDir) {
@@ -85,7 +140,6 @@ export default defineEventHandler(async (event) => {
   const resultsPath = join(workdir, resultsFilename)
 
   try {
-    // Write the plain, unmodified workflow JSON directly into the prepared workdir.
     await writeFile(workflowPath, JSON.stringify(parsed.workflow, null, 2), 'utf-8')
   }
   catch (cause: unknown) {
@@ -96,10 +150,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const runnerDir = join(process.cwd(), '..', 'runner')
-  const command = 'uv'
-  const args = ['run', 'rcc4all-runner', 'run', workflowPath]
-
-  const runner = spawn(command, args, {
+  const runner = spawn('uv', ['run', 'rcc4all-runner', 'run', workflowPath], {
     cwd: runnerDir,
   })
 
@@ -185,23 +236,21 @@ export default defineEventHandler(async (event) => {
     try {
       await writeFile(resultsPath, JSON.stringify(resultPayload, null, 2), 'utf-8')
 
-      await executionRegistry.notifyComplete(
-        {
-          workflow: parsed.workflow,
-          executionMeta: parsed.executionMeta,
-          stagedPaths,
-          stagedMetadata,
-          success,
-          exitCode: code,
-          parseError,
-          results,
-          stderr: stderrData || undefined,
-          workflowPath,
-          resultsPath,
-          outputDir: workdir,
-        },
-        event,
-      )
+      if (!useLocalDevDir && cmsDb && parsed.executionMeta.cmsProjectId) {
+        await recordCmsWorkflowRun(
+          {
+            projectId: parsed.executionMeta.cmsProjectId,
+            stagedPaths,
+            stagedRevisionIds,
+            success,
+            exitCode: code,
+            workflowPath,
+            resultsPath,
+            outputDir: workdir,
+          },
+          { db: cmsDb, actor: cmsActor },
+        )
+      }
     }
     catch (cause: unknown) {
       console.error('[execute.sse] Failed to finalize workflow run:', cause)

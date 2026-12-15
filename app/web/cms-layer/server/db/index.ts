@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createClient } from '@libsql/client'
 import { drizzle } from 'drizzle-orm/libsql'
 import { getCmsDbUrl } from '../utils/config'
-import { ensureCmsSchema } from './migrate'
+import { runCmsMigrations } from './migrate'
 import * as schema from './schema'
 
 export type CmsDb = LibSQLDatabase<typeof schema>
@@ -35,8 +35,8 @@ function ensureParentDirForFileUrl(url: string): void {
 export async function createCmsDb(url: string): Promise<CmsDbHandle> {
   ensureParentDirForFileUrl(url)
   const client = createClient({ url })
-  await ensureCmsSchema(client)
   const db = drizzle(client, { schema })
+  await runCmsMigrations(client, db)
   return {
     client,
     db,
@@ -62,14 +62,6 @@ export function getCmsDbHandle(): Promise<CmsDbHandle> {
 export async function getCmsDb(): Promise<CmsDb> {
   const handle = await getCmsDbHandle()
   return handle.db
-}
-
-export async function resetCmsDbHandle(): Promise<void> {
-  if (!cachedHandlePromise)
-    return
-  const handle = await cachedHandlePromise
-  cachedHandlePromise = null
-  handle.close()
 }
 
 export { schema }

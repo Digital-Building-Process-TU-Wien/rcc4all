@@ -1,10 +1,16 @@
-import process from 'node:process'
-
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-  extends: process.env.NUXT_CMS_LAYER === 'false' ? [] : ['./cms-layer'],
+  extends: ['./cms-layer'],
   compatibilityDate: '2025-07-15',
   devtools: { enabled: false },
+  runtimeConfig: {
+    cmsDbUrl: '',
+    cmsUploadDir: '',
+    cmsSessionTtlDays: 7,
+    public: {
+      cmsEnabled: false,
+    },
+  },
   css: ['~/assets/css/main.css'],
   modules: ['@nuxt/eslint', '@nuxt/fonts', '@nuxt/ui', '@pinia/nuxt', '@nuxtjs/i18n'],
   ui: {

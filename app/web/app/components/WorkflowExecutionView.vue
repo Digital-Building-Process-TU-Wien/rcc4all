@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { WorkflowExecutionMeta } from '#shared/types/workflow-files'
 import type { CompleteResult, WorkflowData } from '~/composables/useWorkflowExecution'
 import { useWorkflowExecution } from '~/composables/useWorkflowExecution'
 
 interface Props {
   workflow: WorkflowData
-  executionMeta?: Record<string, unknown> | null
+  executionMeta?: WorkflowExecutionMeta | null
 }
 
 const props = withDefaults(defineProps<Props>(), {

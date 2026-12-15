@@ -1,8 +1,8 @@
 import type { UpdateAccountInput } from '../../shared/schemas/cms'
 import type { CmsUserDto } from '../../shared/types/cms'
 
-export function useCmsEnabled() {
-  return useState<boolean>('cms-enabled', () => false)
+export function useCmsEnabled(): boolean {
+  return Boolean(useRuntimeConfig().public.cmsEnabled)
 }
 
 export function useCms() {
@@ -16,7 +16,7 @@ export function useCms() {
   const canManageUsers = computed(() => isSuperAdmin.value || isGroupAdmin.value)
 
   async function refreshSession(): Promise<CmsUserDto | null> {
-    if (!isEnabled.value) {
+    if (!isEnabled) {
       user.value = null
       sessionLoaded.value = true
       return null

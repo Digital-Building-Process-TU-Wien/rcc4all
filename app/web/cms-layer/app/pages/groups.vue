@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CmsGroupDto, CmsProjectDto, CmsUserDto } from '../../shared/types/cms'
+import { MAX_GROUP_DEPTH } from '../../shared/utils/group-tree'
 
 definePageMeta({
   middleware: ['cms-enabled'],
@@ -482,7 +483,7 @@ async function submitNewProject() {
                 variant="soft"
                 icon="i-lucide-folder-plus"
                 :label="t('groups.addSubgroup')"
-                :disabled="activeGroup.depth >= 5"
+                :disabled="activeGroup.depth >= MAX_GROUP_DEPTH"
                 @click="openAddSubgroup(activeGroup)"
               />
               <UButton

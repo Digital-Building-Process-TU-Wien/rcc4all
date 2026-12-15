@@ -12,7 +12,11 @@ import {
 } from '../utils/access'
 import { CmsServiceError } from '../utils/errors'
 
-function toProjectDto(project: CmsProjectRecord, groupTitle?: string): CmsProjectDto {
+function toProjectDto(
+  project: CmsProjectRecord,
+  canManage: boolean,
+  groupTitle?: string,
+): CmsProjectDto {
   return {
     id: project.id,
     title: project.title,
@@ -20,10 +24,10 @@ function toProjectDto(project: CmsProjectRecord, groupTitle?: string): CmsProjec
     groupId: project.groupId,
     groupTitle,
     creatorId: project.creatorId,
-    titleImageRevisionId: project.titleImageRevisionId,
     deletedAt: project.deletedAt,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
+    canManage,
   }
 }
 
@@ -44,6 +48,54 @@ export async function canManageProject(
     return memberGroupIds.includes(project.groupId)
   }
   return false
+}
+
+export async function assertProjectReadAccess(
+  db: CmsDb,
+  actor: CmsUserRecord | null,
+  projectId: number,
+  options: { includeDeleted?: boolean } = {},
+): Promise<{ project: CmsProjectRecord, canManage: boolean }> {
+  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
+  const project = found[0]
+  if (!project) {
+    throw new CmsServiceError(404, 'Project not found')
+  }
+
+  const accessibleGroupIds = await getAccessibleGroupIds(db, actor)
+  if (!accessibleGroupIds.includes(project.groupId)) {
+    throw new CmsServiceError(403, 'You are not allowed to access this project')
+  }
+
+  const canManage = await canManageProject(db, actor, project)
+  if (project.deletedAt && (options.includeDeleted === false || !canManage)) {
+    throw new CmsServiceError(404, 'Project not found')
+  }
+
+  return { project, canManage }
+}
+
+export async function assertProjectWriteAccess(
+  db: CmsDb,
+  actor: CmsUserRecord | null,
+  projectId: number,
+  forbiddenMessage = 'You are not allowed to modify this project',
+): Promise<CmsProjectRecord> {
+  if (!actor) {
+    throw new CmsServiceError(401, 'Authentication required')
+  }
+
+  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
+  const project = found[0]
+  if (!project) {
+    throw new CmsServiceError(404, 'Project not found')
+  }
+
+  if (!(await canManageProject(db, actor, project))) {
+    throw new CmsServiceError(403, forbiddenMessage)
+  }
+
+  return project
 }
 
 export async function listProjects(
@@ -81,14 +133,30 @@ export async function listProjects(
 
   const groupTitles = new Map(groupRows.map(group => [group.id, group.title]))
 
-  const visibleRows: CmsProjectRecord[] = []
-  for (const row of rows) {
-    if (row.deletedAt && !(await canManageProject(db, actor, row)))
-      continue
-    visibleRows.push(row)
+  const actorIsSuper = isSuperAdmin(actor)
+  const [adminGroupIds, memberGroupIds] = actor && !actorIsSuper
+    ? await Promise.all([getAdminGroupIds(db, actor.id), getMemberGroupIds(db, actor.id)])
+    : [[], []]
+  const adminGroupSet = new Set(adminGroupIds)
+  const memberGroupSet = new Set(memberGroupIds)
+
+  function canManageRow(row: CmsProjectRecord): boolean {
+    if (!actor)
+      return false
+    if (actorIsSuper || adminGroupSet.has(row.groupId))
+      return true
+    return row.creatorId !== null && row.creatorId === actor.id && memberGroupSet.has(row.groupId)
   }
 
-  return visibleRows.map(row => toProjectDto(row, groupTitles.get(row.groupId)))
+  const results: CmsProjectDto[] = []
+  for (const row of rows) {
+    const canManage = canManageRow(row)
+    if (row.deletedAt && !canManage)
+      continue
+    results.push(toProjectDto(row, canManage, groupTitles.get(row.groupId)))
+  }
+
+  return results
 }
 
 export async function getProjectById(
@@ -97,22 +165,9 @@ export async function getProjectById(
   projectId: number,
   options: { includeDeleted?: boolean } = {},
 ): Promise<CmsProjectDto> {
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const project = found[0]
-  if (!project) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  const accessibleGroupIds = await getAccessibleGroupIds(db, actor)
-  if (!accessibleGroupIds.includes(project.groupId)) {
-    throw new CmsServiceError(403, 'You are not allowed to access this project')
-  }
-
-  if (project.deletedAt) {
-    if (!options.includeDeleted || !(await canManageProject(db, actor, project))) {
-      throw new CmsServiceError(404, 'Project not found')
-    }
-  }
+  const { project, canManage } = await assertProjectReadAccess(db, actor, projectId, {
+    includeDeleted: options.includeDeleted === true,
+  })
 
   const groupRows = await db
     .select({ title: groups.title })
@@ -120,7 +175,7 @@ export async function getProjectById(
     .where(eq(groups.id, project.groupId))
     .limit(1)
 
-  return toProjectDto(project, groupRows[0]?.title)
+  return toProjectDto(project, canManage, groupRows[0]?.title)
 }
 
 /**
@@ -175,7 +230,7 @@ export async function createProject(
     throw new CmsServiceError(500, 'Failed to create project')
   }
 
-  return toProjectDto(created, targetGroup.title)
+  return toProjectDto(created, true, targetGroup.title)
 }
 
 export async function updateProject(
@@ -184,19 +239,12 @@ export async function updateProject(
   projectId: number,
   input: UpdateProjectInput,
 ): Promise<CmsProjectDto> {
-  if (!actor) {
-    throw new CmsServiceError(401, 'Authentication required')
-  }
-
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const existing = found[0]
-  if (!existing) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  if (!(await canManageProject(db, actor, existing))) {
-    throw new CmsServiceError(403, 'You are not allowed to update this project')
-  }
+  const existing = await assertProjectWriteAccess(
+    db,
+    actor,
+    projectId,
+    'You are not allowed to update this project',
+  )
 
   let nextGroupId = existing.groupId
   if (input.groupId !== undefined && input.groupId !== existing.groupId) {
@@ -210,8 +258,10 @@ export async function updateProject(
     }
 
     if (!isSuperAdmin(actor)) {
-      const adminGroupIds = await getAdminGroupIds(db, actor.id)
-      const memberGroupIds = await getMemberGroupIds(db, actor.id)
+      const [adminGroupIds, memberGroupIds] = await Promise.all([
+        getAdminGroupIds(db, actor!.id),
+        getMemberGroupIds(db, actor!.id),
+      ])
       const allowedTargetIds = new Set([...adminGroupIds, ...memberGroupIds])
       if (!allowedTargetIds.has(input.groupId)) {
         throw new CmsServiceError(403, 'You cannot move a project to that group')
@@ -226,9 +276,6 @@ export async function updateProject(
       title: input.title !== undefined ? input.title.trim() : existing.title,
       description: input.description !== undefined ? input.description : existing.description,
       groupId: nextGroupId,
-      titleImageRevisionId: input.titleImageRevisionId !== undefined
-        ? input.titleImageRevisionId
-        : existing.titleImageRevisionId,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(projects.id, projectId))
@@ -240,7 +287,7 @@ export async function updateProject(
     .where(eq(groups.id, updated!.groupId))
     .limit(1)
 
-  return toProjectDto(updated!, groupRows[0]?.title)
+  return toProjectDto(updated!, true, groupRows[0]?.title)
 }
 
 export async function softDeleteProject(
@@ -248,19 +295,7 @@ export async function softDeleteProject(
   actor: CmsUserRecord | null,
   projectId: number,
 ): Promise<CmsProjectDto> {
-  if (!actor) {
-    throw new CmsServiceError(401, 'Authentication required')
-  }
-
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const existing = found[0]
-  if (!existing) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  if (!(await canManageProject(db, actor, existing))) {
-    throw new CmsServiceError(403, 'You are not allowed to delete this project')
-  }
+  await assertProjectWriteAccess(db, actor, projectId, 'You are not allowed to delete this project')
 
   const now = new Date().toISOString()
   const [updated] = await db
@@ -269,7 +304,7 @@ export async function softDeleteProject(
     .where(eq(projects.id, projectId))
     .returning()
 
-  return toProjectDto(updated!)
+  return toProjectDto(updated!, true)
 }
 
 export async function restoreProject(
@@ -277,19 +312,7 @@ export async function restoreProject(
   actor: CmsUserRecord | null,
   projectId: number,
 ): Promise<CmsProjectDto> {
-  if (!actor) {
-    throw new CmsServiceError(401, 'Authentication required')
-  }
-
-  const found = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1)
-  const existing = found[0]
-  if (!existing) {
-    throw new CmsServiceError(404, 'Project not found')
-  }
-
-  if (!(await canManageProject(db, actor, existing))) {
-    throw new CmsServiceError(403, 'You are not allowed to restore this project')
-  }
+  await assertProjectWriteAccess(db, actor, projectId, 'You are not allowed to restore this project')
 
   const [updated] = await db
     .update(projects)
@@ -297,7 +320,7 @@ export async function restoreProject(
     .where(eq(projects.id, projectId))
     .returning()
 
-  return toProjectDto(updated!)
+  return toProjectDto(updated!, true)
 }
 
 export async function hardDeleteProject(

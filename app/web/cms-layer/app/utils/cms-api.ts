@@ -2,7 +2,6 @@ import type {
   CreateGroupInput,
   CreateProjectInput,
   CreateUserInput,
-  CreateWorkflowRunInput,
   LoginInput,
   ReassignGroupChildrenInput,
   UpdateAccountInput,
@@ -18,7 +17,6 @@ import type {
   CmsGroupMembershipRole,
   CmsProjectDto,
   CmsReassignResultDto,
-  CmsSessionResponse,
   CmsUserDto,
   CmsWorkflowRunDto,
 } from '../../shared/types/cms'
@@ -32,7 +30,7 @@ function buildRequestHeaders(): Record<string, string> | undefined {
 
 export const cmsApi = {
   async getSession(): Promise<CmsUserDto | null> {
-    const response = await $fetch<CmsSessionResponse>('/api/cms/auth/me', {
+    const response = await $fetch<{ user: CmsUserDto | null }>('/api/cms/auth/me', {
       headers: buildRequestHeaders(),
     })
     return response.user
@@ -253,17 +251,6 @@ export const cmsApi = {
       { headers: buildRequestHeaders() },
     )
     return response.docs
-  },
-
-  async createProjectWorkflowRun(projectId: number, input: CreateWorkflowRunInput): Promise<CmsWorkflowRunDto> {
-    const response = await $fetch<{ run: CmsWorkflowRunDto }>(
-      `/api/cms/projects/${projectId}/workflow-runs`,
-      {
-        method: 'POST',
-        body: input,
-      },
-    )
-    return response.run
   },
 }
 

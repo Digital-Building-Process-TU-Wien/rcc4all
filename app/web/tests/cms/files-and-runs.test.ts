@@ -1,6 +1,5 @@
 import type { CmsDbHandle } from '../../cms-layer/server/db'
 import type { CmsUserRecord } from '../../cms-layer/server/db/schema'
-import type { CmsFileStorage } from '../../cms-layer/server/utils/storage'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -25,7 +24,6 @@ import {
 } from '../../cms-layer/server/services/workflow-runs'
 import { hashPassword } from '../../cms-layer/server/utils/auth'
 import { isCmsServiceError } from '../../cms-layer/server/utils/errors'
-import { createLocalCmsFileStorage } from '../../cms-layer/server/utils/storage'
 
 async function expectCmsError(fn: () => Promise<unknown>, expectedStatus: number) {
   let caught: unknown
@@ -43,7 +41,6 @@ async function expectCmsError(fn: () => Promise<unknown>, expectedStatus: number
 describe('CMS Versioned File Storage & Workflow Runs', () => {
   let handle: CmsDbHandle
   let tempDir: string
-  let storage: CmsFileStorage
 
   let superAdmin: CmsUserRecord
   let groupAdmin: CmsUserRecord
@@ -62,7 +59,6 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
   before(async () => {
     handle = await createCmsDb(':memory:')
     tempDir = await mkdtemp(join(tmpdir(), 'rcc4all-cms-files-test-'))
-    storage = createLocalCmsFileStorage(tempDir)
 
     const now = new Date().toISOString()
     const [sa] = await handle.db
@@ -143,7 +139,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'arch-v1.ifc',
       mimeType: 'application/octet-stream',
       data: rev1Data,
-    }, storage)
+    }, tempDir)
 
     assert.equal(r1.revision.revisionNumber, 1)
     assert.equal(r1.entry.latestRevisionId, r1.revision.id)
@@ -156,15 +152,15 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'arch-v2.ifc',
       mimeType: 'application/octet-stream',
       data: rev2Data,
-    }, storage)
+    }, tempDir)
 
     assert.equal(r2.revision.revisionNumber, 2)
     assert.equal(r2.entry.latestRevisionId, r2.revision.id)
     assert.equal(r2.entry.revisions?.length, 2)
 
     // Both revisions remain readable on disk
-    const resolved1 = await resolveAccessibleFileRevisionPath(handle.db, memberUser, r1.revision.id, storage)
-    const resolved2 = await resolveAccessibleFileRevisionPath(handle.db, memberUser, r2.revision.id, storage)
+    const resolved1 = await resolveAccessibleFileRevisionPath(handle.db, memberUser, r1.revision.id, tempDir)
+    const resolved2 = await resolveAccessibleFileRevisionPath(handle.db, memberUser, r2.revision.id, tempDir)
     assert.equal(await readFile(resolved1.absolutePath, 'utf-8'), new TextDecoder().decode(rev1Data))
     assert.equal(await readFile(resolved2.absolutePath, 'utf-8'), new TextDecoder().decode(rev2Data))
 
@@ -176,7 +172,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
         filename: 'wrong.ids',
         mimeType: 'application/xml',
         data: rev1Data,
-      }, storage),
+      }, tempDir),
       409,
     )
 
@@ -187,7 +183,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
         filename: 'empty.ifc',
         mimeType: 'application/octet-stream',
         data: new Uint8Array(0),
-      }, storage),
+      }, tempDir),
       400,
     )
   })
@@ -199,7 +195,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'public.ifc',
       mimeType: 'application/octet-stream',
       data: new TextEncoder().encode('public-ifc'),
-    }, storage)
+    }, tempDir)
 
     const adminUpload = await uploadProjectFile(handle.db, groupAdmin, adminProjectId, {
       entryKey: 'admin-only.ids',
@@ -207,7 +203,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'admin-only.ids',
       mimeType: 'application/xml',
       data: new TextEncoder().encode('<ids />'),
-    }, storage)
+    }, tempDir)
 
     // Anonymous can read public files, but not private files
     const anonPublicFiles = await listProjectFileEntries(handle.db, null, publicProjectId)
@@ -225,7 +221,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
         filename: 'sneaky.ifc',
         mimeType: 'application/octet-stream',
         data: new TextEncoder().encode('nope'),
-      }, storage),
+      }, tempDir),
       403,
     )
 
@@ -240,7 +236,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'ga-check.json',
       mimeType: 'application/json',
       data: new TextEncoder().encode('{"nodes":[],"edges":[]}'),
-    }, storage)
+    }, tempDir)
     assert.equal(gaUpload.revision.revisionNumber, 1)
   })
 
@@ -251,7 +247,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'run-input.ifc',
       mimeType: 'application/octet-stream',
       data: new TextEncoder().encode('input-ifc'),
-    }, storage)
+    }, tempDir)
 
     const memberOutput = await uploadProjectFile(handle.db, memberUser, memberProjectId, {
       entryKey: 'run-output.json',
@@ -259,7 +255,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'run-output.json',
       mimeType: 'application/json',
       data: new TextEncoder().encode('{"ok":true}'),
-    }, storage)
+    }, tempDir)
 
     const otherProjectFile = await uploadProjectFile(handle.db, superAdmin, publicProjectId, {
       entryKey: 'cross-project.ifc',
@@ -267,7 +263,7 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       filename: 'cross-project.ifc',
       mimeType: 'application/octet-stream',
       data: new TextEncoder().encode('other-project'),
-    }, storage)
+    }, tempDir)
 
     // Same-project revisions succeed
     const run = await createWorkflowRun(handle.db, memberUser, memberProjectId, {
@@ -332,21 +328,21 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
         filename: 'concurrent.ifc',
         mimeType: 'application/octet-stream',
         data: v1Bytes,
-      }, storage),
+      }, tempDir),
       uploadProjectFile(handle.db, memberUser, memberProjectId, {
         entryKey: 'concurrent.ifc',
         type: 'IFC',
         filename: 'concurrent.ifc',
         mimeType: 'application/octet-stream',
         data: v2Bytes,
-      }, storage),
+      }, tempDir),
     ])
 
     const revNumbers = [first.revision.revisionNumber, second.revision.revisionNumber].sort((a, b) => a - b)
     assert.deepEqual(revNumbers, [1, 2])
 
-    const resolvedFirst = await resolveAccessibleFileRevisionPath(handle.db, memberUser, first.revision.id, storage)
-    const resolvedSecond = await resolveAccessibleFileRevisionPath(handle.db, memberUser, second.revision.id, storage)
+    const resolvedFirst = await resolveAccessibleFileRevisionPath(handle.db, memberUser, first.revision.id, tempDir)
+    const resolvedSecond = await resolveAccessibleFileRevisionPath(handle.db, memberUser, second.revision.id, tempDir)
     assert.notEqual(resolvedFirst.absolutePath, resolvedSecond.absolutePath)
     assert.equal(await readFile(resolvedFirst.absolutePath, 'utf-8'), 'concurrent-payload-alpha')
     assert.equal(await readFile(resolvedSecond.absolutePath, 'utf-8'), 'concurrent-payload-beta')

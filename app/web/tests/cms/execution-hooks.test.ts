@@ -1,4 +1,3 @@
-import type { H3Event } from 'h3'
 import type { CmsDbHandle } from '../../cms-layer/server/db'
 import type { CmsUserRecord } from '../../cms-layer/server/db/schema'
 import type { WorkflowPayload } from '../../shared/types/workflow-files'
@@ -18,20 +17,16 @@ import { createUser } from '../../cms-layer/server/services/users'
 import { listProjectWorkflowRuns } from '../../cms-layer/server/services/workflow-runs'
 import { hashPassword } from '../../cms-layer/server/utils/auth'
 import {
-  createCmsExecutionResultSink,
-  createCmsExecutionWorkdirStager,
+  recordCmsWorkflowRun,
+  stageCmsWorkflowFile,
 } from '../../cms-layer/server/utils/execution-hooks'
-import { createLocalCmsFileStorage } from '../../cms-layer/server/utils/storage'
+import { parsePositiveInt } from '../../cms-layer/shared/utils/cms-refs'
 import {
-  parseCmsProjectContextId,
-  parseCmsProjectIdFromMeta,
-  parsePositiveInt,
-} from '../../cms-layer/shared/utils/cms-refs'
-import { createExecutionRegistry } from '../../server/utils/execution-registry'
+  extractWorkflowFileReferences,
+  stageLocalDevFile,
+} from '../../server/utils/workflow-workdir'
 
-const fakeEvent = {} as H3Event
-
-describe('CMS Editor Refs & Execution Workdir Hooks', () => {
+describe('Workflow Workdir Staging & CMS Run Recording', () => {
   let handle: CmsDbHandle
   let tempRoot: string
   let uploadDir: string
@@ -64,7 +59,6 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
     devFilesDir = join(tempRoot, 'dev-files')
     await mkdir(devFilesDir, { recursive: true })
     await writeFile(join(devFilesDir, 'local-model.ifc'), 'LOCAL-DISK-IFC', 'utf-8')
-    const storage = createLocalCmsFileStorage(uploadDir)
 
     const now = new Date().toISOString()
     const [sa] = await handle.db
@@ -137,7 +131,7 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
         mimeType: 'application/octet-stream',
         data: Buffer.from('ISO-10303-21;V1'),
       },
-      storage,
+      uploadDir,
     )
     ifcRevisionV1Id = ifcV1.revision.id
     ifcRevisionV1Hash = ifcV1.revision.sha256
@@ -153,7 +147,7 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
         mimeType: 'application/octet-stream',
         data: Buffer.from('ISO-10303-21;V2'),
       },
-      storage,
+      uploadDir,
     )
     ifcRevisionV2Id = ifcV2.revision.id
 
@@ -168,7 +162,7 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
         mimeType: 'application/xml',
         data: Buffer.from('<ids>rules</ids>'),
       },
-      storage,
+      uploadDir,
     )
     idsRevisionId = idsUpload.revision.id
 
@@ -183,7 +177,7 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
         mimeType: 'application/octet-stream',
         data: Buffer.from('OTHER-IFC'),
       },
-      storage,
+      uploadDir,
     )
     otherProjectRevisionId = otherUpload.revision.id
 
@@ -198,7 +192,7 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
         mimeType: 'application/octet-stream',
         data: Buffer.from('PUBLIC-IFC'),
       },
-      storage,
+      uploadDir,
     )
     publicRevisionId = pubUpload.revision.id
   })
@@ -208,161 +202,136 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
     await rm(tempRoot, { recursive: true, force: true })
   })
 
-  it('parses CMS project context and execution metadata', () => {
+  it('extracts file references recursively and parses positive ints', () => {
     assert.equal(parsePositiveInt(42), 42)
     assert.equal(parsePositiveInt('42'), 42)
     assert.equal(parsePositiveInt(0), null)
     assert.equal(parsePositiveInt('abc'), null)
 
-    assert.equal(
-      parseCmsProjectContextId({ sourceId: 'cms-project', contextId: '9' }),
-      9,
-    )
-    assert.equal(
-      parseCmsProjectContextId({ sourceId: 'local-disk', contextId: '9' }),
-      null,
-    )
-    assert.equal(parseCmsProjectIdFromMeta({ cmsProjectId: 12 }), 12)
-    assert.equal(parseCmsProjectIdFromMeta({ sourceId: 'cms-project', contextId: '14' }), 14)
-    assert.equal(parseCmsProjectIdFromMeta({ sourceId: 'other', contextId: '14' }), null)
-  })
-
-  it('stages plain local filenames from CMS projects into run workdir with RBAC and version matching', async () => {
-    const storage = createLocalCmsFileStorage(uploadDir)
-    let currentActor: CmsUserRecord | null = memberUser
-    let cmsEnabled = true
-
-    const registry = createExecutionRegistry({
-      devFilesDir,
-      localFilesEnabled: () => true,
-    })
-    registry.registerWorkdirStager(createCmsExecutionWorkdirStager({
-      isEnabled: () => cmsEnabled,
-      getDb: async () => handle.db,
-      getActor: async () => currentActor,
-      storage,
-    }))
-
-    // Plain workflow JSON — zero cms:rev: prefixes anywhere!
     const workflow: WorkflowPayload = {
-      files: [
-        { slug: 'main', path: 'building.ifc' },
-        { slug: 'local', path: 'local-model.ifc' },
-      ],
+      files: [{ slug: 'main', path: 'building.ifc', hash: 'abc' }],
       nodes: [
+        { id: 'n1', type: 'ids_checker', settings: { ids_file: 'rules.ids' } },
         {
-          id: 'ids-1',
-          type: 'ids_checker',
-          settings: { ids_file: 'rules.ids' },
+          id: 'sub',
+          type: 'subworkflow',
+          subworkflow: {
+            nodes: [
+              { id: 'n2', type: 'ids_checker', settings: { ids_file: 'nested.ids' } },
+            ],
+          },
         },
       ],
       edges: [],
     }
 
-    // 1. Authorized member stages latest CMS revisions + mixed local disk file
+    assert.deepEqual(extractWorkflowFileReferences(workflow), [
+      { path: 'building.ifc', kind: 'model', hash: 'abc' },
+      { path: 'rules.ids', kind: 'ids' },
+      { path: 'nested.ids', kind: 'ids' },
+    ])
+  })
+
+  it('stages local .dev-files and rejects traversal paths', async () => {
+    const localRunDir = join(tempRoot, 'run-local')
+    await mkdir(localRunDir, { recursive: true })
+
+    assert.equal(
+      await stageLocalDevFile({ path: 'local-model.ifc', kind: 'model' }, localRunDir, devFilesDir),
+      true,
+    )
+    assert.equal(await readFile(join(localRunDir, 'local-model.ifc'), 'utf-8'), 'LOCAL-DISK-IFC')
+    assert.equal(
+      await stageLocalDevFile({ path: 'missing.ifc', kind: 'model' }, localRunDir, devFilesDir),
+      false,
+    )
+    await assert.rejects(
+      () => stageLocalDevFile({ path: '../secret.ifc', kind: 'model' }, localRunDir, devFilesDir),
+      /Invalid local file reference/i,
+    )
+  })
+
+  it('stages plain local filenames from CMS projects into run workdir with RBAC and version matching', async () => {
+    // 1. Authorized member stages latest CMS revisions
     const runDir1 = join(tempRoot, 'run-latest')
-    const prepared1 = await registry.prepareWorkdir(
-      runDir1,
-      workflow,
-      { sourceId: 'cms-project', contextId: String(projectId) },
-      fakeEvent,
+    await mkdir(runDir1, { recursive: true })
+
+    const stagedIfc = await stageCmsWorkflowFile(
+      { path: 'building.ifc', kind: 'model' },
+      { workdir: runDir1, projectId, db: handle.db, actor: memberUser, uploadDir },
+    )
+    const stagedIds = await stageCmsWorkflowFile(
+      { path: 'rules.ids', kind: 'ids' },
+      { workdir: runDir1, projectId, db: handle.db, actor: memberUser, uploadDir },
     )
     assert.equal(await readFile(join(runDir1, 'building.ifc'), 'utf-8'), 'ISO-10303-21;V2')
     assert.equal(await readFile(join(runDir1, 'rules.ids'), 'utf-8'), '<ids>rules</ids>')
-    assert.equal(await readFile(join(runDir1, 'local-model.ifc'), 'utf-8'), 'LOCAL-DISK-IFC')
-    assert.equal(prepared1.stagedMetadata['building.ifc']?.cmsRevisionId, ifcRevisionV2Id)
-    assert.equal(prepared1.stagedMetadata['rules.ids']?.cmsRevisionId, idsRevisionId)
+    assert.equal(stagedIfc?.cmsRevisionId, ifcRevisionV2Id)
+    assert.equal(stagedIds?.cmsRevisionId, idsRevisionId)
 
     // 2. Plain workflow with ModelFile.hash matches older V1 revision automatically
     const runDirHash = join(tempRoot, 'run-hash-v1')
-    const preparedHash = await registry.prepareWorkdir(
-      runDirHash,
-      { files: [{ slug: 'main', path: 'building.ifc', hash: ifcRevisionV1Hash }], nodes: [], edges: [] },
-      { sourceId: 'cms-project', contextId: String(projectId) },
-      fakeEvent,
+    await mkdir(runDirHash, { recursive: true })
+    const stagedHash = await stageCmsWorkflowFile(
+      { path: 'building.ifc', kind: 'model', hash: ifcRevisionV1Hash },
+      { workdir: runDirHash, projectId, db: handle.db, actor: memberUser, uploadDir },
     )
     assert.equal(await readFile(join(runDirHash, 'building.ifc'), 'utf-8'), 'ISO-10303-21;V1')
-    assert.equal(preparedHash.stagedMetadata['building.ifc']?.cmsRevisionId, ifcRevisionV1Id)
+    assert.equal(stagedHash?.cmsRevisionId, ifcRevisionV1Id)
 
-    // 3. Explicit fileBindings.cmsRevisionId stages pinned V1 revision; cross-project binding rejected
+    // 3. Explicit revisionId stages pinned V1 revision; cross-project binding rejected
     const runDirPinned = join(tempRoot, 'run-pinned-v1')
-    const preparedPinned = await registry.prepareWorkdir(
-      runDirPinned,
-      { files: [{ slug: 'main', path: 'building.ifc' }], nodes: [], edges: [] },
+    await mkdir(runDirPinned, { recursive: true })
+    const stagedPinned = await stageCmsWorkflowFile(
+      { path: 'building.ifc', kind: 'model' },
       {
-        sourceId: 'cms-project',
-        contextId: String(projectId),
-        fileBindings: { 'building.ifc': { cmsRevisionId: ifcRevisionV1Id } },
+        workdir: runDirPinned,
+        projectId,
+        explicitRevisionId: ifcRevisionV1Id,
+        db: handle.db,
+        actor: memberUser,
+        uploadDir,
       },
-      fakeEvent,
     )
     assert.equal(await readFile(join(runDirPinned, 'building.ifc'), 'utf-8'), 'ISO-10303-21;V1')
-    assert.equal(preparedPinned.stagedMetadata['building.ifc']?.cmsRevisionId, ifcRevisionV1Id)
+    assert.equal(stagedPinned?.cmsRevisionId, ifcRevisionV1Id)
 
     await assert.rejects(
-      () => registry.prepareWorkdir(
-        join(tempRoot, 'run-cross-project'),
-        { files: [{ slug: 'main', path: 'other.ifc' }], nodes: [], edges: [] },
+      () => stageCmsWorkflowFile(
+        { path: 'other.ifc', kind: 'model' },
         {
-          sourceId: 'cms-project',
-          contextId: String(projectId),
-          fileBindings: { 'other.ifc': { cmsRevisionId: otherProjectRevisionId } },
+          workdir: join(tempRoot, 'run-cross-project'),
+          projectId,
+          explicitRevisionId: otherProjectRevisionId,
+          db: handle.db,
+          actor: memberUser,
+          uploadDir,
         },
-        fakeEvent,
       ),
       /does not belong to project/i,
     )
 
     // 4. Outsider cannot stage files from private project
-    currentActor = outsiderUser
     await assert.rejects(
-      () => registry.prepareWorkdir(
-        join(tempRoot, 'run-outsider'),
-        { files: [{ slug: 'main', path: 'building.ifc' }], nodes: [], edges: [] },
-        { sourceId: 'cms-project', contextId: String(projectId) },
-        fakeEvent,
+      () => stageCmsWorkflowFile(
+        { path: 'building.ifc', kind: 'model' },
+        { workdir: join(tempRoot, 'run-outsider'), projectId, db: handle.db, actor: outsiderUser, uploadDir },
       ),
       /not allowed/i,
     )
 
     // 5. Anonymous visitor CAN stage files from public project
-    currentActor = null
     const runDirPub = join(tempRoot, 'run-public')
-    const preparedPub = await registry.prepareWorkdir(
-      runDirPub,
-      { files: [{ slug: 'main', path: 'public.ifc' }], nodes: [], edges: [] },
-      { sourceId: 'cms-project', contextId: String(publicProjectId) },
-      fakeEvent,
+    await mkdir(runDirPub, { recursive: true })
+    const stagedPub = await stageCmsWorkflowFile(
+      { path: 'public.ifc', kind: 'model' },
+      { workdir: runDirPub, projectId: publicProjectId, db: handle.db, actor: null, uploadDir },
     )
     assert.equal(await readFile(join(runDirPub, 'public.ifc'), 'utf-8'), 'PUBLIC-IFC')
-    assert.equal(preparedPub.stagedMetadata['public.ifc']?.cmsRevisionId, publicRevisionId)
-
-    // 6. Disabled CMS rejects CMS project staging without touching DB
-    cmsEnabled = false
-    await assert.rejects(
-      () => registry.prepareWorkdir(
-        join(tempRoot, 'run-disabled'),
-        { files: [{ slug: 'main', path: 'public.ifc' }], nodes: [], edges: [] },
-        { sourceId: 'cms-project', contextId: String(publicProjectId) },
-        fakeEvent,
-      ),
-      /CMS is disabled/i,
-    )
+    assert.equal(stagedPub?.cmsRevisionId, publicRevisionId)
   })
 
-  it('persists WorkflowRun and Report revision from stagedMetadata, ignoring non-project inputs and unauthorized/disabled runs', async () => {
-    const storage = createLocalCmsFileStorage(uploadDir)
-    let currentActor: CmsUserRecord | null = memberUser
-    let cmsEnabled = true
-
-    const registry = createExecutionRegistry({ devFilesDir })
-    registry.registerResultSink(createCmsExecutionResultSink({
-      isEnabled: () => cmsEnabled,
-      getDb: async () => handle.db,
-      getActor: async () => currentActor,
-      storage,
-    }))
-
+  it('persists WorkflowRun and output artifacts, ignoring cross-project inputs and unauthorized runs', async () => {
     const runOutputDir = join(tempRoot, 'run-outputs')
     await mkdir(runOutputDir, { recursive: true })
     const resultsPath = join(runOutputDir, 'results-2026-12-15.json')
@@ -371,48 +340,23 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
     await writeFile(join(runOutputDir, 'workflow-2026-12-15.json'), '{}', 'utf-8')
     await writeFile(join(runOutputDir, 'ids_report-2026-12-15.html'), '<html>ok</html>', 'utf-8')
 
-    const workflow: WorkflowPayload = {
-      files: [
-        { slug: 'main', path: 'building.ifc' },
-      ],
-      nodes: [
-        {
-          id: 'ids-1',
-          type: 'ids_checker',
-          settings: { ids_file: 'rules.ids' },
-        },
-      ],
-      edges: [],
-    }
-
-    await registry.notifyComplete(
+    await recordCmsWorkflowRun(
       {
-        workflow,
-        executionMeta: {
-          sourceId: 'cms-project',
-          contextId: String(projectId),
-          runName: 'Automated QA Run',
-        },
+        projectId,
         stagedPaths: ['building.ifc', 'rules.ids'],
-        stagedMetadata: {
-          'building.ifc': { cmsRevisionId: ifcRevisionV2Id, cmsProjectId: projectId },
-          'rules.ids': { cmsRevisionId: idsRevisionId, cmsProjectId: projectId },
-          'other.ifc': { cmsRevisionId: otherProjectRevisionId, cmsProjectId: otherProjectId },
-        },
+        stagedRevisionIds: [ifcRevisionV2Id, idsRevisionId, otherProjectRevisionId],
         success: true,
         exitCode: 0,
-        parseError: null,
-        results: { passed: 5 },
         workflowPath: join(runOutputDir, 'workflow-2026-12-15.json'),
         resultsPath,
         outputDir: runOutputDir,
       },
-      fakeEvent,
+      { db: handle.db, actor: memberUser, uploadDir },
     )
 
     const runs = await listProjectWorkflowRuns(handle.db, memberUser, projectId)
     assert.equal(runs.length, 1)
-    assert.equal(runs[0]!.name, 'Automated QA Run')
+    assert.equal(runs[0]!.name, 'workflow-2026-12-15.json')
     assert.equal(runs[0]!.status, 'completed')
     assert.equal(runs[0]!.exitCode, 0)
     // Only project-owned revisions were linked; otherProjectRevisionId was safely filtered out
@@ -431,43 +375,18 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
     )
 
     // Outsider cannot record runs in projectId (no-op, does not throw)
-    currentActor = outsiderUser
-    await registry.notifyComplete(
+    await recordCmsWorkflowRun(
       {
-        workflow,
-        executionMeta: { sourceId: 'cms-project', contextId: String(projectId) },
+        projectId,
         stagedPaths: [],
-        stagedMetadata: {},
+        stagedRevisionIds: [],
         success: true,
         exitCode: 0,
-        parseError: null,
-        results: {},
         workflowPath: join(runOutputDir, 'workflow-outsider.json'),
         resultsPath,
         outputDir: runOutputDir,
       },
-      fakeEvent,
-    )
-    assert.equal((await listProjectWorkflowRuns(handle.db, memberUser, projectId)).length, 1)
-
-    // Disabled CMS is a complete no-op
-    currentActor = memberUser
-    cmsEnabled = false
-    await registry.notifyComplete(
-      {
-        workflow,
-        executionMeta: { sourceId: 'cms-project', contextId: String(projectId) },
-        stagedPaths: [],
-        stagedMetadata: {},
-        success: true,
-        exitCode: 0,
-        parseError: null,
-        results: {},
-        workflowPath: join(runOutputDir, 'workflow-disabled.json'),
-        resultsPath,
-        outputDir: runOutputDir,
-      },
-      fakeEvent,
+      { db: handle.db, actor: outsiderUser, uploadDir },
     )
     assert.equal((await listProjectWorkflowRuns(handle.db, memberUser, projectId)).length, 1)
   })

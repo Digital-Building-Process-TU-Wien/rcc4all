@@ -1,19 +1,20 @@
-export type CmsRole = 'super-admin' | 'group-admin' | 'user'
+import type {
+  CmsFileEntryRecord,
+  CmsFileRevisionRecord,
+  CmsGroupRecord,
+  CmsProjectRecord,
+  CmsUserRecord,
+  CmsWorkflowRunRecord,
+} from '../../server/db/schema'
 
-export type CmsGroupMembershipRole = 'admin' | 'member'
+export type {
+  CmsFileType,
+  CmsGroupMembershipRole,
+  CmsRole,
+  CmsWorkflowRunStatus,
+} from '../schemas/cms'
 
-export type CmsFileType = 'IFC' | 'IDS' | 'CSV' | 'Image' | 'Workflow JSON' | 'Report'
-
-export type CmsWorkflowRunStatus = 'pending' | 'running' | 'completed' | 'failed'
-
-export interface CmsUserDto {
-  id: number
-  email: string
-  name: string
-  roles: CmsRole[]
-  createdAt: string
-  updatedAt: string
-}
+export type CmsUserDto = Omit<CmsUserRecord, 'passwordHash'>
 
 export interface CmsInheritedAdminDto {
   user: CmsUserDto
@@ -21,10 +22,7 @@ export interface CmsInheritedAdminDto {
   fromGroupTitle: string
 }
 
-export interface CmsGroupDto {
-  id: number
-  title: string
-  parentId: number | null
+export interface CmsGroupDto extends CmsGroupRecord {
   depth: number
   admins: CmsUserDto[]
   users: CmsUserDto[]
@@ -32,63 +30,23 @@ export interface CmsGroupDto {
   canManage: boolean
   subgroupCount: number
   projectCount: number
-  createdAt: string
-  updatedAt: string
 }
 
-export interface CmsProjectDto {
-  id: number
-  title: string
-  description: string | null
-  groupId: number
+export interface CmsProjectDto extends CmsProjectRecord {
   groupTitle?: string
-  creatorId: number | null
-  titleImageRevisionId: number | null
-  deletedAt: string | null
-  createdAt: string
-  updatedAt: string
+  canManage: boolean
 }
 
-export interface CmsFileRevisionDto {
-  id: number
-  fileEntryId: number
-  revisionNumber: number
-  filename: string
-  mimeType: string
-  filesize: number
-  sha256: string
-  meta: Record<string, unknown> | null
-  createdAt: string
-}
+export type CmsFileRevisionDto = Omit<CmsFileRevisionRecord, 'storagePath'>
 
-export interface CmsFileEntryDto {
-  id: number
-  projectId: number
-  entryKey: string
-  type: CmsFileType
-  meta: Record<string, unknown> | null
-  latestRevisionId: number | null
+export interface CmsFileEntryDto extends CmsFileEntryRecord {
   latestRevision?: CmsFileRevisionDto | null
   revisions?: CmsFileRevisionDto[]
-  createdAt: string
-  updatedAt: string
 }
 
-export interface CmsWorkflowRunDto {
-  id: number
-  name: string
-  timestamp: string
-  projectId: number
-  status: CmsWorkflowRunStatus
-  exitCode: number | null
+export interface CmsWorkflowRunDto extends CmsWorkflowRunRecord {
   inputRevisionIds: number[]
   outputRevisionIds: number[]
-  createdAt: string
-  updatedAt: string
-}
-
-export interface CmsSessionResponse {
-  user: CmsUserDto | null
 }
 
 export interface CmsReassignResultDto {

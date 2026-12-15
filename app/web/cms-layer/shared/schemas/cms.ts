@@ -5,6 +5,11 @@ export const cmsGroupMembershipRoleSchema = z.enum(['admin', 'member'])
 export const cmsFileTypeSchema = z.enum(['IFC', 'IDS', 'CSV', 'Image', 'Workflow JSON', 'Report'])
 export const cmsWorkflowRunStatusSchema = z.enum(['pending', 'running', 'completed', 'failed'])
 
+export type CmsRole = z.infer<typeof cmsRoleSchema>
+export type CmsGroupMembershipRole = z.infer<typeof cmsGroupMembershipRoleSchema>
+export type CmsFileType = z.infer<typeof cmsFileTypeSchema>
+export type CmsWorkflowRunStatus = z.infer<typeof cmsWorkflowRunStatusSchema>
+
 export const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1),
@@ -67,7 +72,6 @@ export const updateProjectSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(4000).nullable().optional(),
   groupId: z.number().int().positive().optional(),
-  titleImageRevisionId: z.number().int().positive().nullable().optional(),
 })
 
 export const uploadWorkflowJsonSchema = z.object({
@@ -76,15 +80,6 @@ export const uploadWorkflowJsonSchema = z.object({
   type: cmsFileTypeSchema.optional().default('Workflow JSON'),
   workflow: z.record(z.string(), z.unknown()),
   meta: z.record(z.string(), z.unknown()).nullable().optional(),
-})
-
-export const createWorkflowRunSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  timestamp: z.string().trim().min(1).optional(),
-  status: cmsWorkflowRunStatusSchema.optional().default('completed'),
-  exitCode: z.number().int().nullable().optional(),
-  inputRevisionIds: z.array(z.number().int().positive()).optional().default([]),
-  outputRevisionIds: z.array(z.number().int().positive()).optional().default([]),
 })
 
 export type LoginInput = z.input<typeof loginSchema>
@@ -96,4 +91,3 @@ export type UpdateGroupInput = z.input<typeof updateGroupSchema>
 export type ReassignGroupChildrenInput = z.input<typeof reassignGroupChildrenSchema>
 export type CreateProjectInput = z.input<typeof createProjectSchema>
 export type UpdateProjectInput = z.input<typeof updateProjectSchema>
-export type CreateWorkflowRunInput = z.input<typeof createWorkflowRunSchema>

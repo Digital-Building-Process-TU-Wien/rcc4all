@@ -3,10 +3,10 @@ import type {
   CmsFileEntryDto,
   CmsFileRevisionDto,
   CmsFileType,
-  CmsGroupDto,
   CmsProjectDto,
   CmsWorkflowRunDto,
 } from '../../../shared/types/cms'
+import { cmsFileTypeSchema } from '../../../shared/schemas/cms'
 
 definePageMeta({
   middleware: ['cms-enabled'],
@@ -21,7 +21,6 @@ const toast = useToast()
 const projectId = computed(() => Number(route.params.id))
 
 const project = ref<CmsProjectDto | null>(null)
-const groups = ref<CmsGroupDto[]>([])
 const fileEntries = ref<CmsFileEntryDto[]>([])
 const workflowRuns = ref<CmsWorkflowRunDto[]>([])
 const isLoading = ref(false)
@@ -50,31 +49,14 @@ const uploadInputRef = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const uploadError = ref('')
 
-const fileTypeOptions: Array<{ value: CmsFileType, label: string }> = [
-  { value: 'IFC', label: 'IFC' },
-  { value: 'IDS', label: 'IDS' },
-  { value: 'Workflow JSON', label: 'Workflow JSON' },
-  { value: 'Report', label: 'Report' },
-  { value: 'CSV', label: 'CSV' },
-  { value: 'Image', label: 'Image' },
-]
+const fileTypeOptions = cmsFileTypeSchema.options.map(value => ({ value, label: value }))
 
 const fileTypeFilterOptions = computed(() => [
   { value: 'ALL' as const, label: t('projects.allFileTypes') },
   ...fileTypeOptions,
 ])
 
-const canManage = computed(() => {
-  const currentProject = project.value
-  const currentUser = cms.user.value
-  if (!currentProject || !currentUser)
-    return false
-  if (cms.isSuperAdmin.value)
-    return true
-  if (currentProject.creatorId === currentUser.id)
-    return true
-  return groups.value.some(group => group.id === currentProject.groupId && group.canManage)
-})
+const canManage = computed(() => Boolean(project.value?.canManage))
 
 const filteredEntries = computed(() => {
   if (fileTypeFilter.value === 'ALL')
@@ -98,9 +80,8 @@ const editorRoute = computed(() => {
   return {
     path: '/node-demo',
     query: {
-      source: 'cms-project',
-      context: String(project.value.id),
-      contextLabel: project.value.title,
+      project: String(project.value.id),
+      projectTitle: project.value.title,
     },
   }
 })
@@ -110,9 +91,8 @@ function editorRouteForWorkflow(entry: CmsFileEntryDto) {
   return {
     path: '/node-demo',
     query: {
-      source: 'cms-project',
-      context: String(projectId.value),
-      contextLabel: project.value?.title ?? '',
+      project: String(projectId.value),
+      projectTitle: project.value?.title ?? '',
       ...(revisionId ? { workflow: String(revisionId) } : {}),
     },
   }
@@ -164,14 +144,12 @@ async function loadAll() {
   isLoading.value = true
   loadError.value = ''
   try {
-    const [loadedProject, loadedGroups, loadedFiles, loadedRuns] = await Promise.all([
+    const [loadedProject, loadedFiles, loadedRuns] = await Promise.all([
       cms.getProject(projectId.value, { includeDeleted: true }),
-      cms.listGroups(),
       cms.listProjectFiles(projectId.value),
       cms.listProjectWorkflowRuns(projectId.value),
     ])
     project.value = loadedProject
-    groups.value = loadedGroups
     fileEntries.value = loadedFiles
     workflowRuns.value = loadedRuns
   }

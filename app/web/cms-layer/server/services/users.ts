@@ -2,7 +2,7 @@ import type { CreateUserInput, UpdateAccountInput, UpdateUserInput } from '../..
 import type { CmsRole, CmsUserDto } from '../../shared/types/cms'
 import type { CmsDb } from '../db'
 import type { CmsUserRecord } from '../db/schema'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { asc, eq, inArray } from 'drizzle-orm'
 import { groupMemberships, groups, users } from '../db/schema'
 import {
   getAdminGroupIds,
@@ -334,28 +334,4 @@ export async function updateOwnAccount(
     email: input.email,
     password: input.newPassword,
   })
-}
-
-export async function getUserById(
-  db: CmsDb,
-  actor: CmsUserRecord | null,
-  userId: number,
-): Promise<CmsUserDto> {
-  if (!actor) {
-    throw new CmsServiceError(401, 'Authentication required')
-  }
-
-  if (!isSuperAdmin(actor)) {
-    const visibleIds = await getSharedGroupUserIds(db, actor)
-    if (!visibleIds.includes(userId)) {
-      throw new CmsServiceError(403, 'You are not allowed to view this user')
-    }
-  }
-
-  const found = await db.select().from(users).where(and(eq(users.id, userId))).limit(1)
-  if (!found[0]) {
-    throw new CmsServiceError(404, 'User not found')
-  }
-
-  return toUserDto(found[0])
 }

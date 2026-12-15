@@ -53,7 +53,7 @@ GEV011020ZFT S235030-000 - Digital Building Process
 
 Location: [./app/web](./app/web)
 
-The web frontend provides the main user interface and is built with [Nuxt 4](https://nuxt.com/). Its central capability is a visual scripting editor where checking nodes are composed into reusable templates and exported as an execution plan JSON for the runner. It also includes an optional, self-contained Nuxt CMS Layer (`app/web/cms-layer/`) for groups, projects, permissions, versioned files, and workflow runs (disabled by default via `NUXT_CMS_ENABLED=false`).
+The web frontend provides the main user interface and is built with [Nuxt 4](https://nuxt.com/). Its central capability is a visual scripting editor where checking nodes are composed into reusable templates and exported as an execution plan JSON for the runner. It also includes an optional, self-contained Nuxt CMS Layer (`app/web/cms-layer/`) for groups, projects, permissions, versioned files, and workflow runs (disabled by default via `NUXT_PUBLIC_CMS_ENABLED=false`).
 
 ### Checking Rule Runner
 
@@ -67,7 +67,7 @@ In this prototype the web app spawns the python runner directly; this can be rep
 
 Location: [./app/web/cms-layer](./app/web/cms-layer)
 
-An optional, self-contained Nuxt 4 layer using Drizzle ORM + SQLite (`@libsql/client`) for collaboration and governance (hierarchical groups, role-based access control, projects, versioned file storage, and workflow runs). It is disabled by default (`NUXT_CMS_ENABLED=false`) so the web frontend runs standalone against local files with zero database setup, and can be stripped at build time via `NUXT_CMS_LAYER=false`. See [app/web/README.md](./app/web/README.md) for setup details.
+An optional, self-contained Nuxt 4 layer using Drizzle ORM + SQLite (`@libsql/client`) for collaboration and governance (hierarchical groups, role-based access control, projects, versioned file storage, and workflow runs). It is disabled by default (`NUXT_PUBLIC_CMS_ENABLED=false`) so the web frontend runs standalone against local files with zero database setup. See [app/web/README.md](./app/web/README.md) for setup details.
 
 ## Summary of project goals
 

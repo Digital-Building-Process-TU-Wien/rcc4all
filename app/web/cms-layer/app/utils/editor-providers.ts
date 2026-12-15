@@ -1,18 +1,30 @@
-import type {
-  EditorFileDescriptor,
-  EditorFileKind,
-  EditorFileSource,
-  WorkflowDocument,
-  WorkflowSourceEntry,
-  WorkflowStorageProvider,
-} from '../../../shared/contracts/editor-sources'
+import type { WorkflowDirectoryEntry, WorkflowPayload } from '#shared/types/workflow-files'
 import type { CmsFileEntryDto, CmsFileType } from '../../shared/types/cms'
-import {
-  CMS_PROJECT_SOURCE_ID,
-  parseCmsProjectContextId,
-  parsePositiveInt,
-  sanitizeUploadFilename,
-} from '../../shared/utils/cms-refs'
+import { isWorkflowPayload } from '#shared/types/workflow-files'
+import { sanitizeUploadFilename } from '../../shared/utils/cms-refs'
+
+export interface EditorFileItem {
+  key: string
+  ref: string
+  label: string
+  hash?: string
+  subtitle?: string
+  cmsRevisionId?: number
+}
+
+export interface WorkflowBrowserEntry {
+  ref: string
+  name: string
+  modifiedAt?: string
+  subtitle?: string
+}
+
+export interface WorkflowBrowserListing {
+  dir: string
+  parent: string | null
+  directories: WorkflowDirectoryEntry[]
+  files: WorkflowBrowserEntry[]
+}
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024)
@@ -20,10 +32,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024)
     return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
-function mapEditorKindToCmsFileType(kind: EditorFileKind): CmsFileType {
-  return kind === 'ifc' ? 'IFC' : 'IDS'
 }
 
 function resolvePlainWorkflowFilename(
@@ -37,12 +45,12 @@ function resolvePlainWorkflowFilename(
   return sanitizeUploadFilename(revisionFilename) || safeKey || revisionFilename
 }
 
-function mapEntriesToFileDescriptors(
+function mapEntriesToFileItems(
   entries: CmsFileEntryDto[],
-  kind: EditorFileKind,
-): EditorFileDescriptor[] {
+  kind: 'ifc' | 'ids',
+): EditorFileItem[] {
   const expectedExt = kind === 'ifc' ? '.ifc' : '.ids'
-  const descriptors: EditorFileDescriptor[] = []
+  const items: EditorFileItem[] = []
   for (const entry of entries) {
     const revisions = entry.revisions && entry.revisions.length > 0
       ? entry.revisions
@@ -51,28 +59,37 @@ function mapEntriesToFileDescriptors(
     for (const rev of revisions) {
       const isLatest = rev.id === entry.latestRevisionId
       const plainFilename = resolvePlainWorkflowFilename(entry.entryKey, rev.filename, expectedExt)
-      descriptors.push({
-        id: `cms-rev:${rev.id}`,
+      items.push({
+        key: String(rev.id),
         ref: plainFilename,
         label: isLatest
           ? entry.entryKey
           : `${entry.entryKey} (Rev ${rev.revisionNumber})`,
         hash: rev.sha256,
         subtitle: `Rev ${rev.revisionNumber} · ${rev.filename} · ${formatFileSize(rev.filesize)}`,
-        executionBinding: {
-          cmsRevisionId: rev.id,
-        },
+        cmsRevisionId: rev.id,
       })
     }
   }
-  return descriptors
+  return items
 }
 
-function mapEntriesToWorkflowListing(
-  entries: CmsFileEntryDto[],
+export async function listCmsEditorFiles(
+  projectId: number,
+  kind: 'ifc' | 'ids',
+): Promise<EditorFileItem[]> {
+  const type: CmsFileType = kind === 'ifc' ? 'IFC' : 'IDS'
+  const entries = await cmsApi.listProjectFiles(projectId, { type })
+  return mapEntriesToFileItems(entries, kind)
+}
+
+export async function listCmsWorkflowFiles(
+  projectId: number,
   latestOnly = false,
-): WorkflowSourceEntry[] {
-  const files: WorkflowSourceEntry[] = []
+): Promise<WorkflowBrowserListing> {
+  const entries = await cmsApi.listProjectFiles(projectId, { type: 'Workflow JSON' })
+  const files: WorkflowBrowserEntry[] = []
+
   for (const entry of entries) {
     if (latestOnly) {
       const latest = entry.latestRevision ?? entry.revisions?.[0]
@@ -100,114 +117,62 @@ function mapEntriesToWorkflowListing(
       })
     }
   }
-  return files
-}
 
-function isWorkflowDocument(value: unknown): value is WorkflowDocument {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    return false
-  const candidate = value as Record<string, unknown>
-  return Array.isArray(candidate.nodes) && Array.isArray(candidate.edges)
-}
-
-export function createCmsProjectFileSource(isEnabled: () => boolean): EditorFileSource {
   return {
-    id: CMS_PROJECT_SOURCE_ID,
-    labelKey: 'editorSources.cmsProject',
-    icon: 'i-lucide-folder-kanban',
-    kinds: ['ifc', 'ids'],
-    priority: 20,
-    isAvailable: context => isEnabled() && parseCmsProjectContextId(context) !== null,
-    async listFiles(kind, context) {
-      const projectId = parseCmsProjectContextId(context)
-      if (projectId === null)
-        return []
-      const entries = await cmsApi.listProjectFiles(projectId, {
-        type: mapEditorKindToCmsFileType(kind),
-      })
-      return mapEntriesToFileDescriptors(entries, kind)
-    },
+    dir: '',
+    parent: null,
+    directories: [],
+    files,
   }
 }
 
-export function createCmsProjectWorkflowProvider(isEnabled: () => boolean): WorkflowStorageProvider {
+export async function loadCmsWorkflowFile(
+  projectId: number | null,
+  revisionId: number,
+): Promise<{ ref: string, label: string, workflow: WorkflowPayload }> {
+  let label = `workflow-${revisionId}.json`
+  if (projectId !== null) {
+    const entries = await cmsApi.listProjectFiles(projectId, { type: 'Workflow JSON' })
+    const match = entries.find(entry =>
+      entry.latestRevisionId === revisionId
+      || entry.revisions?.some(rev => rev.id === revisionId),
+    )
+    if (match)
+      label = match.entryKey
+  }
+
+  const rawText = await $fetch<string>(cmsApi.getFileRevisionDownloadUrl(revisionId), {
+    responseType: 'text',
+  })
+  const parsed: unknown = JSON.parse(rawText)
+  if (!isWorkflowPayload(parsed)) {
+    throw new Error('Selected CMS file is not a valid workflow JSON document')
+  }
+
   return {
-    id: CMS_PROJECT_SOURCE_ID,
-    labelKey: 'editorSources.cmsProjectWorkflows',
-    icon: 'i-lucide-folder-kanban',
-    mode: 'browse',
-    priority: 20,
-    supportsDirectories: false,
-    versioned: true,
-    isAvailable: context => isEnabled() && parseCmsProjectContextId(context) !== null,
-    async list(_dir, context, options) {
-      const projectId = parseCmsProjectContextId(context)
-      if (projectId === null) {
-        return {
-          dir: '',
-          parent: null,
-          directories: [],
-          files: [],
-        }
-      }
-      const entries = await cmsApi.listProjectFiles(projectId, { type: 'Workflow JSON' })
-      return {
-        dir: '',
-        parent: null,
-        directories: [],
-        files: mapEntriesToWorkflowListing(entries, options?.latestOnly === true),
-      }
-    },
-    async load(ref, context) {
-      const revisionId = parsePositiveInt(ref)
-      if (revisionId === null) {
-        throw new Error(`Invalid CMS workflow revision ID: ${ref}`)
-      }
+    ref: String(revisionId),
+    label,
+    workflow: parsed,
+  }
+}
 
-      let label = `workflow-${revisionId}.json`
-      const projectId = parseCmsProjectContextId(context)
-      if (projectId !== null) {
-        const entries = await cmsApi.listProjectFiles(projectId, { type: 'Workflow JSON' })
-        const match = entries.find(entry =>
-          entry.latestRevisionId === revisionId
-          || entry.revisions?.some(rev => rev.id === revisionId),
-        )
-        if (match)
-          label = match.entryKey
-      }
-
-      const url = cmsApi.getFileRevisionDownloadUrl(revisionId)
-      const rawText = await $fetch<string>(url, { responseType: 'text' })
-      const parsed: unknown = JSON.parse(rawText)
-      if (!isWorkflowDocument(parsed)) {
-        throw new Error('Selected CMS file is not a valid workflow JSON document')
-      }
-
-      return {
-        ref: String(revisionId),
-        label,
-        workflow: parsed,
-      }
+export async function saveCmsWorkflowFile(
+  projectId: number,
+  entryKey: string,
+  workflow: { files?: unknown[], nodes?: unknown[], edges?: unknown[] },
+): Promise<{ ref: string, label: string, revisionNumber: number }> {
+  const saved = await cmsApi.saveProjectWorkflowJson(projectId, {
+    entryKey,
+    filename: entryKey,
+    workflow: {
+      files: workflow.files ?? [],
+      nodes: workflow.nodes ?? [],
+      edges: workflow.edges ?? [],
     },
-    async save({ ref, workflow, context }) {
-      const projectId = parseCmsProjectContextId(context)
-      if (projectId === null) {
-        throw new Error('No active CMS project context selected')
-      }
-      const saved = await cmsApi.saveProjectWorkflowJson(projectId, {
-        entryKey: ref,
-        filename: ref,
-        workflow: {
-          files: workflow.files ?? [],
-          nodes: workflow.nodes ?? [],
-          edges: workflow.edges ?? [],
-        },
-      })
-      return {
-        ref: String(saved.revision.id),
-        label: saved.entry.entryKey,
-        revisionNumber: saved.revision.revisionNumber,
-      }
-    },
+  })
+  return {
+    ref: String(saved.revision.id),
+    label: saved.entry.entryKey,
+    revisionNumber: saved.revision.revisionNumber,
   }
 }

@@ -59,7 +59,6 @@ export const projects = sqliteTable('projects', {
   description: text('description'),
   groupId: integer('group_id').notNull().references(() => groups.id),
   creatorId: integer('creator_id').references(() => users.id, { onDelete: 'set null' }),
-  titleImageRevisionId: integer('title_image_revision_id'),
   deletedAt: text('deleted_at'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),

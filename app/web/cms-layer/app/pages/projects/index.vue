@@ -36,10 +36,6 @@ const hardDeleteOpen = computed({
   },
 })
 
-const manageableGroupIds = computed(() => new Set(
-  groups.value.filter(group => group.canManage).map(group => group.id),
-))
-
 const creatableGroups = computed(() => {
   const currentUser = cms.user.value
   if (!currentUser)
@@ -81,17 +77,6 @@ const filteredProjects = computed(() => {
   })
 })
 
-function canManageProjectItem(project: CmsProjectDto): boolean {
-  const currentUser = cms.user.value
-  if (!currentUser)
-    return false
-  if (cms.isSuperAdmin.value)
-    return true
-  if (project.creatorId === currentUser.id)
-    return true
-  return manageableGroupIds.value.has(project.groupId)
-}
-
 function formatDate(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime()))
@@ -106,9 +91,8 @@ function editorRouteForProject(project: CmsProjectDto) {
   return {
     path: '/node-demo',
     query: {
-      source: 'cms-project',
-      context: String(project.id),
-      contextLabel: project.title,
+      project: String(project.id),
+      projectTitle: project.title,
     },
   }
 }
@@ -357,7 +341,7 @@ async function confirmHardDelete() {
               icon="i-lucide-workflow"
               :label="t('projects.openInEditor')"
             />
-            <template v-if="canManageProjectItem(project)">
+            <template v-if="project.canManage">
               <UButton
                 v-if="!project.deletedAt"
                 color="error"

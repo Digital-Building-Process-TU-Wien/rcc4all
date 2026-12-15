@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { CmsGroupDto } from '../../shared/types/cms'
+import { MAX_GROUP_DEPTH } from '../../shared/utils/group-tree'
 
 interface Props {
   group: CmsGroupDto
   childrenMap: Map<number | null, CmsGroupDto[]>
   activeGroupId: number | null
   expandedIds: Set<number>
-  level?: number
 }
 
-const props = withDefaults(defineProps<Props>(), {
-  level: 0,
-})
+const props = defineProps<Props>()
 
 const emit = defineEmits<{
   select: [groupId: number]
@@ -36,7 +34,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
     {
       label: t('groups.addSubgroup'),
       icon: 'i-lucide-folder-plus',
-      disabled: props.group.depth >= 5,
+      disabled: props.group.depth >= MAX_GROUP_DEPTH,
       onSelect: () => emit('addSubgroup', props.group),
     },
     {
@@ -134,7 +132,6 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
         :children-map="childrenMap"
         :active-group-id="activeGroupId"
         :expanded-ids="expandedIds"
-        :level="level + 1"
         @select="emit('select', $event)"
         @toggle="emit('toggle', $event)"
         @add-subgroup="emit('addSubgroup', $event)"

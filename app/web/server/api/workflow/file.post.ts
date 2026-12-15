@@ -1,15 +1,15 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { isWorkflowPayload } from '#shared/types/workflow-files'
 import { toWorkflowRelativeModelPaths } from '#shared/utils/dev-paths'
-import { assertDevOnly, DEV_FILES_DIRECTORY, isMissingPathError } from '../../utils/dev-files'
+import { assertLocalFilesEnabled, DEV_FILES_DIRECTORY, isMissingPathError } from '../../utils/dev-files'
 import {
   ensureJsonExtension,
-  isWorkflowPayload,
   resolveInDevFiles,
 } from '../../utils/workflow-files'
 
 export default defineEventHandler(async (event) => {
-  assertDevOnly()
+  assertLocalFilesEnabled()
 
   const body = await readBody(event)
   if (!body || typeof body !== 'object') {

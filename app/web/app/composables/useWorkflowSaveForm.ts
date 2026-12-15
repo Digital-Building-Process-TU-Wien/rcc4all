@@ -1,4 +1,4 @@
-import type { WorkflowSourceEntry } from '#shared/contracts/editor-sources'
+import type { WorkflowBrowserEntry } from '~~/cms-layer/app/utils/editor-providers'
 import { DEFAULT_WORKFLOW_DIR, WORKFLOW_FILE_EXTENSION } from '#shared/types/workflow-files'
 import { parentDirectory } from '#shared/utils/posix-paths'
 import { useFlowStore } from '~/stores/flow'
@@ -90,7 +90,7 @@ export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
   function defaultFolder(): string {
     if (!supportsDirectories.value)
       return ''
-    return store.activeWorkflowPath && !store.activeWorkflowPath.includes(':')
+    return store.activeWorkflowPath
       ? parentDirectory(store.activeWorkflowPath) ?? ''
       : fallbackDir.value
   }
@@ -105,7 +105,7 @@ export function useWorkflowSaveForm(options: WorkflowSaveFormOptions = {}) {
     error.value = ''
   }
 
-  function selectExistingFile(entry: WorkflowSourceEntry) {
+  function selectExistingFile(entry: WorkflowBrowserEntry) {
     selectedExistingPath.value = entry.ref
     if (supportsDirectories.value) {
       folder.value = parentDirectory(entry.ref) ?? ''

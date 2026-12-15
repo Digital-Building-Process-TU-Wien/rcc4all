@@ -1,6 +1,5 @@
 export default defineNuxtRouteMiddleware(() => {
-  const cmsEnabled = useCmsEnabled()
-  if (!cmsEnabled.value) {
+  if (!useCmsEnabled()) {
     return navigateTo('/')
   }
 })

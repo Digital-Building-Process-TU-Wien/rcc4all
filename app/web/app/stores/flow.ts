@@ -1,6 +1,6 @@
 import type { Connection, Edge, Node } from '@vue-flow/core'
 import type { Ref } from 'vue'
-import type { EditorSourceContext } from '#shared/contracts/editor-sources'
+import type { WorkflowExecutionMeta } from '#shared/types/workflow-files'
 import type {
   ModelFile,
   SubworkflowPort,
@@ -60,17 +60,14 @@ export const useFlowStore = defineStore('flow', () => {
   const edges = ref<Edge[]>([]) as unknown as Ref<Edge[]>
   const viewport = ref<Viewport>({ x: 0, y: 0, zoom: 1 })
   const workflowData = ref<ExportedWorkflow | null>(null)
-  const executionMeta = ref<Record<string, unknown> | null>(null)
-  // Optional opaque context passed into the editor (e.g. from URL query params).
-  const sourceContext = ref<EditorSourceContext | null>(null)
-  // Path or opaque reference of the workflow file last loaded/saved.
+  const executionMeta = ref<WorkflowExecutionMeta | null>(null)
+  const cmsProject = ref<{ id: number, title?: string } | null>(null)
   const activeWorkflowPath = ref<string | null>(null)
-  const activeWorkflowSourceId = ref<string | null>(null)
+  const activeWorkflowSource = ref<'local' | 'cms' | 'browser' | null>(null)
   const isWorkflowDirty = ref(false)
   let suppressDirtyTracking = false
-  // Execution-only file bindings keyed by plain file path (e.g. CMS revision or upload token;
-  // forwarded in `executionMeta.fileBindings` and never exported to runner JSON).
-  const fileBindings = ref<Record<string, Record<string, unknown>>>({})
+  // Execution-only CMS revision pins keyed by plain filename (never exported to runner JSON).
+  const cmsRevisionIds = ref<Record<string, number>>({})
   // The `main` slot is always present but starts unassigned; no file is implied.
   const files = ref<ModelFile[]>([{ slug: 'main', path: '', hash: '' }])
   const scopeStack = ref<ScopeFrame[]>([
@@ -325,7 +322,7 @@ export const useFlowStore = defineStore('flow', () => {
       loadScope(hydrated.rootFrame)
       // Loading a file replaces the canvas, so inherited model slots must not linger.
       files.value = hydrated.files
-      fileBindings.value = {}
+      cmsRevisionIds.value = {}
       isWorkflowDirty.value = false
     }
     finally {
@@ -506,8 +503,8 @@ export const useFlowStore = defineStore('flow', () => {
         { nodeId: null, label: '', nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
       ]
       activeWorkflowPath.value = null
-      activeWorkflowSourceId.value = null
-      fileBindings.value = {}
+      activeWorkflowSource.value = null
+      cmsRevisionIds.value = {}
       isWorkflowDirty.value = false
     }
     finally {
@@ -536,33 +533,33 @@ export const useFlowStore = defineStore('flow', () => {
     activeWorkflowPath.value = path
   }
 
-  function setActiveWorkflowSourceId(sourceId: string | null) {
-    activeWorkflowSourceId.value = sourceId
+  function setActiveWorkflowSource(source: 'local' | 'cms' | 'browser' | null) {
+    activeWorkflowSource.value = source
   }
 
-  function setSourceContext(context: EditorSourceContext | null) {
-    sourceContext.value = context
+  function setCmsProject(project: { id: number, title?: string } | null) {
+    cmsProject.value = project
   }
 
-  function setExecutionMeta(meta: Record<string, unknown> | null) {
+  function setExecutionMeta(meta: WorkflowExecutionMeta | null) {
     executionMeta.value = meta
   }
 
-  function setFileBinding(refPath: string, binding: Record<string, unknown>) {
+  function setCmsRevisionId(refPath: string, revisionId: number) {
     if (!refPath)
       return
-    fileBindings.value = {
-      ...fileBindings.value,
-      [refPath]: { ...binding },
+    cmsRevisionIds.value = {
+      ...cmsRevisionIds.value,
+      [refPath]: revisionId,
     }
   }
 
-  function clearFileBinding(refPath: string) {
-    if (!refPath || !(refPath in fileBindings.value))
+  function clearCmsRevisionId(refPath: string) {
+    if (!refPath || !(refPath in cmsRevisionIds.value))
       return
-    const next = { ...fileBindings.value }
+    const next = { ...cmsRevisionIds.value }
     delete next[refPath]
-    fileBindings.value = next
+    cmsRevisionIds.value = next
   }
 
   function setWorkflowData(data: ExportedWorkflow) {
@@ -682,18 +679,18 @@ export const useFlowStore = defineStore('flow', () => {
     renameActiveSubworkflow,
     extractToSubworkflow,
     activeWorkflowPath,
-    activeWorkflowSourceId,
+    activeWorkflowSource,
     isWorkflowDirty,
-    sourceContext,
+    cmsProject,
     executionMeta,
-    fileBindings,
+    cmsRevisionIds,
     setActiveWorkflowPath,
-    setActiveWorkflowSourceId,
+    setActiveWorkflowSource,
     markWorkflowSaved,
-    setSourceContext,
+    setCmsProject,
     setExecutionMeta,
-    setFileBinding,
-    clearFileBinding,
+    setCmsRevisionId,
+    clearCmsRevisionId,
     setWorkflowData,
     getWorkflowData,
     addFile,

@@ -1,4 +1,5 @@
 import type { Ref } from 'vue'
+import type { WorkflowExecutionMeta } from '#shared/types/workflow-files'
 import type { ExportedWorkflow } from '~/utils/workflow-serialization'
 
 const LINE_BREAK_RE = /\r?\n/
@@ -38,7 +39,7 @@ interface ExecutionCallbacks {
 
 export function useWorkflowExecution(
   workflow: Ref<WorkflowData | null>,
-  executionMeta?: Ref<Record<string, unknown> | null>,
+  executionMeta?: Ref<WorkflowExecutionMeta | null>,
 ) {
   const isRunning = ref(false)
   const outputLogs = ref<StreamOutput[]>([])
