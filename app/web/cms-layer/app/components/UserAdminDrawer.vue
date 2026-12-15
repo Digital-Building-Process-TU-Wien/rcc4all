@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { CmsRole, CmsUserDto } from '../../shared/types/cms'
-import { getCmsErrorMessage } from '../adapters/http-cms-adapter'
 
 interface Props {
   open: boolean

@@ -45,11 +45,6 @@ export const updateGroupSchema = z.object({
   parentId: z.number().int().positive().nullable().optional(),
 })
 
-export const setGroupMembersSchema = z.object({
-  adminIds: z.array(z.number().int().positive()),
-  userIds: z.array(z.number().int().positive()),
-})
-
 export const groupMemberMutationSchema = z.object({
   userId: z.number().int().positive(),
   role: cmsGroupMembershipRoleSchema,
@@ -91,3 +86,14 @@ export const createWorkflowRunSchema = z.object({
   inputRevisionIds: z.array(z.number().int().positive()).optional().default([]),
   outputRevisionIds: z.array(z.number().int().positive()).optional().default([]),
 })
+
+export type LoginInput = z.input<typeof loginSchema>
+export type UpdateAccountInput = z.input<typeof updateAccountSchema>
+export type CreateUserInput = z.input<typeof createUserSchema>
+export type UpdateUserInput = z.input<typeof updateUserSchema>
+export type CreateGroupInput = z.input<typeof createGroupSchema>
+export type UpdateGroupInput = z.input<typeof updateGroupSchema>
+export type ReassignGroupChildrenInput = z.input<typeof reassignGroupChildrenSchema>
+export type CreateProjectInput = z.input<typeof createProjectSchema>
+export type UpdateProjectInput = z.input<typeof updateProjectSchema>
+export type CreateWorkflowRunInput = z.input<typeof createWorkflowRunSchema>

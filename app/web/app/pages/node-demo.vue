@@ -77,13 +77,7 @@ const toast = useToast()
 const { getWorkflowProvider } = useEditorSources()
 const { editorToolbarWidgets } = useAppExtensions()
 
-const { hasNodes, nodeCount, viewport, breadcrumbs, sourceContext } = storeToRefs(store)
-
-const showFallbackSourceContext = computed(() => {
-  if (!sourceContext.value)
-    return false
-  return !editorToolbarWidgets.value.some(widget => widget.handlesSourceId === sourceContext.value?.sourceId)
-})
+const { hasNodes, nodeCount, viewport, breadcrumbs } = storeToRefs(store)
 const { setNodes, setEdges, fitView } = store
 const nodes = computed(() => Object.values(store.nodesById))
 
@@ -98,16 +92,6 @@ function readSingleQueryParam(raw: unknown): string {
   if (Array.isArray(raw) && typeof raw[0] === 'string')
     return raw[0].trim()
   return ''
-}
-
-function clearSourceContext() {
-  store.setSourceContext(null)
-  const nextQuery = { ...route.query }
-  delete nextQuery.source
-  delete nextQuery.context
-  delete nextQuery.contextLabel
-  delete nextQuery.workflow
-  router.replace({ query: nextQuery })
 }
 
 onMounted(async () => {
@@ -413,21 +397,6 @@ async function runWorkflow() {
                   v-for="widget in editorToolbarWidgets"
                   :key="widget.id"
                 />
-                <div
-                  v-if="showFallbackSourceContext && sourceContext"
-                  class="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-                >
-                  <UIcon name="i-lucide-link" class="size-3.5 shrink-0" />
-                  <span class="max-w-36 truncate">{{ sourceContext.label || sourceContext.contextId }}</span>
-                  <UButton
-                    color="primary"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-x"
-                    :title="t('editorSources.clearContext')"
-                    @click="clearSourceContext"
-                  />
-                </div>
                 <WorkflowFileActions @loaded="handleWorkflowLoaded" />
               </div>
             </div>

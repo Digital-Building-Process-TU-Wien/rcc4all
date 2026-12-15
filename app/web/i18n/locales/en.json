@@ -178,7 +178,9 @@
       "pickerDescription": "Attach a project to browse its IFC/IDS files and save or load versioned workflows without losing your canvas.",
       "detachProject": "Detach project",
       "manageProjects": "All projects",
-      "openActiveProject": "Open project page"
+      "openActiveProject": "Open project page",
+      "newProject": "New project",
+      "createAndAttach": "Create & select"
     },
     "landing": {
       "openProjects": "Open projects",
@@ -291,9 +293,7 @@
     "replaceTitle": "Replace IFC model",
     "replaceDescription": "Pick a different IFC file for this model slot.",
     "loadFilesFailed": "Could not load files from this source.",
-    "uploadHint": "Choose an .ifc file directly from your computer for this workflow run.",
-    "chooseLocalFile": "Choose .ifc file",
-    "uploadFailed": "Could not upload the selected IFC file."
+    "noActiveSource": "Select or create a workspace project in the toolbar to browse IFC files."
   },
   "workflowFiles": {
     "load": "Load",
@@ -759,13 +759,11 @@
         "noFiles": "No IDS files were found in web/.dev-files",
         "noFilesHint": "Please add .ids files in the folder",
         "noSourceFiles": "No IDS files found in this project.",
-        "noSourceFilesHint": "Upload an .ids file to the project or switch to 'From Computer'.",
+        "noSourceFilesHint": "Upload an .ids file on the project page.",
+        "noActiveSource": "Select or create a workspace project in the toolbar to browse IDS files.",
         "noMatches": "No filenames match your search.",
         "loadFailed": "Unable to load IDS files.",
-        "retry": "Retry",
-        "uploadHint": "Choose an .ids file directly from your computer.",
-        "chooseLocalFile": "Choose .ids file",
-        "uploadFailed": "Unable to upload the selected IDS file."
+        "retry": "Retry"
       },
       "report": {
         "detailedLabel": "Generate detailed report",

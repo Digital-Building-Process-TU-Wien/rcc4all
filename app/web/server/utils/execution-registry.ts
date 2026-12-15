@@ -8,19 +8,18 @@ import type {
 } from '../../shared/contracts/execution-hooks'
 import type { WorkflowPayload } from '../../shared/types/workflow-files'
 import { copyFile, link, mkdir, stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { resolveRelativeIn } from '../../shared/utils/dev-paths'
 import { DEV_FILES_DIRECTORY, isLocalFilesEnabled } from './dev-files'
-import { resolveLocalUploadByToken } from './local-uploads'
 
 export interface ExecutionRegistryOptions {
   devFilesDir?: string
-  localUploadDir?: string
   localFilesEnabled?: () => boolean
 }
 
 export interface PreparedWorkdirResult {
   references: WorkflowFileReference[]
+  stagedPaths: string[]
   stagedMetadata: Record<string, Record<string, unknown>>
 }
 
@@ -123,6 +122,10 @@ export async function stageFileIntoWorkdir(
     throw new Error(`Invalid workflow file path: ${relativeDest}`)
   }
 
+  if (resolve(sourceAbsolutePath) === resolve(resolved.absolute)) {
+    return resolved.absolute
+  }
+
   await mkdir(dirname(resolved.absolute), { recursive: true })
   try {
     await link(sourceAbsolutePath, resolved.absolute)
@@ -183,29 +186,6 @@ export function createExecutionRegistry(options: ExecutionRegistryOptions = {}):
       sinks.splice(index, 1)
   }
 
-  async function tryStageLocalUpload(
-    ref: WorkflowFileReference,
-    ctx: ExecutionWorkdirContext,
-  ): Promise<boolean> {
-    const binding = readFileBinding(ctx.executionMeta, ref.path)
-    const token = typeof binding?.localUploadToken === 'string' ? binding.localUploadToken.trim() : ''
-    if (!token)
-      return false
-
-    const uploadDir = options.localUploadDir
-      ?? (typeof useRuntimeConfig === 'function'
-        ? (useRuntimeConfig().localUploadDir as string | undefined) || undefined
-        : undefined)
-
-    const resolvedUpload = await resolveLocalUploadByToken(token, ref.path, uploadDir)
-    if (!resolvedUpload) {
-      throw new Error(`Uploaded file not found: ${ref.path}`)
-    }
-
-    await stageFileIntoWorkdir(resolvedUpload, ctx.workdir, ref.path)
-    return true
-  }
-
   async function tryStageLocalDiskFile(
     ref: WorkflowFileReference,
     ctx: ExecutionWorkdirContext,
@@ -246,18 +226,16 @@ export function createExecutionRegistry(options: ExecutionRegistryOptions = {}):
       executionMeta,
       stagedMetadata: {},
     }
+    const stagedPaths: string[] = []
 
     for (const ref of references) {
       // Every referenced file must stay strictly inside the run workdir.
-      if (!resolveRelativeIn(workdir, ref.path)) {
+      const dest = resolveRelativeIn(workdir, ref.path)
+      if (!dest) {
         throw new Error(`Invalid workflow file path: ${ref.path}`)
       }
 
-      // 1. Ephemeral browser upload bound for this plain filename.
-      if (await tryStageLocalUpload(ref, ctx))
-        continue
-
-      // 2. Custom workdir stagers registered by optional layers (e.g. CMS project).
+      // 1. Custom workdir stagers registered by optional layers (e.g. CMS project).
       let staged = false
       for (const stager of stagers) {
         if (await stager.stageFile(ref, ctx, event)) {
@@ -265,21 +243,26 @@ export function createExecutionRegistry(options: ExecutionRegistryOptions = {}):
           break
         }
       }
-      if (staged)
+      if (staged) {
+        stagedPaths.push(dest.relative)
         continue
+      }
 
-      // 3. Built-in local `.dev-files` fallback when enabled.
-      if (await tryStageLocalDiskFile(ref, ctx))
+      // 2. Built-in local `.dev-files` mode.
+      if (await tryStageLocalDiskFile(ref, ctx)) {
+        stagedPaths.push(dest.relative)
         continue
+      }
 
       if (!checkLocalFilesEnabled()) {
-        throw new Error(`Workflow file could not be staged (local disk files disabled): ${ref.path}`)
+        throw new Error(`Workflow file could not be staged from CMS project: ${ref.path}`)
       }
-      throw new Error(`Workflow file not found: ${ref.path}`)
+      throw new Error(`Workflow file not found in .dev-files: ${ref.path}`)
     }
 
     return {
       references,
+      stagedPaths,
       stagedMetadata: ctx.stagedMetadata,
     }
   }

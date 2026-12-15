@@ -7,14 +7,11 @@ import type {
   WorkflowStorageProvider,
 } from '../../../shared/contracts/editor-sources'
 import type { CmsFileEntryDto, CmsFileType } from '../../shared/types/cms'
-import type { CmsBackendAdapter } from '../adapters/cms-adapter'
-import { sanitizeUploadFilename } from '#shared/utils/local-upload-ref'
 import {
-  buildCmsRevisionRef,
   CMS_PROJECT_SOURCE_ID,
-  parseCmsEntryRef,
   parseCmsProjectContextId,
-  parseCmsRevisionRef,
+  parsePositiveInt,
+  sanitizeUploadFilename,
 } from '../../shared/utils/cms-refs'
 
 function formatFileSize(bytes: number): string {
@@ -82,7 +79,7 @@ function mapEntriesToWorkflowListing(
       if (!latest)
         continue
       files.push({
-        ref: buildCmsRevisionRef(latest.id, latest.filename),
+        ref: String(latest.id),
         name: entry.entryKey,
         modifiedAt: latest.createdAt,
         subtitle: `Rev ${latest.revisionNumber} · ${latest.filename}`,
@@ -96,7 +93,7 @@ function mapEntriesToWorkflowListing(
 
     for (const rev of revisions) {
       files.push({
-        ref: buildCmsRevisionRef(rev.id, rev.filename),
+        ref: String(rev.id),
         name: entry.entryKey,
         modifiedAt: rev.createdAt,
         subtitle: `Rev ${rev.revisionNumber} · ${rev.filename}`,
@@ -113,10 +110,7 @@ function isWorkflowDocument(value: unknown): value is WorkflowDocument {
   return Array.isArray(candidate.nodes) && Array.isArray(candidate.edges)
 }
 
-export function createCmsProjectFileSource(
-  adapter: Pick<CmsBackendAdapter, 'listProjectFiles'>,
-  isEnabled: () => boolean,
-): EditorFileSource {
+export function createCmsProjectFileSource(isEnabled: () => boolean): EditorFileSource {
   return {
     id: CMS_PROJECT_SOURCE_ID,
     labelKey: 'editorSources.cmsProject',
@@ -128,7 +122,7 @@ export function createCmsProjectFileSource(
       const projectId = parseCmsProjectContextId(context)
       if (projectId === null)
         return []
-      const entries = await adapter.listProjectFiles(projectId, {
+      const entries = await cmsApi.listProjectFiles(projectId, {
         type: mapEditorKindToCmsFileType(kind),
       })
       return mapEntriesToFileDescriptors(entries, kind)
@@ -136,13 +130,7 @@ export function createCmsProjectFileSource(
   }
 }
 
-export function createCmsProjectWorkflowProvider(
-  adapter: Pick<
-    CmsBackendAdapter,
-    'listProjectFiles' | 'saveProjectWorkflowJson' | 'getFileRevisionDownloadUrl'
-  >,
-  isEnabled: () => boolean,
-): WorkflowStorageProvider {
+export function createCmsProjectWorkflowProvider(isEnabled: () => boolean): WorkflowStorageProvider {
   return {
     id: CMS_PROJECT_SOURCE_ID,
     labelKey: 'editorSources.cmsProjectWorkflows',
@@ -162,7 +150,7 @@ export function createCmsProjectWorkflowProvider(
           files: [],
         }
       }
-      const entries = await adapter.listProjectFiles(projectId, { type: 'Workflow JSON' })
+      const entries = await cmsApi.listProjectFiles(projectId, { type: 'Workflow JSON' })
       return {
         dir: '',
         parent: null,
@@ -171,32 +159,24 @@ export function createCmsProjectWorkflowProvider(
       }
     },
     async load(ref, context) {
-      let revisionId: number | null = null
-      let label = ref
-
-      const parsedRev = parseCmsRevisionRef(ref)
-      if (parsedRev) {
-        revisionId = parsedRev.revisionId
-        label = parsedRev.filename || `CMS Rev #${parsedRev.revisionId}`
-      }
-      else {
-        const entryId = parseCmsEntryRef(ref)
-        const projectId = parseCmsProjectContextId(context)
-        if (entryId !== null && projectId !== null) {
-          const entries = await adapter.listProjectFiles(projectId, { type: 'Workflow JSON' })
-          const match = entries.find(entry => entry.id === entryId)
-          if (match?.latestRevision) {
-            revisionId = match.latestRevision.id
-            label = match.entryKey
-          }
-        }
-      }
-
+      const revisionId = parsePositiveInt(ref)
       if (revisionId === null) {
-        throw new Error(`Invalid CMS workflow reference: ${ref}`)
+        throw new Error(`Invalid CMS workflow revision ID: ${ref}`)
       }
 
-      const url = adapter.getFileRevisionDownloadUrl(revisionId)
+      let label = `workflow-${revisionId}.json`
+      const projectId = parseCmsProjectContextId(context)
+      if (projectId !== null) {
+        const entries = await cmsApi.listProjectFiles(projectId, { type: 'Workflow JSON' })
+        const match = entries.find(entry =>
+          entry.latestRevisionId === revisionId
+          || entry.revisions?.some(rev => rev.id === revisionId),
+        )
+        if (match)
+          label = match.entryKey
+      }
+
+      const url = cmsApi.getFileRevisionDownloadUrl(revisionId)
       const rawText = await $fetch<string>(url, { responseType: 'text' })
       const parsed: unknown = JSON.parse(rawText)
       if (!isWorkflowDocument(parsed)) {
@@ -204,7 +184,7 @@ export function createCmsProjectWorkflowProvider(
       }
 
       return {
-        ref: buildCmsRevisionRef(revisionId, label),
+        ref: String(revisionId),
         label,
         workflow: parsed,
       }
@@ -214,7 +194,7 @@ export function createCmsProjectWorkflowProvider(
       if (projectId === null) {
         throw new Error('No active CMS project context selected')
       }
-      const saved = await adapter.saveProjectWorkflowJson(projectId, {
+      const saved = await cmsApi.saveProjectWorkflowJson(projectId, {
         entryKey: ref,
         filename: ref,
         workflow: {
@@ -224,7 +204,7 @@ export function createCmsProjectWorkflowProvider(
         },
       })
       return {
-        ref: buildCmsRevisionRef(saved.revision.id, saved.revision.filename),
+        ref: String(saved.revision.id),
         label: saved.entry.entryKey,
         revisionNumber: saved.revision.revisionNumber,
       }

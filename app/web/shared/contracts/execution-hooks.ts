@@ -41,6 +41,7 @@ export interface ExecutionWorkdirStager {
 export interface ExecutionCompletionPayload {
   workflow: WorkflowPayload
   executionMeta?: Record<string, unknown>
+  stagedPaths: string[]
   stagedMetadata: Record<string, Record<string, unknown>>
   success: boolean
   exitCode: number | null

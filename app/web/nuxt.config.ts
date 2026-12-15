@@ -27,13 +27,6 @@ export default defineNuxtConfig({
       fallbackLocale: 'en',
     },
   },
-  runtimeConfig: {
-    localFilesEnabled: false,
-    localUploadDir: '',
-    public: {
-      localFilesEnabled: false,
-    },
-  },
   eslint: {
     config: {
       standalone: false,

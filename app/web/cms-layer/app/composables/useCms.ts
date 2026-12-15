@@ -1,19 +1,5 @@
+import type { UpdateAccountInput } from '../../shared/schemas/cms'
 import type { CmsUserDto } from '../../shared/types/cms'
-import type { CmsBackendAdapter } from '../adapters/cms-adapter'
-import { createHttpCmsAdapter } from '../adapters/http-cms-adapter'
-
-let activeAdapter: CmsBackendAdapter | null = null
-
-export function setCmsBackendAdapter(adapter: CmsBackendAdapter): void {
-  activeAdapter = adapter
-}
-
-export function getCmsBackendAdapter(): CmsBackendAdapter {
-  if (!activeAdapter) {
-    activeAdapter = createHttpCmsAdapter()
-  }
-  return activeAdapter
-}
 
 export function useCmsEnabled() {
   return useState<boolean>('cms-enabled', () => false)
@@ -23,7 +9,6 @@ export function useCms() {
   const isEnabled = useCmsEnabled()
   const user = useState<CmsUserDto | null>('cms-user', () => null)
   const sessionLoaded = useState<boolean>('cms-session-loaded', () => false)
-  const adapter = getCmsBackendAdapter()
 
   const isAuthenticated = computed(() => Boolean(user.value))
   const isSuperAdmin = computed(() => Boolean(user.value?.roles.includes('super-admin')))
@@ -37,7 +22,7 @@ export function useCms() {
       return null
     }
     try {
-      const current = await adapter.getSession()
+      const current = await cmsApi.getSession()
       user.value = current
       return current
     }
@@ -51,24 +36,25 @@ export function useCms() {
   }
 
   async function login(email: string, password: string): Promise<CmsUserDto> {
-    const loggedIn = await adapter.login({ email, password })
+    const loggedIn = await cmsApi.login({ email, password })
     user.value = loggedIn
     sessionLoaded.value = true
     return loggedIn
   }
 
   async function logout(): Promise<void> {
-    await adapter.logout()
+    await cmsApi.logout()
     user.value = null
   }
 
-  async function updateAccount(input: Parameters<CmsBackendAdapter['updateAccount']>[0]): Promise<CmsUserDto> {
-    const updated = await adapter.updateAccount(input)
+  async function updateAccount(input: UpdateAccountInput): Promise<CmsUserDto> {
+    const updated = await cmsApi.updateAccount(input)
     user.value = updated
     return updated
   }
 
   return {
+    ...cmsApi,
     isEnabled,
     user,
     sessionLoaded,
@@ -80,29 +66,5 @@ export function useCms() {
     login,
     logout,
     updateAccount,
-    listUsers: adapter.listUsers,
-    createUser: adapter.createUser,
-    updateUser: adapter.updateUser,
-    deleteUser: adapter.deleteUser,
-    listGroups: adapter.listGroups,
-    createGroup: adapter.createGroup,
-    updateGroup: adapter.updateGroup,
-    deleteGroup: adapter.deleteGroup,
-    reassignGroupChildren: adapter.reassignGroupChildren,
-    addGroupMember: adapter.addGroupMember,
-    removeGroupMember: adapter.removeGroupMember,
-    listProjects: adapter.listProjects,
-    getProject: adapter.getProject,
-    createProject: adapter.createProject,
-    updateProject: adapter.updateProject,
-    softDeleteProject: adapter.softDeleteProject,
-    restoreProject: adapter.restoreProject,
-    hardDeleteProject: adapter.hardDeleteProject,
-    listProjectFiles: adapter.listProjectFiles,
-    uploadProjectFile: adapter.uploadProjectFile,
-    saveProjectWorkflowJson: adapter.saveProjectWorkflowJson,
-    getFileRevisionDownloadUrl: adapter.getFileRevisionDownloadUrl,
-    listProjectWorkflowRuns: adapter.listProjectWorkflowRuns,
-    createProjectWorkflowRun: adapter.createProjectWorkflowRun,
   }
 }

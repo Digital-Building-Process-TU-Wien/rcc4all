@@ -1,3 +1,4 @@
+import type { CreateProjectInput, UpdateProjectInput } from '../../shared/schemas/cms'
 import type { CmsProjectDto } from '../../shared/types/cms'
 import type { CmsDb } from '../db'
 import type { CmsProjectRecord, CmsUserRecord } from '../db/schema'
@@ -122,12 +123,6 @@ export async function getProjectById(
   return toProjectDto(project, groupRows[0]?.title)
 }
 
-export interface CreateProjectInput {
-  title: string
-  description?: string | null
-  groupId: number
-}
-
 /**
  * Regular group members CAN create projects in any group they belong to,
  * as well as group admins (in their admin subtree) and super-admins.
@@ -181,13 +176,6 @@ export async function createProject(
   }
 
   return toProjectDto(created, targetGroup.title)
-}
-
-export interface UpdateProjectInput {
-  title?: string
-  description?: string | null
-  groupId?: number
-  titleImageRevisionId?: number | null
 }
 
 export async function updateProject(

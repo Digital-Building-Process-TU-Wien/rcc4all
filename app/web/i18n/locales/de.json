@@ -178,7 +178,9 @@
       "pickerDescription": "Verknüpfen Sie ein Projekt, um dessen IFC-/IDS-Dateien zu nutzen und versionierte Workflows ohne Verlust der Arbeitsfläche zu speichern oder zu laden.",
       "detachProject": "Projekt trennen",
       "manageProjects": "Alle Projekte",
-      "openActiveProject": "Projektseite öffnen"
+      "openActiveProject": "Projektseite öffnen",
+      "newProject": "Neues Projekt",
+      "createAndAttach": "Erstellen & auswählen"
     },
     "landing": {
       "openProjects": "Projekte öffnen",
@@ -291,9 +293,7 @@
     "replaceTitle": "IFC-Modell ersetzen",
     "replaceDescription": "Wählen Sie eine andere IFC-Datei für diesen Modell-Slot.",
     "loadFilesFailed": "Dateien konnten aus dieser Quelle nicht geladen werden.",
-    "uploadHint": "Wählen Sie eine .ifc-Datei direkt von Ihrem Computer für diesen Workflow-Lauf.",
-    "chooseLocalFile": ".ifc-Datei wählen",
-    "uploadFailed": "Die ausgewählte IFC-Datei konnte nicht hochgeladen werden."
+    "noActiveSource": "Wählen oder erstellen Sie zuerst ein Projekt in der Werkzeugleiste, um IFC-Dateien auszuwählen."
   },
   "workflowFiles": {
     "load": "Laden",
@@ -759,13 +759,11 @@
         "noFiles": "Keine IDS-Dateien wurden in web/.dev-files gefunden",
         "noFilesHint": "Bitte fügen Sie .ids-Dateien im Ordner",
         "noSourceFiles": "Keine IDS-Dateien in diesem Projekt gefunden.",
-        "noSourceFilesHint": "Laden Sie eine .ids-Datei ins Projekt hoch oder wechseln Sie zu 'Vom Computer'.",
+        "noSourceFilesHint": "Laden Sie eine .ids-Datei auf der Projektseite hoch.",
+        "noActiveSource": "Wählen oder erstellen Sie zuerst ein Projekt in der Werkzeugleiste, um IDS-Dateien auszuwählen.",
         "noMatches": "Keine Dateinamen entsprechen Ihrer Suche.",
         "loadFailed": "IDS-Dateien konnten nicht geladen werden.",
-        "retry": "Wiederholen",
-        "uploadHint": "Wählen Sie eine .ids-Datei direkt von Ihrem Computer aus.",
-        "chooseLocalFile": ".ids-Datei wählen",
-        "uploadFailed": "Die ausgewählte IDS-Datei konnte nicht hochgeladen werden."
+        "retry": "Wiederholen"
       },
       "report": {
         "detailedLabel": "Detaillierten Report generieren",

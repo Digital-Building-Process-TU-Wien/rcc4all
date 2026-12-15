@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { createCmsDb } from '../../cms-layer/server/db'
 import { users } from '../../cms-layer/server/db/schema'
-import { addGroupMember, createGroup, setGroupMembers } from '../../cms-layer/server/services/groups'
+import { addGroupMember, createGroup } from '../../cms-layer/server/services/groups'
 import {
   createUser,
   deleteUser,
@@ -209,13 +209,6 @@ describe('CMS User Collection Access Control', () => {
       // 1. Group admin cannot recruit an unseen outside user into their own group
       await expectCmsError(
         () => addGroupMember(handle.db, ga, managedGroupId, outsideUserId, 'member'),
-        403,
-      )
-      await expectCmsError(
-        () => setGroupMembers(handle.db, ga, managedGroupId, {
-          adminIds: [groupAdminId],
-          userIds: [managedUserId, outsideUserId],
-        }),
         403,
       )
       await expectCmsError(

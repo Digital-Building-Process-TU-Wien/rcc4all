@@ -13,7 +13,7 @@ import type {
 import type { CmsFileStorage } from '../utils/storage'
 import { createHash, randomBytes } from 'node:crypto'
 import { and, desc, eq, inArray } from 'drizzle-orm'
-import { sanitizeUploadFilename } from '../../../shared/utils/local-upload-ref'
+import { sanitizeUploadFilename } from '../../shared/utils/cms-refs'
 import { fileEntries, fileRevisions, projects } from '../db/schema'
 import { getAccessibleGroupIds } from '../utils/access'
 import { CmsServiceError } from '../utils/errors'

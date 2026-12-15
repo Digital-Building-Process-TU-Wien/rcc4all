@@ -23,11 +23,9 @@ import {
 } from '../../cms-layer/server/utils/execution-hooks'
 import { createLocalCmsFileStorage } from '../../cms-layer/server/utils/storage'
 import {
-  buildCmsRevisionRef,
-  parseCmsEntryRef,
   parseCmsProjectContextId,
   parseCmsProjectIdFromMeta,
-  parseCmsRevisionRef,
+  parsePositiveInt,
 } from '../../cms-layer/shared/utils/cms-refs'
 import { createExecutionRegistry } from '../../server/utils/execution-registry'
 
@@ -210,15 +208,11 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
     await rm(tempRoot, { recursive: true, force: true })
   })
 
-  it('parses CMS UI navigation refs and execution context metadata', () => {
-    const refWithName = buildCmsRevisionRef(42, 'nested/path/model.ifc')
-    assert.equal(refWithName, 'cms:rev:42/model.ifc')
-    assert.deepEqual(parseCmsRevisionRef(refWithName), { revisionId: 42, filename: 'model.ifc' })
-    assert.deepEqual(parseCmsRevisionRef('cms:rev:42'), { revisionId: 42, filename: null })
-    assert.equal(parseCmsRevisionRef('cms:rev:0'), null)
-
-    assert.equal(parseCmsEntryRef('cms:entry:15'), 15)
-    assert.equal(parseCmsEntryRef('cms:entry:abc'), null)
+  it('parses CMS project context and execution metadata', () => {
+    assert.equal(parsePositiveInt(42), 42)
+    assert.equal(parsePositiveInt('42'), 42)
+    assert.equal(parsePositiveInt(0), null)
+    assert.equal(parsePositiveInt('abc'), null)
 
     assert.equal(
       parseCmsProjectContextId({ sourceId: 'cms-project', contextId: '9' }),
@@ -369,13 +363,17 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
       storage,
     }))
 
-    const resultsPath = join(tempRoot, 'results-2026-12-15.json')
+    const runOutputDir = join(tempRoot, 'run-outputs')
+    await mkdir(runOutputDir, { recursive: true })
+    const resultsPath = join(runOutputDir, 'results-2026-12-15.json')
     await writeFile(resultsPath, JSON.stringify({ success: true, passed: 5 }), 'utf-8')
+    await writeFile(join(runOutputDir, 'building.ifc'), 'staged-input-ignored', 'utf-8')
+    await writeFile(join(runOutputDir, 'workflow-2026-12-15.json'), '{}', 'utf-8')
+    await writeFile(join(runOutputDir, 'ids_report-2026-12-15.html'), '<html>ok</html>', 'utf-8')
 
     const workflow: WorkflowPayload = {
       files: [
         { slug: 'main', path: 'building.ifc' },
-        { slug: 'local', path: 'local-model.ifc' },
       ],
       nodes: [
         {
@@ -395,6 +393,7 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
           contextId: String(projectId),
           runName: 'Automated QA Run',
         },
+        stagedPaths: ['building.ifc', 'rules.ids'],
         stagedMetadata: {
           'building.ifc': { cmsRevisionId: ifcRevisionV2Id, cmsProjectId: projectId },
           'rules.ids': { cmsRevisionId: idsRevisionId, cmsProjectId: projectId },
@@ -404,9 +403,9 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
         exitCode: 0,
         parseError: null,
         results: { passed: 5 },
-        workflowPath: join(tempRoot, 'workflow-2026-12-15.json'),
+        workflowPath: join(runOutputDir, 'workflow-2026-12-15.json'),
         resultsPath,
-        outputDir: tempRoot,
+        outputDir: runOutputDir,
       },
       fakeEvent,
     )
@@ -421,11 +420,15 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
       [...runs[0]!.inputRevisionIds].sort((a, b) => a - b),
       [ifcRevisionV2Id, idsRevisionId].sort((a, b) => a - b),
     )
-    assert.equal(runs[0]!.outputRevisionIds.length, 1)
+    // Both results JSON and generated IDS HTML report were saved (staged inputs & workflow JSON ignored)
+    assert.equal(runs[0]!.outputRevisionIds.length, 2)
 
     const reportEntries = await listProjectFileEntries(handle.db, memberUser, projectId, { type: 'Report' })
-    assert.equal(reportEntries.length, 1)
-    assert.equal(reportEntries[0]!.latestRevision?.id, runs[0]!.outputRevisionIds[0])
+    assert.equal(reportEntries.length, 2)
+    assert.deepEqual(
+      reportEntries.map(entry => entry.entryKey).sort(),
+      ['ids_report-2026-12-15.html', 'results-2026-12-15.json'],
+    )
 
     // Outsider cannot record runs in projectId (no-op, does not throw)
     currentActor = outsiderUser
@@ -433,14 +436,15 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
       {
         workflow,
         executionMeta: { sourceId: 'cms-project', contextId: String(projectId) },
+        stagedPaths: [],
         stagedMetadata: {},
         success: true,
         exitCode: 0,
         parseError: null,
         results: {},
-        workflowPath: join(tempRoot, 'workflow-outsider.json'),
+        workflowPath: join(runOutputDir, 'workflow-outsider.json'),
         resultsPath,
-        outputDir: tempRoot,
+        outputDir: runOutputDir,
       },
       fakeEvent,
     )
@@ -453,14 +457,15 @@ describe('CMS Editor Refs & Execution Workdir Hooks', () => {
       {
         workflow,
         executionMeta: { sourceId: 'cms-project', contextId: String(projectId) },
+        stagedPaths: [],
         stagedMetadata: {},
         success: true,
         exitCode: 0,
         parseError: null,
         results: {},
-        workflowPath: join(tempRoot, 'workflow-disabled.json'),
+        workflowPath: join(runOutputDir, 'workflow-disabled.json'),
         resultsPath,
-        outputDir: tempRoot,
+        outputDir: runOutputDir,
       },
       fakeEvent,
     )

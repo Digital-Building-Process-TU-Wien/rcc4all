@@ -1,6 +1,5 @@
 import type { ShallowRef } from 'vue'
 import type {
-  EditorFileDescriptor,
   EditorFileKind,
   EditorFileSource,
   EditorSourceContext,
@@ -9,7 +8,6 @@ import type {
 import { DEFAULT_WORKFLOW_DIR, DEV_FILES_LABEL } from '#shared/types/workflow-files'
 
 export const LOCAL_DISK_SOURCE_ID = 'local-disk'
-export const BROWSER_UPLOAD_SOURCE_ID = 'browser-upload'
 export const BROWSER_FILE_PROVIDER_ID = 'browser-file'
 
 interface EditorSourcesRegistry {
@@ -38,22 +36,10 @@ function sortByPriority<T extends { priority?: number }>(items: T[]): T[] {
   return [...items].sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0))
 }
 
-function parseFlag(value: unknown): boolean {
-  if (typeof value === 'boolean')
-    return value
-  if (typeof value === 'number')
-    return value === 1
-  if (typeof value === 'string') {
-    const normalized = value.trim().toLowerCase()
-    return normalized === 'true' || normalized === '1'
-  }
-  return false
-}
-
+/** Local `.dev-files` mode is active whenever CMS mode is disabled. */
 export function useLocalFilesEnabled() {
-  const runtimeConfig = useRuntimeConfig()
-  return useState<boolean>('local-files-enabled', () =>
-    import.meta.dev || parseFlag(runtimeConfig.public.localFilesEnabled))
+  const cmsEnabled = useState<boolean>('cms-enabled', () => false)
+  return computed(() => !cmsEnabled.value)
 }
 
 export function registerFileSource(source: EditorFileSource): void {
@@ -129,39 +115,6 @@ function ensureBuiltInSources(registry: EditorSourcesRegistry): void {
       }
       catch {
         return ''
-      }
-    },
-  })
-
-  registerFileSource({
-    id: BROWSER_UPLOAD_SOURCE_ID,
-    labelKey: 'editorSources.fromComputer',
-    icon: 'i-lucide-upload',
-    kinds: ['ifc', 'ids'],
-    priority: 5,
-    isAvailable: () => true,
-    async uploadLocalFile(kind, file): Promise<EditorFileDescriptor> {
-      const formData = new FormData()
-      formData.append('kind', kind)
-      formData.append('file', file)
-      const uploaded = await $fetch<{
-        token: string
-        filename: string
-        label: string
-        hash: string
-        size: number
-      }>('/api/local-upload', {
-        method: 'POST',
-        body: formData,
-      })
-      return {
-        id: `upload:${uploaded.token}`,
-        ref: uploaded.filename,
-        label: uploaded.label,
-        hash: uploaded.hash,
-        executionBinding: {
-          localUploadToken: uploaded.token,
-        },
       }
     },
   })
@@ -252,24 +205,12 @@ export function useEditorSources() {
     )
   }
 
-  function formatRefLabel(ref: string): string {
-    if (!ref)
-      return ''
-    for (const source of registry.fileSources.value) {
-      const formatted = source.formatRefLabel?.(ref)
-      if (formatted)
-        return formatted
-    }
-    return ref
-  }
-
   return {
     fileSources: registry.fileSources,
     workflowProviders: registry.workflowProviders,
     getFileSources,
     getWorkflowProviders,
     getWorkflowProvider,
-    formatRefLabel,
     registerFileSource,
     unregisterFileSource,
     registerWorkflowProvider,

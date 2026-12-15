@@ -3,20 +3,21 @@ import type {
   ExecutionResultSink,
   ExecutionWorkdirStager,
 } from '../../../shared/contracts/execution-hooks'
+import type { CmsFileType } from '../../shared/types/cms'
 import type { CmsDb } from '../db'
 import type { CmsUserRecord } from '../db/schema'
 import type { CmsFileStorage } from './storage'
-import { readFile } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { readdir, readFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import {
   readFileBinding,
   stageFileIntoWorkdir,
 } from '../../../server/utils/execution-registry'
-import { sanitizeUploadFilename } from '../../../shared/utils/local-upload-ref'
 import {
   parseCmsProjectIdFromMeta,
   parsePositiveInt,
+  sanitizeUploadFilename,
 } from '../../shared/utils/cms-refs'
 import { getCmsDb } from '../db'
 import { fileEntries, fileRevisions, projects } from '../db/schema'
@@ -187,6 +188,21 @@ function collectStagedRevisionIds(
   return Array.from(ids)
 }
 
+function classifyOutputArtifact(filename: string): { type: CmsFileType, mimeType: string } {
+  const ext = extname(filename).toLowerCase()
+  if (ext === '.ifc')
+    return { type: 'IFC', mimeType: 'application/octet-stream' }
+  if (ext === '.csv')
+    return { type: 'CSV', mimeType: 'text/csv' }
+  if (ext === '.html' || ext === '.htm')
+    return { type: 'Report', mimeType: 'text/html' }
+  if (ext === '.json')
+    return { type: 'Report', mimeType: 'application/json' }
+  if (ext === '.bcf')
+    return { type: 'Report', mimeType: 'application/octet-stream' }
+  return { type: 'Report', mimeType: 'application/octet-stream' }
+}
+
 export function createCmsExecutionResultSink(
   deps: CmsExecutionHookDeps = {},
 ): ExecutionResultSink {
@@ -248,6 +264,47 @@ export function createCmsExecutionResultSink(
       }
       catch {
         // Results file may be absent if runner failed to spawn; still record the run status.
+      }
+
+      // Persist any runner-generated artifacts (e.g. IDS HTML/JSON/BCF reports, generated IFCs)
+      // from the ephemeral workdir so nothing vanishes when the workdir is cleaned up.
+      const ignoredNames = new Set<string>([
+        basename(payload.workflowPath),
+        basename(payload.resultsPath),
+        ...payload.stagedPaths.map(item => basename(item)),
+      ])
+      try {
+        const entries = await readdir(payload.outputDir, { withFileTypes: true })
+        for (const entry of entries) {
+          if (!entry.isFile() || ignoredNames.has(entry.name))
+            continue
+          const data = await readFile(join(payload.outputDir, entry.name))
+          if (data.byteLength === 0)
+            continue
+          const { type, mimeType } = classifyOutputArtifact(entry.name)
+          const uploaded = await uploadProjectFile(
+            db,
+            actor,
+            projectId,
+            {
+              entryKey: entry.name,
+              type,
+              filename: entry.name,
+              mimeType,
+              data,
+              meta: {
+                kind: 'workflow-run-artifact',
+                exitCode: payload.exitCode,
+                success: payload.success,
+              },
+            },
+            storage,
+          )
+          outputRevisionIds.push(uploaded.revision.id)
+        }
+      }
+      catch {
+        // Non-fatal if outputDir cannot be scanned.
       }
 
       const runName = typeof payload.executionMeta?.runName === 'string' && payload.executionMeta.runName.trim()

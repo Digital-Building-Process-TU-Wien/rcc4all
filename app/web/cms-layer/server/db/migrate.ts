@@ -74,12 +74,6 @@ const SCHEMA_STATEMENTS = [
   )`,
   'CREATE UNIQUE INDEX IF NOT EXISTS file_revisions_entry_rev_uidx ON file_revisions(file_entry_id, revision_number)',
   'CREATE INDEX IF NOT EXISTS file_revisions_entry_id_idx ON file_revisions(file_entry_id)',
-  `CREATE TABLE IF NOT EXISTS project_images (
-    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    file_revision_id INTEGER NOT NULL REFERENCES file_revisions(id) ON DELETE CASCADE,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (project_id, file_revision_id)
-  )`,
   `CREATE TABLE IF NOT EXISTS workflow_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,

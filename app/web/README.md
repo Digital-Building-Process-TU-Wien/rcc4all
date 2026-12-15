@@ -21,7 +21,6 @@ The web frontend also includes an optional, self-contained Nuxt CMS layer in [cm
 ```env
 # Optional: enable the built-in Nuxt CMS layer at runtime (defaults to false)
 NUXT_CMS_ENABLED=false
-NUXT_PUBLIC_CMS_ENABLED=false
 
 # Optional: set to false to exclude ./cms-layer completely at build time
 # NUXT_CMS_LAYER=false
@@ -59,8 +58,8 @@ The saved file is the runner payload (`{ files, nodes, edges }`) plus each node'
 
 All CMS pages, components, Nitro REST APIs, Drizzle SQLite schema, auth, file storage, and node-editor providers live inside [cms-layer/](./cms-layer) and are loaded via `extends` in [nuxt.config.ts](./nuxt.config.ts):
 
-- **Disabled by default (`NUXT_CMS_ENABLED=false`)**: `/api/cms/**` returns `404`, the CMS plugin is a no-op, zero `.cms-data/` files are created, and local `.dev-files` plus browser `.json`/`.ifc`/`.ids` loading work standalone.
-- **Enabled (`NUXT_CMS_ENABLED=true` & `NUXT_PUBLIC_CMS_ENABLED=true`)**: run `npm run cms:seed` once to seed demo accounts (`super@test.com`, `admin@test.com`, `group@test.com`, `user@test.com`, password `1234`), groups, and sample projects.
+- **Local `.dev-files` mode (`NUXT_CMS_ENABLED=false`, default)**: `/api/cms/**` returns `404`, the CMS plugin is a no-op, zero `.cms-data/` files are created, and the editor uses `app/web/.dev-files/` plus pure browser `.json` import/download.
+- **CMS mode (`NUXT_CMS_ENABLED=true`)**: `.dev-files` endpoints return `404` and the editor works strictly against CMS projects (plus browser `.json` import/download). Run `npm run cms:seed` once to seed demo accounts (`super@test.com`, `admin@test.com`, `group@test.com`, `user@test.com`, password `1234`), groups, and sample projects.
 - **Stripped at build time (`NUXT_CMS_LAYER=false`)**: excludes `./cms-layer` from Nuxt completely.
 
 ## Development Workflow

@@ -16,7 +16,7 @@ const props = defineProps<Props>()
 const node = useScopedNode<IdsCheckerNode>(props.node.id)
 const store = useFlowStore()
 const { t } = useI18n()
-const { getFileSources, formatRefLabel } = useEditorSources()
+const { getFileSources } = useEditorSources()
 
 if (!node.value.data.settings) {
   node.value.data.settings = { ids_file: '', generate_detailed_report: false, report_format: null }
@@ -28,9 +28,6 @@ const search = ref('')
 const idsFiles = ref<EditorFileDescriptor[]>([])
 const pending = ref(false)
 const loadError = ref('')
-const uploading = ref(false)
-const uploadError = ref('')
-const uploadInputRef = ref<HTMLInputElement | null>(null)
 
 const activeSource = computed<EditorFileSource | undefined>(() =>
   availableSources.value.find(source => source.id === activeSourceId.value) ?? availableSources.value[0],
@@ -39,12 +36,6 @@ const activeSource = computed<EditorFileSource | undefined>(() =>
 const isLocalDiskSource = computed(() => activeSource.value?.id === LOCAL_DISK_SOURCE_ID)
 
 const selectedFileRef = computed(() => node.value.data?.settings?.ids_file ?? '')
-const selectedFileLabel = computed(() => {
-  const refValue = selectedFileRef.value
-  if (!refValue)
-    return ''
-  return store.getFileDisplayLabel(refValue) ?? formatRefLabel(refValue)
-})
 
 const filteredFiles = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -101,7 +92,6 @@ function selectSource(sourceId: string) {
     return
   activeSourceId.value = sourceId
   search.value = ''
-  uploadError.value = ''
   refresh()
 }
 
@@ -125,9 +115,6 @@ function isFileSelected(descriptor: EditorFileDescriptor): boolean {
 }
 
 function selectFile(descriptor: EditorFileDescriptor) {
-  if (descriptor.label && descriptor.label !== descriptor.ref) {
-    store.setFileDisplayLabel(descriptor.ref, descriptor.label)
-  }
   if (descriptor.executionBinding) {
     store.setFileBinding(descriptor.ref, descriptor.executionBinding)
   }
@@ -135,31 +122,6 @@ function selectFile(descriptor: EditorFileDescriptor) {
     store.clearFileBinding(descriptor.ref)
   }
   node.value.data.settings!.ids_file = descriptor.ref
-}
-
-function triggerUpload() {
-  uploadInputRef.value?.click()
-}
-
-async function handleFileUpload(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || !activeSource.value?.uploadLocalFile)
-    return
-
-  uploading.value = true
-  uploadError.value = ''
-  try {
-    const uploaded = await activeSource.value.uploadLocalFile('ids', file, store.sourceContext)
-    selectFile(uploaded)
-  }
-  catch (cause: unknown) {
-    uploadError.value = cause instanceof Error ? cause.message : t('node.idsChecker.fileList.uploadFailed')
-  }
-  finally {
-    uploading.value = false
-  }
 }
 
 const reportFormat = computed({
@@ -188,7 +150,7 @@ const reportFormat = computed({
       <div class="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
         <Icon name="i-lucide-file-check" class="size-4 text-slate-400" />
         <span class="flex-1 truncate" :title="selectedFileRef || undefined">
-          {{ selectedFileLabel || t('node.idsChecker.selectedFile.placeholder') }}
+          {{ selectedFileRef || t('node.idsChecker.selectedFile.placeholder') }}
         </span>
         <UButton
           v-if="selectedFileRef"
@@ -214,30 +176,8 @@ const reportFormat = computed({
       />
     </div>
 
-    <div v-if="activeSource?.uploadLocalFile" class="flex flex-col gap-2">
-      <input
-        ref="uploadInputRef"
-        type="file"
-        accept=".ids"
-        class="hidden"
-        @change="handleFileUpload"
-      >
-      <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center">
-        <UIcon name="i-lucide-upload" class="size-5 text-slate-400" />
-        <p class="text-xs text-slate-500">
-          {{ t('node.idsChecker.fileList.uploadHint') }}
-        </p>
-        <UButton
-          color="primary"
-          variant="soft"
-          size="sm"
-          icon="i-lucide-folder-open"
-          :label="t('node.idsChecker.fileList.chooseLocalFile')"
-          :loading="uploading"
-          @click="triggerUpload"
-        />
-      </div>
-      <UAlert v-if="uploadError" color="error" :title="uploadError" />
+    <div v-if="!activeSource" class="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+      {{ t('node.idsChecker.fileList.noActiveSource') }}
     </div>
 
     <template v-else>

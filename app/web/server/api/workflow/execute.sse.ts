@@ -5,6 +5,7 @@ import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
+import { DEV_FILES_DIRECTORY, isLocalFilesEnabled } from '../../utils/dev-files'
 import { executionRegistry } from '../../utils/execution-registry'
 import { isWorkflowPayload } from '../../utils/workflow-files'
 
@@ -49,8 +50,15 @@ export default defineEventHandler(async (event) => {
   const timestamp = new Date().toISOString().replace(TIMESTAMP_SEPARATOR_RE, '-').slice(0, -5)
   const filename = `workflow-${timestamp}.json`
   const resultsFilename = `results-${timestamp}.json`
-  const workdir = join(tmpdir(), 'rcc4all-runs', `${timestamp}-${randomBytes(4).toString('hex')}`)
 
+  // Local `.dev-files` mode runs directly in `.dev-files/` so generated reports/BCFs stay inspectable.
+  // CMS mode runs in an isolated per-run temp workdir whose outputs are saved to the project before cleanup.
+  const useLocalDevDir = isLocalFilesEnabled()
+  const workdir = useLocalDevDir
+    ? DEV_FILES_DIRECTORY
+    : join(tmpdir(), 'rcc4all-runs', `${timestamp}-${randomBytes(4).toString('hex')}`)
+
+  let stagedPaths: string[]
   let stagedMetadata: Record<string, Record<string, unknown>>
   try {
     const prepared = await executionRegistry.prepareWorkdir(
@@ -59,10 +67,13 @@ export default defineEventHandler(async (event) => {
       parsed.executionMeta,
       event,
     )
+    stagedPaths = prepared.stagedPaths
     stagedMetadata = prepared.stagedMetadata
   }
   catch (cause: unknown) {
-    await rm(workdir, { recursive: true, force: true }).catch(() => {})
+    if (!useLocalDevDir) {
+      await rm(workdir, { recursive: true, force: true }).catch(() => {})
+    }
     const message = cause instanceof Error ? cause.message : 'Failed to prepare workflow run directory'
     throw createError({
       statusCode: 400,
@@ -78,7 +89,9 @@ export default defineEventHandler(async (event) => {
     await writeFile(workflowPath, JSON.stringify(parsed.workflow, null, 2), 'utf-8')
   }
   catch (cause: unknown) {
-    await rm(workdir, { recursive: true, force: true }).catch(() => {})
+    if (!useLocalDevDir) {
+      await rm(workdir, { recursive: true, force: true }).catch(() => {})
+    }
     throw cause
   }
 
@@ -107,6 +120,8 @@ export default defineEventHandler(async (event) => {
   }
 
   async function cleanupWorkdir(): Promise<void> {
+    if (useLocalDevDir)
+      return
     await rm(workdir, { recursive: true, force: true }).catch(() => {})
   }
 
@@ -174,6 +189,7 @@ export default defineEventHandler(async (event) => {
         {
           workflow: parsed.workflow,
           executionMeta: parsed.executionMeta,
+          stagedPaths,
           stagedMetadata,
           success,
           exitCode: code,

@@ -30,7 +30,7 @@ export interface EditorFileDescriptor {
   /** Optional secondary info (e.g. `.dev-files`, `Rev 3 · 12 MB`, or `Uploaded`). */
   subtitle?: string
   /**
-   * Optional execution-only binding (e.g. `{ cmsRevisionId: 42 }` or `{ localUploadToken: '...' }`)
+   * Optional execution-only binding (e.g. `{ cmsRevisionId: 42 }`)
    * passed in `executionMeta` to help the server stage the exact file into the runner workdir.
    * Never written into the workflow JSON.
    */
@@ -45,11 +45,8 @@ export interface EditorFileSource {
   /** Higher values appear earlier in the source selector. */
   priority?: number
   isAvailable: (context?: EditorSourceContext | null) => boolean
-  listFiles?: (kind: EditorFileKind, context?: EditorSourceContext | null) => Promise<EditorFileDescriptor[]>
+  listFiles: (kind: EditorFileKind, context?: EditorSourceContext | null) => Promise<EditorFileDescriptor[]>
   hashFile?: (ref: string, context?: EditorSourceContext | null) => Promise<string>
-  uploadLocalFile?: (kind: EditorFileKind, file: File, context?: EditorSourceContext | null) => Promise<EditorFileDescriptor>
-  /** Optional pretty-formatter for stored references originating from this source. */
-  formatRefLabel?: (ref: string) => string | null
 }
 
 export interface WorkflowSourceDirectory {

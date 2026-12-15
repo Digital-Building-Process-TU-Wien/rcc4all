@@ -127,7 +127,6 @@ const entryPointCards = computed<LandingCard[]>(() => {
       title: t(item.labelKey),
       description: t(item.landingCard!.descriptionKey),
       icon: item.landingCard!.icon,
-      badge: item.landingCard!.badgeKey ? t(item.landingCard!.badgeKey) : undefined,
       linkLabel: t(item.landingCard!.actionLabelKey),
       to: item.to,
     }))

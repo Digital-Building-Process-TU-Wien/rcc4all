@@ -1,15 +1,14 @@
 import type { ReadStream } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { resolveRelativeIn } from '../../../shared/utils/dev-paths'
-import { sanitizeUploadFilename } from '../../../shared/utils/local-upload-ref'
+import { sanitizeUploadFilename } from '../../shared/utils/cms-refs'
 import { getCmsUploadDir } from './config'
 
 export interface CmsFileStorage {
   write: (relativePath: string, data: Uint8Array) => Promise<string>
-  readBuffer: (relativePath: string) => Promise<Uint8Array>
   openReadStream: (relativePath: string) => Promise<ReadStream>
   resolveLocalPath: (relativePath: string) => Promise<string>
   remove: (relativePath: string) => Promise<void>
@@ -43,11 +42,6 @@ export function createLocalCmsFileStorage(rootDir?: string): CmsFileStorage {
       await mkdir(dirname(absolute), { recursive: true })
       await writeFile(absolute, data)
       return relativePath
-    },
-
-    async readBuffer(relativePath) {
-      const absolute = resolveSafePath(relativePath)
-      return await readFile(absolute)
     },
 
     async openReadStream(relativePath) {

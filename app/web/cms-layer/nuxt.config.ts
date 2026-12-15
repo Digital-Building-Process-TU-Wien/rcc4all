@@ -12,8 +12,5 @@ export default defineNuxtConfig({
     cmsDbUrl: '',
     cmsUploadDir: '',
     cmsSessionTtlDays: 7,
-    public: {
-      cmsEnabled: false,
-    },
   },
 })

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { CmsGroupDto, CmsProjectDto } from '../../../shared/types/cms'
-import { getCmsErrorMessage } from '../../adapters/http-cms-adapter'
 
 definePageMeta({
   middleware: ['cms-enabled'],

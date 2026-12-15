@@ -1,39 +1,21 @@
 import { resolve } from 'node:path'
 import process from 'node:process'
 
-export function parseCmsBooleanFlag(value: unknown): boolean {
-  if (typeof value === 'boolean')
-    return value
-  if (typeof value === 'number')
-    return value === 1
-  if (typeof value === 'string') {
-    const normalized = value.trim().toLowerCase()
-    return normalized === 'true' || normalized === '1'
-  }
-  return false
-}
-
 /**
  * Runtime CMS kill switch. Defaults to `false` everywhere unless explicitly
- * enabled via `NUXT_CMS_ENABLED=true` (or `NUXT_PUBLIC_CMS_ENABLED=true`).
+ * enabled via `NUXT_CMS_ENABLED=true`. Throws on non-boolean values.
  */
 export function isCmsEnabled(): boolean {
-  if (parseCmsBooleanFlag(process.env.NUXT_CMS_ENABLED))
-    return true
-  if (parseCmsBooleanFlag(process.env.NUXT_PUBLIC_CMS_ENABLED))
+  const raw = typeof useRuntimeConfig === 'function'
+    ? useRuntimeConfig().cmsEnabled
+    : process.env.NUXT_CMS_ENABLED
+
+  if (raw === undefined || raw === '' || raw === false || raw === 'false')
+    return false
+  if (raw === true || raw === 'true')
     return true
 
-  if (typeof useRuntimeConfig === 'function') {
-    const config = useRuntimeConfig()
-    if (
-      parseCmsBooleanFlag(config.cmsEnabled)
-      || parseCmsBooleanFlag(config.public?.cmsEnabled)
-    ) {
-      return true
-    }
-  }
-
-  return false
+  throw new Error(`Invalid NUXT_CMS_ENABLED value: expected "true" or "false", got ${JSON.stringify(raw)}`)
 }
 
 export function shouldBlockCmsRequest(path: string, enabled: boolean): boolean {

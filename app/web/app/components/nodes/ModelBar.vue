@@ -9,7 +9,7 @@ const MODEL_SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/
 
 const { t } = useI18n()
 const store = useFlowStore()
-const { getFileSources, formatRefLabel } = useEditorSources()
+const { getFileSources } = useEditorSources()
 
 const availableSources = computed(() => getFileSources('ifc', store.sourceContext))
 const activeSourceId = ref('')
@@ -23,7 +23,6 @@ const query = ref('')
 const sourceFiles = ref<EditorFileDescriptor[]>([])
 const loadingFiles = ref(false)
 const loadFilesError = ref('')
-const uploading = ref(false)
 const selectedDescriptor = ref<EditorFileDescriptor | null>(null)
 const isMain = ref(false)
 const nameInput = ref('')
@@ -31,7 +30,6 @@ const error = ref('')
 const adding = ref(false)
 // Empty when adding a new model; the slug being replaced otherwise.
 const editingSlug = ref('')
-const uploadInputRef = ref<HTMLInputElement | null>(null)
 
 const isEditing = computed(() => editingSlug.value !== '')
 
@@ -51,9 +49,7 @@ function modelLabel(slug: string): string {
 }
 
 function fileDisplayLabel(path: string): string {
-  if (!path)
-    return t('library.noFileAssigned')
-  return store.getFileDisplayLabel(path) ?? formatRefLabel(path)
+  return path || t('library.noFileAssigned')
 }
 
 // The reserved `main` slot is pinned to the left; added models follow it.
@@ -151,31 +147,6 @@ function selectDescriptor(descriptor: EditorFileDescriptor) {
   error.value = ''
 }
 
-function triggerLocalUpload() {
-  uploadInputRef.value?.click()
-}
-
-async function handleLocalFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || !activeSource.value?.uploadLocalFile)
-    return
-
-  uploading.value = true
-  error.value = ''
-  try {
-    const uploaded = await activeSource.value.uploadLocalFile('ifc', file, store.sourceContext)
-    selectedDescriptor.value = uploaded
-  }
-  catch (cause: unknown) {
-    error.value = cause instanceof Error ? cause.message : t('modelBar.uploadFailed')
-  }
-  finally {
-    uploading.value = false
-  }
-}
-
 async function resolveHash(descriptor: EditorFileDescriptor): Promise<string> {
   if (descriptor.hash)
     return descriptor.hash
@@ -219,9 +190,6 @@ async function confirm() {
   try {
     const descriptor = selectedDescriptor.value
     const hash = await resolveHash(descriptor)
-    if (descriptor.label && descriptor.label !== descriptor.ref) {
-      store.setFileDisplayLabel(descriptor.ref, descriptor.label)
-    }
     if (descriptor.executionBinding) {
       store.setFileBinding(descriptor.ref, descriptor.executionBinding)
     }
@@ -316,36 +284,8 @@ async function confirm() {
         </div>
 
         <UFormField :label="t('modelBar.fileLabel')">
-          <div v-if="activeSource?.uploadLocalFile" class="space-y-3">
-            <input
-              ref="uploadInputRef"
-              type="file"
-              accept=".ifc"
-              class="hidden"
-              @change="handleLocalFileChange"
-            >
-            <div class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-default bg-surface/50 px-4 py-6 text-center">
-              <UIcon name="i-lucide-upload" class="size-6 text-muted" />
-              <p class="text-sm text-muted">
-                {{ t('modelBar.uploadHint') }}
-              </p>
-              <UButton
-                color="primary"
-                variant="soft"
-                icon="i-lucide-folder-open"
-                :label="t('modelBar.chooseLocalFile')"
-                :loading="uploading"
-                @click="triggerLocalUpload"
-              />
-            </div>
-
-            <div
-              v-if="selectedDescriptor"
-              class="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-highlighted"
-            >
-              <UIcon name="i-lucide-file-check" class="size-4 shrink-0 text-primary" />
-              <span class="truncate">{{ selectedDescriptor.label }}</span>
-            </div>
+          <div v-if="!activeSource" class="rounded-lg border border-dashed border-default bg-surface/50 px-4 py-6 text-center text-sm text-muted">
+            {{ t('modelBar.noActiveSource') }}
           </div>
 
           <div v-else class="flex flex-col gap-2">
@@ -436,7 +376,6 @@ async function confirm() {
         color="primary"
         :label="isEditing ? t('modelBar.save') : t('modelBar.confirm')"
         :loading="adding"
-        :disabled="uploading"
         @click="confirm"
       />
     </template>

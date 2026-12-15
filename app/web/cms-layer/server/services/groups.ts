@@ -1,4 +1,9 @@
 import type {
+  CreateGroupInput,
+  ReassignGroupChildrenInput,
+  UpdateGroupInput,
+} from '../../shared/schemas/cms'
+import type {
   CmsGroupDto,
   CmsGroupMembershipRole,
   CmsInheritedAdminDto,
@@ -223,13 +228,6 @@ export async function getGroupById(
   return group
 }
 
-export interface CreateGroupInput {
-  title: string
-  parentId?: number | null
-  adminIds?: number[]
-  userIds?: number[]
-}
-
 export async function createGroup(
   db: CmsDb,
   actor: CmsUserRecord | null,
@@ -316,11 +314,6 @@ export async function createGroup(
 
   const [dto] = await hydrateGroups(db, actor, [created.id])
   return dto!
-}
-
-export interface UpdateGroupInput {
-  title?: string
-  parentId?: number | null
 }
 
 export async function updateGroup(
@@ -442,13 +435,6 @@ export async function deleteGroup(
 
   await db.delete(groups).where(eq(groups.id, groupId))
   return { id: groupId }
-}
-
-export interface ReassignGroupChildrenInput {
-  targetGroupId: number
-  moveSubgroups?: boolean
-  moveProjects?: boolean
-  deleteAfter?: boolean
 }
 
 export async function reassignGroupChildren(
@@ -578,65 +564,6 @@ export async function reassignGroupChildren(
       deletedSourceGroup,
     }
   })
-}
-
-export async function setGroupMembers(
-  db: CmsDb,
-  actor: CmsUserRecord | null,
-  groupId: number,
-  input: { adminIds: number[], userIds: number[] },
-): Promise<CmsGroupDto> {
-  if (!actor) {
-    throw new CmsServiceError(401, 'Authentication required')
-  }
-
-  const found = await db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId)).limit(1)
-  if (!found[0]) {
-    throw new CmsServiceError(404, 'Group not found')
-  }
-
-  if (!(await canManageGroup(db, actor, groupId))) {
-    throw new CmsServiceError(403, 'You are not allowed to manage members of this group')
-  }
-
-  const adminIds = Array.from(new Set(input.adminIds))
-  const userIds = Array.from(new Set(input.userIds))
-  const allUserIds = Array.from(new Set([...adminIds, ...userIds]))
-
-  if (allUserIds.length > 0) {
-    const existingUsers = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(inArray(users.id, allUserIds))
-    if (existingUsers.length !== allUserIds.length) {
-      throw new CmsServiceError(400, 'One or more user IDs do not exist')
-    }
-    if (!isSuperAdmin(actor)) {
-      const visibleIds = new Set(await getSharedGroupUserIds(db, actor))
-      if (!allUserIds.every(id => visibleIds.has(id))) {
-        throw new CmsServiceError(403, 'You can only add users who share a group with you')
-      }
-    }
-  }
-
-  await db.transaction(async (tx) => {
-    await tx.delete(groupMemberships).where(eq(groupMemberships.groupId, groupId))
-
-    const rows = [
-      ...adminIds.map(userId => ({ groupId, userId, role: 'admin' as const })),
-      ...userIds.map(userId => ({ groupId, userId, role: 'member' as const })),
-    ]
-    if (rows.length > 0) {
-      await tx.insert(groupMemberships).values(rows).onConflictDoNothing()
-    }
-  })
-
-  if (adminIds.length > 0) {
-    await ensureGroupAdminRole(db, adminIds)
-  }
-
-  const [dto] = await hydrateGroups(db, actor, [groupId])
-  return dto!
 }
 
 export async function addGroupMember(

@@ -7,7 +7,6 @@ import type {
   CmsProjectDto,
   CmsWorkflowRunDto,
 } from '../../../shared/types/cms'
-import { getCmsErrorMessage } from '../../adapters/http-cms-adapter'
 
 definePageMeta({
   middleware: ['cms-enabled'],
@@ -107,13 +106,14 @@ const editorRoute = computed(() => {
 })
 
 function editorRouteForWorkflow(entry: CmsFileEntryDto) {
+  const revisionId = entry.latestRevision?.id ?? entry.revisions?.[0]?.id
   return {
     path: '/node-demo',
     query: {
       source: 'cms-project',
       context: String(projectId.value),
       contextLabel: project.value?.title ?? '',
-      workflow: `cms:entry:${entry.id}`,
+      ...(revisionId ? { workflow: String(revisionId) } : {}),
     },
   }
 }

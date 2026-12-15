@@ -171,7 +171,7 @@ describe('CMS Access Control, Group Hierarchy & Guard Tests', () => {
     assert.equal(shouldBlockCmsRequest('/api/cms/groups?foo=1', false), true)
     assert.equal(shouldBlockCmsRequest('/api/cms', false), true)
     assert.equal(shouldBlockCmsRequest('/api/dev-files', false), false)
-    assert.equal(shouldBlockCmsRequest('/api/local-upload', false), false)
+    assert.equal(shouldBlockCmsRequest('/api/dev-files', false), false)
     assert.equal(shouldBlockCmsRequest('/api/cms/groups', true), false)
   })
 

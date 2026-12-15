@@ -68,8 +68,6 @@ export const useFlowStore = defineStore('flow', () => {
   const activeWorkflowSourceId = ref<string | null>(null)
   const isWorkflowDirty = ref(false)
   let suppressDirtyTracking = false
-  // UI-only display labels keyed by plain file path (never exported to runner JSON).
-  const fileDisplayLabels = ref<Record<string, string>>({})
   // Execution-only file bindings keyed by plain file path (e.g. CMS revision or upload token;
   // forwarded in `executionMeta.fileBindings` and never exported to runner JSON).
   const fileBindings = ref<Record<string, Record<string, unknown>>>({})
@@ -550,19 +548,6 @@ export const useFlowStore = defineStore('flow', () => {
     executionMeta.value = meta
   }
 
-  function setFileDisplayLabel(refPath: string, label: string) {
-    if (!refPath)
-      return
-    fileDisplayLabels.value = {
-      ...fileDisplayLabels.value,
-      [refPath]: label,
-    }
-  }
-
-  function getFileDisplayLabel(refPath: string): string | undefined {
-    return fileDisplayLabels.value[refPath]
-  }
-
   function setFileBinding(refPath: string, binding: Record<string, unknown>) {
     if (!refPath)
       return
@@ -701,15 +686,12 @@ export const useFlowStore = defineStore('flow', () => {
     isWorkflowDirty,
     sourceContext,
     executionMeta,
-    fileDisplayLabels,
     fileBindings,
     setActiveWorkflowPath,
     setActiveWorkflowSourceId,
     markWorkflowSaved,
     setSourceContext,
     setExecutionMeta,
-    setFileDisplayLabel,
-    getFileDisplayLabel,
     setFileBinding,
     clearFileBinding,
     setWorkflowData,

@@ -98,14 +98,6 @@ export const fileRevisions = sqliteTable('file_revisions', {
   index('file_revisions_entry_id_idx').on(table.fileEntryId),
 ])
 
-export const projectImages = sqliteTable('project_images', {
-  projectId: integer('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
-  fileRevisionId: integer('file_revision_id').notNull().references(() => fileRevisions.id, { onDelete: 'cascade' }),
-  sortOrder: integer('sort_order').notNull().default(0),
-}, table => [
-  primaryKey({ columns: [table.projectId, table.fileRevisionId] }),
-])
-
 export const workflowRuns = sqliteTable('workflow_runs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   name: text('name').notNull(),

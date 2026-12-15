@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { getCmsErrorMessage } from '../adapters/http-cms-adapter'
-
 definePageMeta({
   middleware: ['cms-enabled'],
 })

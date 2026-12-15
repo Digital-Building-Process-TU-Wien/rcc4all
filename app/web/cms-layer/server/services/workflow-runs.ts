@@ -1,3 +1,4 @@
+import type { CreateWorkflowRunInput } from '../../shared/schemas/cms'
 import type {
   CmsWorkflowRunDto,
   CmsWorkflowRunStatus,
@@ -124,15 +125,6 @@ export async function listProjectWorkflowRuns(
       outputsByRun.get(run.id) ?? [],
     ),
   )
-}
-
-export interface CreateWorkflowRunInput {
-  name: string
-  timestamp?: string
-  status?: CmsWorkflowRunStatus
-  exitCode?: number | null
-  inputRevisionIds?: number[]
-  outputRevisionIds?: number[]
 }
 
 export async function createWorkflowRun(

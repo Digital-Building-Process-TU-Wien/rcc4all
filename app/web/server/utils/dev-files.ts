@@ -3,37 +3,27 @@ import process from 'node:process'
 
 export const DEV_FILES_DIRECTORY = resolve(process.cwd(), '.dev-files')
 
-export function parseBooleanFlag(value: unknown): boolean {
-  if (typeof value === 'boolean')
-    return value
-  if (typeof value === 'number')
-    return value === 1
-  if (typeof value === 'string') {
-    const normalized = value.trim().toLowerCase()
-    return normalized === 'true' || normalized === '1'
-  }
-  return false
-}
-
+/**
+ * Strictly two modes driven by `NUXT_CMS_ENABLED`:
+ * - `false` / unset -> Local `.dev-files` mode (enabled)
+ * - `true`          -> CMS mode (`.dev-files` disabled)
+ */
 export function isLocalFilesEnabled(): boolean {
-  if (import.meta.dev)
+  const raw = typeof useRuntimeConfig === 'function'
+    ? (useRuntimeConfig() as Record<string, unknown>).cmsEnabled
+    : process.env.NUXT_CMS_ENABLED
+
+  if (raw === undefined || raw === '' || raw === false || raw === 'false')
     return true
+  if (raw === true || raw === 'true')
+    return false
 
-  if (parseBooleanFlag(process.env.NUXT_LOCAL_FILES_ENABLED))
-    return true
-
-  if (typeof useRuntimeConfig === 'function') {
-    const config = useRuntimeConfig()
-    if (parseBooleanFlag(config.localFilesEnabled) || parseBooleanFlag(config.public?.localFilesEnabled))
-      return true
-  }
-
-  return false
+  throw new Error(`Invalid NUXT_CMS_ENABLED value: expected "true" or "false", got ${JSON.stringify(raw)}`)
 }
 
 /**
- * Guards `.dev-files` endpoints: enabled by default in development and
- * opt-in in production via `NUXT_LOCAL_FILES_ENABLED=true`.
+ * Guards `.dev-files` endpoints: active only in local `.dev-files` mode
+ * (`NUXT_CMS_ENABLED=false`). Returns 404 in CMS mode.
  */
 export function assertLocalFilesEnabled(): void {
   if (!isLocalFilesEnabled()) {

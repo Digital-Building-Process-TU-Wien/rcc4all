@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { CmsProjectDto } from '../../shared/types/cms'
+import type { CmsGroupDto, CmsProjectDto } from '../../shared/types/cms'
 import { useFlowStore } from '~/stores/flow'
 import { CMS_PROJECT_SOURCE_ID, parseCmsProjectContextId } from '../../shared/utils/cms-refs'
-import { getCmsErrorMessage } from '../adapters/http-cms-adapter'
 
 const cms = useCms()
 const store = useFlowStore()
@@ -12,9 +11,16 @@ const { t } = useI18n()
 
 const modalOpen = ref(false)
 const projects = ref<CmsProjectDto[]>([])
+const groups = ref<CmsGroupDto[]>([])
 const loading = ref(false)
 const loadError = ref('')
 const search = ref('')
+
+const showCreateForm = ref(false)
+const newProjectTitle = ref('')
+const newProjectGroupId = ref<number | undefined>(undefined)
+const creatingProject = ref(false)
+const createProjectError = ref('')
 
 const activeProjectId = computed(() => parseCmsProjectContextId(store.sourceContext))
 const activeProjectLabel = computed(() => {
@@ -22,6 +28,26 @@ const activeProjectLabel = computed(() => {
     return ''
   return store.sourceContext?.label || `#${activeProjectId.value}`
 })
+
+const creatableGroups = computed(() => {
+  if (!cms.user.value)
+    return []
+  if (cms.isSuperAdmin.value)
+    return groups.value
+  const userId = cms.user.value.id
+  return groups.value.filter(group =>
+    group.canManage
+    || group.users.some(member => member.id === userId)
+    || group.admins.some(admin => admin.id === userId),
+  )
+})
+
+const groupOptions = computed(() =>
+  creatableGroups.value.map(group => ({
+    label: group.title,
+    value: group.id,
+  })),
+)
 
 const filteredProjects = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -38,7 +64,15 @@ async function loadProjects() {
   loading.value = true
   loadError.value = ''
   try {
-    projects.value = await cms.listProjects()
+    const [fetchedProjects, fetchedGroups] = await Promise.all([
+      cms.listProjects(),
+      cms.isAuthenticated.value ? cms.listGroups().catch(() => []) : Promise.resolve([]),
+    ])
+    projects.value = fetchedProjects
+    groups.value = fetchedGroups
+    if (newProjectGroupId.value === undefined && creatableGroups.value[0]) {
+      newProjectGroupId.value = creatableGroups.value[0].id
+    }
   }
   catch (cause) {
     loadError.value = getCmsErrorMessage(cause, t('projects.loadFailed'))
@@ -51,6 +85,9 @@ async function loadProjects() {
 
 function openPicker() {
   search.value = ''
+  showCreateForm.value = false
+  newProjectTitle.value = ''
+  createProjectError.value = ''
   modalOpen.value = true
   loadProjects()
 }
@@ -71,6 +108,37 @@ function selectProject(project: CmsProjectDto) {
     },
   })
   modalOpen.value = false
+}
+
+async function submitQuickCreateProject() {
+  createProjectError.value = ''
+  const title = newProjectTitle.value.trim()
+  if (!title) {
+    createProjectError.value = t('groups.projectTitleRequired')
+    return
+  }
+  if (!newProjectGroupId.value) {
+    createProjectError.value = t('projects.groupRequired')
+    return
+  }
+
+  creatingProject.value = true
+  try {
+    const created = await cms.createProject({
+      title,
+      groupId: newProjectGroupId.value,
+    })
+    projects.value = [created, ...projects.value]
+    showCreateForm.value = false
+    newProjectTitle.value = ''
+    selectProject(created)
+  }
+  catch (cause) {
+    createProjectError.value = getCmsErrorMessage(cause, t('groups.projectCreateFailed'))
+  }
+  finally {
+    creatingProject.value = false
+  }
 }
 
 function detachProject() {
@@ -124,14 +192,55 @@ function detachProject() {
     >
       <template #body>
         <div class="space-y-3">
-          <UInput
-            v-model="search"
-            icon="i-lucide-search"
-            :placeholder="t('projects.searchPlaceholder')"
-            autofocus
-            clearable
-            class="w-full"
-          />
+          <div class="flex items-center gap-2">
+            <UInput
+              v-model="search"
+              icon="i-lucide-search"
+              :placeholder="t('projects.searchPlaceholder')"
+              autofocus
+              clearable
+              class="flex-1"
+            />
+            <UButton
+              v-if="creatableGroups.length > 0"
+              size="sm"
+              :color="showCreateForm ? 'neutral' : 'primary'"
+              :variant="showCreateForm ? 'ghost' : 'soft'"
+              :icon="showCreateForm ? 'i-lucide-x' : 'i-lucide-plus'"
+              :label="showCreateForm ? t('workflowFiles.cancel') : t('cms.editor.newProject')"
+              @click="showCreateForm = !showCreateForm"
+            />
+          </div>
+
+          <div v-if="showCreateForm" class="space-y-3 rounded-lg border border-default bg-surface/60 p-3">
+            <UFormField :label="t('projects.titleLabel')">
+              <UInput
+                v-model="newProjectTitle"
+                :placeholder="t('projects.titlePlaceholder')"
+                class="w-full"
+                @keydown.enter="submitQuickCreateProject"
+              />
+            </UFormField>
+            <UFormField :label="t('projects.groupLabel')">
+              <USelect
+                v-model="newProjectGroupId"
+                :items="groupOptions"
+                value-key="value"
+                class="w-full"
+              />
+            </UFormField>
+            <UAlert v-if="createProjectError" color="error" variant="subtle" :title="createProjectError" />
+            <div class="flex justify-end">
+              <UButton
+                size="sm"
+                color="primary"
+                icon="i-lucide-folder-plus"
+                :label="t('cms.editor.createAndAttach')"
+                :loading="creatingProject"
+                @click="submitQuickCreateProject"
+              />
+            </div>
+          </div>
 
           <div class="max-h-72 overflow-y-auto rounded-lg border border-default bg-surface/50">
             <div v-if="loading" class="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted">

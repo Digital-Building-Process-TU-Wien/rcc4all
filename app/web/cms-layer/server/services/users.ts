@@ -1,4 +1,5 @@
-import type { CmsGroupMembershipRole, CmsRole, CmsUserDto } from '../../shared/types/cms'
+import type { CreateUserInput, UpdateAccountInput, UpdateUserInput } from '../../shared/schemas/cms'
+import type { CmsRole, CmsUserDto } from '../../shared/types/cms'
 import type { CmsDb } from '../db'
 import type { CmsUserRecord } from '../db/schema'
 import { and, asc, eq, inArray } from 'drizzle-orm'
@@ -83,15 +84,6 @@ export async function listUsers(
   return filtered.map(toUserDto)
 }
 
-export interface CreateUserInput {
-  name: string
-  email: string
-  password: string
-  roles?: CmsRole[]
-  groupId?: number
-  membershipRole?: CmsGroupMembershipRole
-}
-
 export async function createUser(
   db: CmsDb,
   actor: CmsUserRecord | null,
@@ -161,7 +153,7 @@ export async function createUser(
   }
 
   if (input.groupId !== undefined) {
-    const membershipRole: CmsGroupMembershipRole = input.membershipRole ?? 'member'
+    const membershipRole = input.membershipRole ?? 'member'
     await db
       .insert(groupMemberships)
       .values({
@@ -173,13 +165,6 @@ export async function createUser(
   }
 
   return toUserDto(created)
-}
-
-export interface UpdateUserInput {
-  name?: string
-  email?: string
-  password?: string
-  roles?: CmsRole[]
 }
 
 export async function updateUser(
@@ -323,13 +308,6 @@ export async function deleteUser(
 
   await db.delete(users).where(eq(users.id, target.id))
   return { id: target.id }
-}
-
-export interface UpdateAccountInput {
-  name?: string
-  email?: string
-  currentPassword?: string
-  newPassword?: string
 }
 
 export async function updateOwnAccount(
