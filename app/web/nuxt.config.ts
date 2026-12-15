@@ -1,5 +1,4 @@
 import process from 'node:process'
-import tailwindcss from '@tailwindcss/vite'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -50,8 +49,10 @@ export default defineNuxtConfig({
     port: 3001,
   },
   vite: {
-    plugins: [
-      tailwindcss(),
-    ],
+    optimizeDeps: {
+      entries: [
+        'pages/**/*.vue',
+      ],
+    },
   },
 })

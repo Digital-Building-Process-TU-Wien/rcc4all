@@ -183,6 +183,7 @@ function handleDrop(event: DragEvent) {
 
       <div class="relative min-h-0 flex-1 bg-default" :class="{ 'is-connecting': isConnecting }">
         <VueFlow
+          id="node-demo-flow"
           ref="vueFlowRef"
           :nodes="nodes"
           :edges="renderedEdges"

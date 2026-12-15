@@ -1,10 +1,12 @@
 import { CMS_PROJECT_SOURCE_ID } from '../../shared/utils/cms-refs'
-import CmsHeaderAuth from '../components/CmsHeaderAuth.vue'
-import CmsProjectContextPicker from '../components/CmsProjectContextPicker.vue'
 import {
   createCmsProjectFileSource,
   createCmsProjectWorkflowProvider,
 } from '../utils/editor-providers'
+
+const CMS_SESSION_COOKIE = 'rcc4all_cms_session'
+const CmsHeaderAuth = defineAsyncComponent(() => import('../components/CmsHeaderAuth.vue'))
+const CmsProjectContextPicker = defineAsyncComponent(() => import('../components/CmsProjectContextPicker.vue'))
 
 function parseFlag(value: unknown): boolean {
   if (typeof value === 'boolean')
@@ -101,6 +103,18 @@ export default defineNuxtPlugin(async () => {
   registerWorkflowProvider(createCmsProjectWorkflowProvider(cms, () => cmsEnabled.value))
 
   if (!cms.sessionLoaded.value) {
-    await cms.refreshSession()
+    if (import.meta.server) {
+      const cookieHeader = useRequestHeaders(['cookie']).cookie ?? ''
+      if (!cookieHeader.includes(`${CMS_SESSION_COOKIE}=`)) {
+        cms.user.value = null
+        cms.sessionLoaded.value = true
+      }
+      else {
+        await cms.refreshSession()
+      }
+    }
+    else {
+      await cms.refreshSession()
+    }
   }
 })
