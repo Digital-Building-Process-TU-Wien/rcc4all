@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+from shapely.geometry.base import BaseGeometry
 
 from rcc4all_runner.nodes.base import ExecutionContext, node
 from rcc4all_runner.nodes.opening_surface._caps import _cap_info
@@ -76,6 +77,10 @@ async def opening_surface(
         else {}
     )
     boundary_maps: dict[str, dict[int, list[tuple[Any, np.ndarray]]]] = {}
+    # Per-run memo of the adjacent spaces' plan footprints ((slug, space id)
+    # -> footprint, None when the space has no cached mesh): several openings
+    # of one space project it only once.
+    space_footprint_cache: dict[tuple[str, int], BaseGeometry | None] = {}
 
     for element, model in iter_resolved_elements(
         inputs.express_ids, context, node="opening_surface"
@@ -118,6 +123,7 @@ async def opening_surface(
                 space_ids=space_ids,
                 space_surface=settings.space_surface,
                 boundaries=boundaries,
+                footprint_cache=space_footprint_cache,
             )
             openings.extend(entries)
 
@@ -140,6 +146,7 @@ def _opening_surface(
     space_ids: set[int] | None = None,
     space_surface: SpaceSurface = "facing_space",
     boundaries: list[tuple[Any, np.ndarray]] | None = None,
+    footprint_cache: dict[tuple[str, int], BaseGeometry | None] | None = None,
 ) -> list[OpeningSurface]:
     """The opening geometry of one opening; an empty list skips it.
 
@@ -213,6 +220,7 @@ def _opening_surface(
             space_ids,
             space_surface,
             boundaries or [],
+            footprint_cache,
         )
 
     if output_type == "ring":

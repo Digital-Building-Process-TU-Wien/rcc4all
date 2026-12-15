@@ -78,7 +78,7 @@ export interface GetElementCreationPositionDoorNodeSchema {
        */
       point_index: number
       /**
-       * Why the element was skipped: 'element not found', 'unsupported element type' (side modes accept doors and walls only), 'door has no associated opening', 'no adjacent space bounds this door' (space-side resolution), 'no tessellatable geometry', 'fewer than 4 bottom vertices' or 'no object placement'. Wall-clipping and footprint failures carry the underlying reason, e.g. 'footprint points need at least 4 bottom vertices, got 3'.
+       * Why the element was skipped: 'element not found', 'unsupported element type' (side modes accept doors and walls only), 'door has no associated opening', 'no adjacent space bounds this door' (space-side resolution), 'door direction not parallel to opening' (default door-placement split), 'no tessellatable geometry', 'fewer than 4 bottom vertices' or 'no object placement'. Wall-clipping and footprint failures carry the underlying reason, e.g. 'footprint points need at least 4 bottom vertices, got 3'.
        */
       error: string
     }[]

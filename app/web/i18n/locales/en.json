@@ -293,10 +293,13 @@
         "elementNotFound": "Element could not be resolved.",
         "unsupportedElementType": "Unsupported element type in side mode (doors and walls only).",
         "doorWithoutOpening": "Door has no associated opening.",
-        "noAdjacentSpace": "No space boundary at door, opening or wall - the side cannot be resolved.",
+        "noAdjacentSpace": "No space boundary at door or opening - the side cannot be resolved.",
         "noTessellatableGeometry": "No tessellatable geometry available.",
         "fewerThan4BottomVertices": "Fewer than 4 bottom vertices - footprint points cannot be computed.",
-        "noObjectPlacement": "No object placement available."
+        "noObjectPlacement": "No object placement available.",
+        "degenerateFootprint": "Degenerate footprint - bottom vertices do not span both sides of the front axis.",
+        "wallClipFailed": "Host wall cannot be clipped - it needs at least 4 bottom vertices.",
+        "footprintVertices": "Footprint points cannot be computed - the clipped opening geometry is degenerate."
       },
       "adjacentSpaceLabel": "Adjacent space",
       "p7Center": "P7 - Center (Centroid)",

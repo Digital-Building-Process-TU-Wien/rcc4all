@@ -9,6 +9,7 @@ import ifcopenshell.geom
 import numpy as np
 import trimesh
 from pydantic import Field
+from shapely.geometry.base import BaseGeometry
 
 from rcc4all_runner.nodes.base import ExecutionContext, NodeModel, node
 from rcc4all_runner.util.geometry import GEOMETRY_LIBRARY
@@ -16,12 +17,14 @@ from rcc4all_runner.util.openings import (
     build_door_to_opening_map,
     build_opening_to_wall_map,
 )
-from rcc4all_runner.util.references import ElementRef, expr_key, parse_element_refs
+from rcc4all_runner.util.references import ElementRef, expr_key, parse_element_ref
 from rcc4all_runner.util.spaces import (
+    _placement_matrix,  # pyright: ignore[reportPrivateUsage]
     bound_space_ids_by_slug,
     build_space_boundary_map,
     opening_space_boundaries,
     resolve_facing_sides,
+    resolve_sides_by_geometry,
 )
 
 FOOTPRINT_Z_TOLERANCE = (
@@ -206,10 +209,11 @@ class ElementPositionError(NodeModel):
             "Why the element was skipped: 'element not found', 'unsupported "
             "element type' (side modes accept doors and walls only), 'door has "
             "no associated opening', 'no adjacent space bounds this door' "
-            "(space-side resolution), 'no tessellatable geometry', 'fewer than "
-            "4 bottom vertices' or 'no object placement'. Wall-clipping and "
-            "footprint failures carry the underlying reason, e.g. 'footprint "
-            "points need at least 4 bottom vertices, got 3'."
+            "(space-side resolution), 'door direction not parallel to opening' "
+            "(default door-placement split), 'no tessellatable geometry', "
+            "'fewer than 4 bottom vertices' or 'no object placement'. "
+            "Wall-clipping and footprint failures carry the underlying reason, "
+            "e.g. 'footprint points need at least 4 bottom vertices, got 3'."
         ),
     )
 
@@ -229,50 +233,6 @@ class GetElementCreationPositionDoorResult(NodeModel):
             "Per-element failures; the affected elements are not part of `elements`."
         ),
     )
-
-
-def _get_placement_matrix(placement: Any) -> np.ndarray:
-    """
-    Computes the full 4x4 transformation matrix from a placement hierarchy,
-    resolving the PlacementRelTo chain recursively up to the root.
-
-    Args:
-        placement: IfcLocalPlacement or None
-
-    Returns:
-        4x4 numpy array (homogeneous transformation matrix)
-    """
-    if not placement:
-        return np.identity(4)
-
-    if placement.is_a("IfcLocalPlacement"):
-        parent_matrix = _get_placement_matrix(placement.PlacementRelTo)
-
-        relative = placement.RelativePlacement
-        if not relative:
-            return parent_matrix
-
-        if relative.is_a("IfcAxis2Placement3D"):
-            coords = list(relative.Location.Coordinates)
-            ref_dir = np.array(list(relative.RefDirection.DirectionRatios))
-            axis = np.array(list(relative.Axis.DirectionRatios))
-
-            x_axis = ref_dir / np.linalg.norm(ref_dir)
-            z_axis = axis / np.linalg.norm(axis)
-            y_axis = np.cross(z_axis, x_axis)
-
-            rotation = np.array(
-                [
-                    [x_axis[0], y_axis[0], z_axis[0], coords[0]],
-                    [x_axis[1], y_axis[1], z_axis[1], coords[1]],
-                    [x_axis[2], y_axis[2], z_axis[2], coords[2]],
-                    [0, 0, 0, 1],
-                ]
-            )
-
-            return parent_matrix @ rotation
-
-    return np.identity(4)
 
 
 def _get_rotation_angles(placement: Any) -> dict[str, float]:
@@ -295,7 +255,7 @@ def _get_rotation_angles(placement: Any) -> dict[str, float]:
     if not placement or not placement.is_a("IfcLocalPlacement"):
         return {"rotation_x": 0.0, "rotation_y": 0.0, "rotation_z": 0.0}
 
-    full_matrix = _get_placement_matrix(placement)
+    full_matrix = _placement_matrix(placement)
 
     R = full_matrix[:3, :3]
 
@@ -318,7 +278,7 @@ def _get_rotation_angles(placement: Any) -> dict[str, float]:
 
 
 def _collect_descendant_shapes(
-    element: Any, model: Any, seen: set[int]
+    element: Any, seen: set[int]
 ) -> list[tuple[np.ndarray, np.ndarray]]:
     """
     Collects Body meshes of all aggregated child elements (recursively).
@@ -327,7 +287,6 @@ def _collect_descendant_shapes(
 
     Args:
         element: IFC entity (IfcWall or similar)
-        model: IFC model instance
         seen: set of already processed express IDs (cycle guard)
 
     Returns:
@@ -351,11 +310,11 @@ def _collect_descendant_shapes(
                     collected.append(mesh)
             except Exception:
                 pass
-            collected.extend(_collect_descendant_shapes(part, model, seen))
+            collected.extend(_collect_descendant_shapes(part, seen))
     return collected
 
 
-def _get_composed_body_mesh(element: Any, model: Any) -> trimesh.Trimesh | None:
+def _get_composed_body_mesh(element: Any) -> trimesh.Trimesh | None:
     """
     Builds a composed mesh from all aggregated children of an element.
 
@@ -363,12 +322,11 @@ def _get_composed_body_mesh(element: Any, model: Any) -> trimesh.Trimesh | None:
 
     Args:
         element: IFC entity (IfcWall or similar)
-        model: IFC model instance
 
     Returns:
         Merged trimesh or None if no children with geometry found
     """
-    children = _collect_descendant_shapes(element, model, set())
+    children = _collect_descendant_shapes(element, set())
     if not children:
         return None
     verts_list, faces_list = zip(*children, strict=True)
@@ -554,7 +512,11 @@ def _get_element_centroid(
             continue
 
     # All context types failed → fallback: bbox iterator
-    # (also works for Curve2D, Axis, etc. without a 3D mesh)
+    # (also works for Curve2D, Axis, etc. without a 3D mesh).
+    # Limitation: the bbox rectangle is world-axis-aligned, so for rotated
+    # elements P1-P6 are an approximation (the front/back split in
+    # _get_footprint_points runs along the placement-local axis); P7 (the
+    # bbox center) stays correct for centrally symmetric shapes.
     try:
         settings = ifcopenshell.geom.settings()
         settings.set("use-world-coords", True)
@@ -599,7 +561,7 @@ def _get_element_centroid(
     # === NEW: fallback for IfcRelAggregates children (composed geometry) ===
     if model is not None:
         try:
-            composed = _get_composed_body_mesh(element, model)
+            composed = _get_composed_body_mesh(element)
             if composed is not None and len(composed.faces) > 0:
                 vertices = composed.vertices
                 min_z = float(vertices[:, 2].min())
@@ -666,7 +628,9 @@ def _get_footprint_points(
         - P7: centroid (center point)
 
     Raises:
-        ValueError: When the bottom vertices are not exactly 4.
+        ValueError: When the bottom vertices are not exactly 4, or when the
+            footprint is degenerate (every bottom vertex projects to the same
+            position along the front axis, e.g. a zero-thickness footprint).
     """
     if len(bottom_vertices) < 4:
         raise ValueError(
@@ -675,7 +639,7 @@ def _get_footprint_points(
         )
 
     # 1. Compute the full placement matrix
-    full_matrix = _get_placement_matrix(placement)
+    full_matrix = _placement_matrix(placement)
 
     # 2. Inverse matrix for world → local transform
     inv_matrix = np.linalg.inv(full_matrix)
@@ -714,6 +678,16 @@ def _get_footprint_points(
     projections = local_verts_array @ axis
     front_mask = projections > projections.mean()
     back_mask = ~front_mask
+
+    # Zero-thickness footprint: every vertex projects to the same value, so
+    # one side would be empty and the argmin/argmax below would fail with a
+    # raw numpy error. Raise a documented ValueError instead; the per-element
+    # error handling reports it (parity between door and wall branches).
+    if not front_mask.any() or not back_mask.any():
+        raise ValueError(
+            "degenerate footprint: bottom vertices do not span both sides "
+            "of the front axis"
+        )
 
     # Left/right for the observer looking along the front axis: the world
     # lateral axis is the front direction crossed with world up (the
@@ -784,16 +758,26 @@ async def get_element_creation_position_door(
     space_refs = inputs.space_express_ids
     selection_active = not is_center and space_refs is not None
     space_ids_by_slug: dict[str, set[int]] = {}
-    if selection_active and space_refs is not None:
+    if space_refs is not None and not is_center:
         space_ids_by_slug = bound_space_ids_by_slug(
             space_refs, node="get_element_creation_position_door"
         )
     boundary_maps: dict[str, dict[int, list[tuple[Any, np.ndarray]]]] = {}
+    # Per-run memo of wall bottom vertices keyed by (slug, wall id): many
+    # doors share one host wall, and the footprint derivation behind it is
+    # not covered by the geometry cache.
+    wall_footprint_cache: dict[tuple[str, int], np.ndarray | None] = {}
+    # Per-run memo of the adjacent spaces' plan footprints ((slug, space id) ->
+    # footprint, None when the space has no cached mesh): several openings of
+    # one space project it only once.
+    space_footprint_cache: dict[tuple[str, int], BaseGeometry | None] = {}
 
     elements = []
     errors: list[ElementPositionError] = []
 
-    def _record_error(element_type: str | None, reason: str) -> None:
+    def _record_error(
+        element_ref: ElementRef, element_type: str | None, reason: str
+    ) -> None:
         """Collect one failure; the element is omitted from `elements`."""
         errors.append(
             ElementPositionError(
@@ -804,14 +788,27 @@ async def get_element_creation_position_door(
             )
         )
 
-    for element_ref in parse_element_refs(
-        inputs.express_ids, node="get_element_creation_position_door"
-    ):
+    for raw_reference in inputs.express_ids:
+        try:
+            element_ref = parse_element_ref(
+                raw_reference, node="get_element_creation_position_door"
+            )
+        except ValueError as exc:
+            # A malformed reference becomes a per-element error entry instead of
+            # aborting the whole run: each input is parsed on its own, so one
+            # bad string no longer fails every other element.
+            _record_error(
+                ElementRef(reference=raw_reference, slug="", express_id=0),
+                None,
+                str(exc),
+            )
+            continue
+
         try:
             model = context.resolve_model(element_ref.slug)
             entity = model.by_id(element_ref.express_id)
         except (RuntimeError, ValueError):
-            _record_error(None, "element not found")
+            _record_error(element_ref, None, "element not found")
             continue
 
         placement = getattr(entity, "ObjectPlacement", None)
@@ -839,15 +836,20 @@ async def get_element_creation_position_door(
                     context.geometry_cache,
                     door_to_opening_map,
                     opening_to_wall_map,
+                    wall_footprint_cache,
                 )
             except ValueError as exc:
                 # Degenerate clipped/opening geometry (e.g. a wall clip that
                 # leaves fewer than 4 bottom vertices): report it per element
                 # instead of failing the whole run.
-                _record_error(_element_type_label(entity), str(exc))
+                _record_error(element_ref, _element_type_label(entity), str(exc))
                 continue
             if position is None:
-                _record_error(_element_type_label(entity), "no tessellatable geometry")
+                _record_error(
+                    element_ref,
+                    _element_type_label(entity),
+                    "no tessellatable geometry",
+                )
                 continue
             elements.append(
                 _position_result(
@@ -870,7 +872,9 @@ async def get_element_creation_position_door(
             # Get opening from pre-built map (O(1) lookup)
             opening = door_to_opening_map.get(entity.id())
             if opening is None:
-                _record_error(element_type, "door has no associated opening")
+                _record_error(
+                    element_ref, element_type, "door has no associated opening"
+                )
                 continue
 
             centroid, bottom_vertices, min_z = _get_element_centroid(
@@ -881,7 +885,7 @@ async def get_element_creation_position_door(
                 geometry_cache=context.geometry_cache,
             )
             if centroid is None or bottom_vertices is None or min_z is None:
-                _record_error(element_type, "no tessellatable geometry")
+                _record_error(element_ref, element_type, "no tessellatable geometry")
                 continue
 
             # For openings with 4+ vertices, support all 7 points (P1-P7)
@@ -896,12 +900,12 @@ async def get_element_creation_position_door(
                     wall = opening_to_wall_map.get(opening.id())
                     wall_bottom_vertices = None
                     if wall is not None:
-                        _, wall_bottom_vertices, _ = _get_element_centroid(
+                        wall_bottom_vertices = _wall_bottom_vertices_cached(
                             wall,
-                            return_bottom_vertices=True,
-                            model=model,
-                            slug=element_ref.slug,
-                            geometry_cache=context.geometry_cache,
+                            element_ref.slug,
+                            model,
+                            context.geometry_cache,
+                            wall_footprint_cache,
                         )
 
                     thickness_info = _get_thickness_info(
@@ -942,14 +946,19 @@ async def get_element_creation_position_door(
                             # Neither the door nor the opening void carries a
                             # space boundary: the side cannot be resolved.
                             _record_error(
-                                element_type, "no adjacent space bounds this door"
+                                element_ref,
+                                element_type,
+                                "no adjacent space bounds this door",
                             )
                             continue
                         side_specs = _resolve_space_sides(
+                            context,
+                            element_ref.slug,
                             bottom_vertices,
                             boundaries,
                             space_ids,
                             opening.ObjectPlacement,
+                            space_footprint_cache,
                         )
                         if not side_specs:
                             # Room-side filter: no bound space matches the
@@ -961,10 +970,31 @@ async def get_element_creation_position_door(
                     # === End adjacent-space side selection ===
 
                     for front_axis, selected_surface, space in side_specs:
+                        if front_axis is None:
+                            # Default case (no space selection): anchor P1/P2 to
+                            # the positive Y-axis of the DOOR's placement instead
+                            # of the opening's. The door's Y is only meaningful as
+                            # a front/back split when it runs (near-)parallel to
+                            # the opening's through-wall axis; otherwise the split
+                            # would be a guess and the element is skipped (parity
+                            # with the space-selection guard).
+                            if not _door_axis_parallel_to_opening(entity, opening):
+                                _record_error(
+                                    element_ref,
+                                    element_type,
+                                    "door direction not parallel to opening",
+                                )
+                                continue
+                            ref_placement = entity.ObjectPlacement
+                        else:
+                            # Space selection stays anchored to the opening.
+                            ref_placement = opening.ObjectPlacement
                         all_points = _get_footprint_points(
-                            bottom_vertices, opening.ObjectPlacement, front_axis
+                            bottom_vertices, ref_placement, front_axis
                         )
-                        position = all_points.get(settings.point_index, centroid)
+                        # _get_footprint_points always returns keys 1-7 and
+                        # point_index is a Literal[1..7]: direct lookup.
+                        position = all_points[settings.point_index]
                         elements.append(
                             _position_result(
                                 element_type,
@@ -977,12 +1007,12 @@ async def get_element_creation_position_door(
                             )
                         )
                 except ValueError as exc:
-                    _record_error(element_type, str(exc))
+                    _record_error(element_ref, element_type, str(exc))
                     continue
             elif len(bottom_vertices) < 4:
-                _record_error(element_type, "fewer than 4 bottom vertices")
+                _record_error(element_ref, element_type, "fewer than 4 bottom vertices")
             else:
-                _record_error(element_type, "no object placement")
+                _record_error(element_ref, element_type, "no object placement")
 
         elif entity.is_a("IfcWall"):
             element_type = "IfcWall"
@@ -994,52 +1024,66 @@ async def get_element_creation_position_door(
                 geometry_cache=context.geometry_cache,
             )
             if centroid is None or bottom_vertices is None or min_z is None:
-                _record_error(element_type, "no tessellatable geometry")
+                _record_error(element_ref, element_type, "no tessellatable geometry")
                 continue
 
             if len(bottom_vertices) >= 4 and entity.ObjectPlacement:
-                # === Adjacent-space side selection ===
-                if space_ids is not None:
-                    if element_ref.slug not in boundary_maps:
-                        boundary_maps[element_ref.slug] = build_space_boundary_map(
-                            model
+                try:
+                    # === Adjacent-space side selection ===
+                    if space_ids is not None:
+                        if element_ref.slug not in boundary_maps:
+                            boundary_maps[element_ref.slug] = build_space_boundary_map(
+                                model
+                            )
+                        boundaries = boundary_maps[element_ref.slug].get(
+                            entity.id(), []
                         )
-                    boundaries = boundary_maps[element_ref.slug].get(entity.id(), [])
-                    side_specs = _resolve_space_sides(
-                        bottom_vertices,
-                        boundaries,
-                        space_ids,
-                        entity.ObjectPlacement,
-                    )
-                    if not side_specs:
-                        continue
-                else:
-                    side_specs = [(None, None, None)]
-                # === End adjacent-space side selection ===
+                        side_specs = _resolve_space_sides(
+                            context,
+                            element_ref.slug,
+                            bottom_vertices,
+                            boundaries,
+                            space_ids,
+                            entity.ObjectPlacement,
+                            space_footprint_cache,
+                        )
+                        if not side_specs:
+                            continue
+                    else:
+                        side_specs = [(None, None, None)]
+                    # === End adjacent-space side selection ===
 
-                for front_axis, selected_surface, space in side_specs:
-                    all_points = _get_footprint_points(
-                        bottom_vertices, entity.ObjectPlacement, front_axis
-                    )
-                    position = all_points.get(settings.point_index, centroid)
-                    elements.append(
-                        _position_result(
-                            element_type,
-                            element_ref,
-                            settings.point_index,
-                            position,
-                            rotation,
-                            selected_surface,
-                            space,
+                    for front_axis, selected_surface, space in side_specs:
+                        all_points = _get_footprint_points(
+                            bottom_vertices, entity.ObjectPlacement, front_axis
                         )
-                    )
+                        position = all_points[settings.point_index]
+                        elements.append(
+                            _position_result(
+                                element_type,
+                                element_ref,
+                                settings.point_index,
+                                position,
+                                rotation,
+                                selected_surface,
+                                space,
+                            )
+                        )
+                except ValueError as exc:
+                    # Degenerate geometry (e.g. a zero-thickness footprint):
+                    # report it per element instead of failing the whole run
+                    # (parity with the door branch).
+                    _record_error(element_ref, element_type, str(exc))
+                    continue
             elif len(bottom_vertices) < 4:
-                _record_error(element_type, "fewer than 4 bottom vertices")
+                _record_error(element_ref, element_type, "fewer than 4 bottom vertices")
             else:
-                _record_error(element_type, "no object placement")
+                _record_error(element_ref, element_type, "no object placement")
 
         else:
-            _record_error(_element_type_label(entity), "unsupported element type")
+            _record_error(
+                element_ref, _element_type_label(entity), "unsupported element type"
+            )
             continue
 
     return GetElementCreationPositionDoorResult(elements=elements, errors=errors)
@@ -1052,10 +1096,13 @@ _SideSpec: TypeAlias = tuple[np.ndarray | None, Literal["front", "back"] | None,
 
 
 def _resolve_space_sides(
+    context: ExecutionContext,
+    slug: str,
     bottom_vertices: np.ndarray,
     boundaries: list[tuple[Any, np.ndarray]],
     space_ids: set[int],
     placement: Any,
+    footprint_cache: dict[tuple[str, int], BaseGeometry | None] | None = None,
 ) -> list[_SideSpec]:
     """The placement-local front axis per host side the given spaces bound.
 
@@ -1069,21 +1116,78 @@ def _resolve_space_sides(
 
     The reference axis is the footprint's short (thickness) axis from an SVD of
     the bottom vertices; the space's boundary normal votes for a side when
-    parallel to it.
+    parallel to it. A geometric verdict from the space's own plan footprint
+    (:func:`resolve_sides_by_geometry`) overrides that vote per space when it
+    has one — the boundary normal is not universally reliable (some exports
+    store it pointing away from the space). Spaces without a geometry verdict
+    keep the normal-based side (fallback).
     """
     centered = bottom_vertices - bottom_vertices.mean(axis=0)
     _U, _S, Vh = np.linalg.svd(centered, full_matrices=False)
     axis = Vh[1]  # the footprint's short (thickness) axis
+    long_axis = Vh[0]  # the footprint's long (width) axis
+    center = bottom_vertices.mean(axis=0)
+    along_axis = centered @ axis
+    along_long = centered @ long_axis
+    half_thickness = float((along_axis.max() - along_axis.min()) / 2.0)
+    half_width = float((along_long.max() - along_long.min()) / 2.0)
 
     sides = resolve_facing_sides(boundaries, space_ids, axis)
-    to_local = _get_placement_matrix(placement)[:3, :3].T
+    geometric = resolve_sides_by_geometry(
+        context,
+        slug,
+        boundaries,
+        space_ids,
+        axis,
+        long_axis,
+        center,
+        half_width,
+        half_thickness,
+        footprint_cache,
+    )
+    to_local = _placement_matrix(placement)[:3, :3].T
     resolved: list[_SideSpec] = []
+    decided: set[int] = set()
     for direction, space in sides:
+        space_id = space.id()
+        if space_id not in decided and space_id in geometric:
+            # The space's own geometry overrides the boundary normal's vote.
+            # Each space is decided once: a pathological space bounding both
+            # sides keeps its normal-based sides (the geometry verdict would
+            # otherwise collapse both entries onto one direction).
+            direction = geometric[space_id]
+            decided.add(space_id)
         local = to_local @ direction
         if abs(float(local[1])) < _LOCAL_Y_PARALLEL_COS:
             return []
         resolved.append((local, "front", space))
     return resolved
+
+
+def _door_axis_parallel_to_opening(door: Any, opening: Any) -> bool:
+    """Whether the door's placement-local +Y runs (near-)parallel to the opening's.
+
+    Both world directions are derived from each element's placement hierarchy.
+    ``abs(...)`` accepts parallel and anti-parallel alike (the front/back split
+    direction is axis-aligned, its sign only flips which side is 'front'),
+    mirroring the existing :data:`_LOCAL_Y_PARALLEL_COS` guard used by the
+    space-selection path. A degenerate/zero direction, or a pair strongly tilted
+    against one another, returns False so the caller skips the element rather
+    than guessing a diagonal front/back cut of the opening footprint.
+    """
+    door_y = _placement_matrix(getattr(door, "ObjectPlacement", None))[
+        :3, :3
+    ] @ np.array([0.0, 1.0, 0.0])
+    opening_y = _placement_matrix(getattr(opening, "ObjectPlacement", None))[
+        :3, :3
+    ] @ np.array([0.0, 1.0, 0.0])
+
+    n_door = float(np.linalg.norm(door_y))
+    n_opening = float(np.linalg.norm(opening_y))
+    if n_door < 1e-10 or n_opening < 1e-10:
+        return False
+    similarity = float(np.dot(door_y, opening_y) / (n_door * n_opening))
+    return abs(similarity) >= _LOCAL_Y_PARALLEL_COS
 
 
 def _position_result(
@@ -1122,6 +1226,33 @@ def _element_type_label(entity: Any) -> str:
     return entity.is_a()
 
 
+def _wall_bottom_vertices_cached(
+    wall: Any,
+    slug: str,
+    model: Any,
+    geometry_cache: dict[str, trimesh.Trimesh] | None,
+    cache: dict[tuple[str, int], np.ndarray | None],
+) -> np.ndarray | None:
+    """Wall bottom vertices with a per-run memo (many doors share a wall).
+
+    The geometry cache already avoids re-tessellating, but the footprint
+    derivation (bottom mask, OBB corner extraction) repeats for every door
+    hosted by the same wall. ``None`` is cached too, so walls without
+    geometry are not retried.
+    """
+    key = (slug, wall.id())
+    if key not in cache:
+        _, wall_bottom_vertices, _ = _get_element_centroid(
+            wall,
+            return_bottom_vertices=True,
+            model=model,
+            slug=slug,
+            geometry_cache=geometry_cache,
+        )
+        cache[key] = wall_bottom_vertices
+    return cache[key]
+
+
 def _center_position(
     entity: Any,
     model: Any,
@@ -1129,6 +1260,7 @@ def _center_position(
     geometry_cache: dict[str, trimesh.Trimesh] | None,
     door_to_opening_map: dict[int, Any],
     opening_to_wall_map: dict[int, Any],
+    wall_footprint_cache: dict[tuple[str, int], np.ndarray | None] | None = None,
 ) -> list[float] | None:
     """The center-mode (P7) position for one element.
 
@@ -1158,12 +1290,10 @@ def _center_position(
         wall = opening_to_wall_map.get(opening.id())
         wall_bottom_vertices = None
         if wall is not None:
-            _, wall_bottom_vertices, _ = _get_element_centroid(
-                wall,
-                return_bottom_vertices=True,
-                model=model,
-                slug=slug,
-                geometry_cache=geometry_cache,
+            if wall_footprint_cache is None:
+                wall_footprint_cache = {}
+            wall_bottom_vertices = _wall_bottom_vertices_cached(
+                wall, slug, model, geometry_cache, wall_footprint_cache
             )
 
         thickness_info = _get_thickness_info(bottom_vertices, wall_bottom_vertices)
@@ -1174,7 +1304,7 @@ def _center_position(
             )
 
         all_points = _get_footprint_points(bottom_vertices, placement)
-        return all_points.get(7, centroid)
+        return all_points[7]
 
     return centroid
 
@@ -1191,40 +1321,6 @@ class ThicknessInfo:
     opening_thickness: float
     wall_thickness: float | None
     needs_clipping: bool
-
-
-def _get_element_thickness_direct(bottom_vertices: np.ndarray) -> float:
-    """
-    Computes thickness directly from bottom vertices in world space.
-    Uses SVD to determine the wall orientation.
-    Thickness = actual extent along the thickness axis (not the SVD singular value!).
-
-    Args:
-        bottom_vertices: N x 3 array of bottom vertices in world coordinates
-
-    Returns:
-        Thickness in meters (always >= 0). Returns 0.0 if insufficient vertices.
-    """
-    if len(bottom_vertices) < 3:
-        return 0.0
-
-    try:
-        # SVD for axis determination
-        center = bottom_vertices.mean(axis=0)
-        centered = bottom_vertices - center
-        _U, _S, Vh = np.linalg.svd(centered, full_matrices=False)
-
-        # Vh[0] = long axis, Vh[1] = thickness axis
-        thickness_axis = Vh[1]
-
-        # Actual thickness = projection of all vertices onto the thickness axis
-        projections = centered @ thickness_axis
-        thickness = float(projections.max() - projections.min())
-
-        return max(0.0, thickness)
-
-    except Exception:
-        return 0.0
 
 
 def _get_thickness_info(
@@ -1253,14 +1349,29 @@ def _get_thickness_info(
             needs_clipping=False,
         )
 
-    # Compute wall thickness (SVD on wall bottom)
-    wall_thickness = _get_element_thickness_direct(wall_bottom_vertices)
+    if len(wall_bottom_vertices) < 3:
+        # Degenerate wall footprint (1-2 bottom vertices): no reliable
+        # thickness axis — a single vertex even leaves the SVD's Vh without
+        # a second row (Vh[1] would be out of bounds and crash the run).
+        # Route to the documented per-element error instead: needs_clipping
+        # sends the element through the clip step, which raises the
+        # ValueError for walls with fewer than 4 vertices.
+        return ThicknessInfo(
+            opening_thickness=0.0,
+            wall_thickness=0.0,
+            needs_clipping=True,
+        )
 
-    # Determine wall thickness axis (SVD on wall bottom)
+    # One SVD serves both the wall thickness and the thickness axis: Vh[1] is
+    # the thickness axis, and the wall thickness is the extent of the wall
+    # vertices projected onto it.
     wall_center = wall_bottom_vertices.mean(axis=0)
     wall_centered = wall_bottom_vertices - wall_center
     _U, _S, Vh = np.linalg.svd(wall_centered, full_matrices=False)
     thickness_axis = Vh[1]
+
+    wall_projections = wall_centered @ thickness_axis
+    wall_thickness = max(0.0, float(wall_projections.max() - wall_projections.min()))
 
     # Project opening extent onto the wall thickness axis
     opening_centered = opening_bottom_vertices - wall_center

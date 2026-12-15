@@ -4,7 +4,7 @@ description: Retrieves footprint points (P1-P7) of IFC door openings for element
 categories: IFC, Geometry
 ---
 
-The `get_element_creation_position_door` node extracts footprint points from the footprint of IFC door openings. It uses each opening's `ObjectPlacement` to calculate world coordinates at bottom elevation.
+The `get_element_creation_position_door` node extracts footprint points from the footprint of IFC door openings. It uses each opening's `ObjectPlacement` to calculate world coordinates at bottom elevation; in the default (unbound) case a **door** anchors its front/back split to the **door's** positive local Y-axis, falling back to the opening axis only when the door direction is not (near-)parallel to the opening's through-wall axis (the element is then skipped).
 
 When **Space express IDs** are bound, the points describe the side facing the matched adjacent space instead of the placement-based default: P1–P6 move to the space-facing side. Spaces on both sides yield one entry per side. **Center mode (P7) is fully independent of the space input**: it always returns exactly one centroid entry per element — no filtering, no per-side duplication.
 
@@ -38,7 +38,7 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 - P7: Centroid (geometric center)
 - P1-P6 require at least 4 bottom vertices; fewer yield an error entry in side modes (P7 still works from the centroid)
 - For >4 bottom vertices: OBB-based (Oriented Bounding Box) corner finding
-- "Front" is the opening direction (the placement's local +Y); with a bound space input it is the side facing the matched adjacent space (P1–P6 only, one entry per side when spaces lie on both sides)
+- "Front" is the placement's local +Y; for a **door** without a bound space input this is the **door's** positive Y-axis (its placement), falling back to the opening's axis only when the door direction is not (near-)parallel to the opening's through-wall axis — in which case the element is skipped. For a **wall**, and in the opening-referenced default, "Front" is the opening direction (the placement's local +Y). With a bound space input it is the side facing the matched adjacent space (P1–P6 only, one entry per side when spaces lie on both sides), anchored to the opening.
 
 ## Settings
 
@@ -88,7 +88,7 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 | `express_id` | `str` | The qualified element reference (`<slug>:expr:<id>`) that could not be processed. |
 | `element_type` | `str \| None` | IFC entity type when the element could be resolved; None for unknown references. |
 | `point_index` | `int` | The requested footprint point (1-7). |
-| `error` | `str` | Why the element was skipped: `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `no adjacent space bounds this door` (space-side resolution), `no tessellatable geometry`, `fewer than 4 bottom vertices` or `no object placement`. Wall-clipping and footprint failures carry the underlying reason, e.g. `footprint points need at least 4 bottom vertices, got 3`. |
+| `error` | `str` | Why the element was skipped: `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `no adjacent space bounds this door` (space-side resolution), `door direction not parallel to opening` (default door-placement split), `no tessellatable geometry`, `fewer than 4 bottom vertices` or `no object placement`. Wall-clipping and footprint failures carry the underlying reason, e.g. `footprint points need at least 4 bottom vertices, got 3`. |
 
 ## Example
 
@@ -173,7 +173,7 @@ selection is skipped entirely. The steps below describe the side-point path:
 1. Load each `IfcDoor` entity by express ID and find the associated `IfcOpeningElement` via `IfcRelFillsElement` relation
 2. Find associated wall via `IfcRelVoidsElement` relation (for thickness detection only; the host wall is never used for space-boundary resolution)
 3. Tessellate 3D geometry of the opening and extract bottom vertices (minimum Z elevation)
-4. For 4+ bottom vertices: Transform vertices to local coordinate system, use the front axis (local +Y, or the space-facing direction when spaces are bound) as front/back separator, assign P1-P4 via the world lateral axis (left/right of an observer looking along the front axis), calculate P5-P6 midpoints and P7 centroid
+4. For 4+ bottom vertices: Transform vertices to local coordinate system, use the front axis (the **door's** positive local +Y without a bound space input, the opening's local +Y otherwise, or the space-facing direction when spaces are bound) as front/back separator, assign P1-P4 via the world lateral axis (left/right of an observer looking along the front axis), calculate P5-P6 midpoints and P7 centroid
 5. For >4 bottom vertices: Calculate OBB (Oriented Bounding Box) and determine 4 extreme corners via min/max
 6. Thickness Detection: Compare opening and wall thickness, clip opening vertices to wall bounds (>1% tolerance, placement-aligned)
 7. Fewer than 4 bottom vertices or a missing `ObjectPlacement` produce an error entry instead of a result (no centroid fallback)
@@ -183,9 +183,10 @@ selection is skipped entirely. The steps below describe the side-point path:
 ## Notes
 
 - All express IDs in the input list are processed
-- **Error reporting:** elements that cannot be processed are reported in `errors` (with a reason) and omitted from `elements`: unknown references, unsupported element types (side modes), doors without associated openings, doors with no space boundary at door/opening/wall level (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (boundaries exist but no matching bound space) remains an intentional silent skip. A degenerate wall clip (fewer than 4 resulting bottom vertices) or a host wall that cannot be clipped is reported per element with the underlying reason instead of failing the entire run
+- **Error reporting:** elements that cannot be processed are reported in `errors` (with a reason) and omitted from `elements`: unknown references, unsupported element types (side modes), doors without associated openings, doors with no space boundary at door or opening level (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (boundaries exist but no matching bound space) remains an intentional silent skip. A degenerate wall clip (fewer than 4 resulting bottom vertices) or a host wall that cannot be clipped is reported per element with the underlying reason instead of failing the entire run
 - **P1-P6:** Require at least 4 bottom vertices
-- **P7:** Available for all elements with geometry (including openings with 3 bottom vertices)
+- **P7:** Available for all elements with geometry (including openings with 3 bottom vertices). A door whose hosting opening degenerates to fewer than 4 bottom vertices during wall-clipping is still a per-element error, even in center mode
+- **Geometry fallback:** If tessellation fails for every context type, P1–P6 are derived from the world-axis-aligned bounding-box rectangle — an approximation for rotated elements; P7 (bbox center) stays correct for centrally symmetric shapes
 - The algorithm supports IFC2x3 and IFC4 schemas
 - Full 3D rotation is supported via placement matrix calculation
 - Corner points run clockwise starting from P1, the left corner of the front side (observer looking along the front direction / toward the bound space)

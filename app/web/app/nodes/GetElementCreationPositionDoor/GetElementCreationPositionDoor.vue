@@ -176,9 +176,31 @@ const ERROR_REASON_KEYS: Record<string, string> = {
   'no object placement': 'node.getElementCreationPositionDoor.errorReasons.noObjectPlacement',
 }
 
+// Dynamic reasons (str(exc) from the runner) carry per-element counts and
+// vary in wording; map them by prefix to a generic localized message
+// instead of showing raw English. Most specific prefix first.
+const ERROR_REASON_PREFIXES: [string, string][] = [
+  [
+    'degenerate footprint',
+    'node.getElementCreationPositionDoor.errorReasons.degenerateFootprint',
+  ],
+  [
+    'Wall must have at least 4 bottom vertices',
+    'node.getElementCreationPositionDoor.errorReasons.wallClipFailed',
+  ],
+  [
+    'footprint points',
+    'node.getElementCreationPositionDoor.errorReasons.footprintVertices',
+  ],
+]
+
 function errorReason(error: string): string {
-  const key = ERROR_REASON_KEYS[error]
-  return key ? t(key) : error
+  const exact = ERROR_REASON_KEYS[error]
+  if (exact) {
+    return t(exact)
+  }
+  const prefix = ERROR_REASON_PREFIXES.find(([text]) => error.startsWith(text))
+  return prefix ? t(prefix[1]) : error
 }
 </script>
 

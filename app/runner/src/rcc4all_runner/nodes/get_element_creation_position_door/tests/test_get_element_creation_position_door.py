@@ -25,9 +25,7 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
     _extract_4_corners,  # pyright: ignore[reportPrivateUsage]
     _get_composed_body_mesh,  # pyright: ignore[reportPrivateUsage]
     _get_element_centroid,  # pyright: ignore[reportPrivateUsage]
-    _get_element_thickness_direct,  # pyright: ignore[reportPrivateUsage]
     _get_footprint_points,  # pyright: ignore[reportPrivateUsage]
-    _get_placement_matrix,  # pyright: ignore[reportPrivateUsage]
     _get_rotation_angles,  # pyright: ignore[reportPrivateUsage]
     _get_thickness_info,  # pyright: ignore[reportPrivateUsage]
     _line_intersection_2d,  # pyright: ignore[reportPrivateUsage]
@@ -35,7 +33,11 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
     _sort_polygon_ccw,  # pyright: ignore[reportPrivateUsage]
     get_element_creation_position_door,
 )
-from rcc4all_runner.util.geometry import build_geometry_cache
+from rcc4all_runner.util.geometry import (
+    GEOMETRY_LIBRARY,
+    build_geometry_cache,
+    reshape_flat,
+)
 from rcc4all_runner.util.openings import build_opening_to_wall_map
 from rcc4all_runner.util.references import expr_key
 from rcc4all_runner.util.spaces import (
@@ -209,6 +211,48 @@ def test_get_element_creation_position_door_mixed_valid_invalid(
     # The invalid IDs are reported as errors
     assert len(result.errors) == 2
     assert all(error.error == "element not found" for error in result.errors)
+
+
+def test_get_element_creation_position_door_malformed_reference_errors_per_element(
+    context: ExecutionContext,
+) -> None:
+    """A malformed reference is a per-element error entry, not a whole-run abort.
+
+    Previously ``parse_element_refs`` parsed the entire list up front and raised
+    on the first bad reference, failing the whole run. Now each input is parsed
+    on its own, so a bad string is recorded as an error while valid IDs still
+    resolve.
+    """
+    door = context.ifc_model.by_type("IfcDoor")[0]
+    valid_id = door.id()
+
+    result = asyncio.run(
+        get_element_creation_position_door(
+            GetElementCreationPositionDoorSettings(point_index=7),
+            GetElementCreationPositionDoorInputs(
+                express_ids=[
+                    "main:expr:abc",  # malformed ID portion
+                    f"main:expr:{valid_id}",  # valid -> still processed
+                    "gen:12345",  # not an IFC element reference
+                ]
+            ),
+            context,
+        )
+    )
+
+    # The valid element is still processed.
+    assert len(result.elements) == 1
+    assert result.elements[0].express_id == f"main:expr:{valid_id}"
+
+    # Both malformed/non-element inputs become per-element error entries.
+    assert len(result.errors) == 2
+    assert all(error.element_type is None for error in result.errors)
+    for error in result.errors:
+        assert error.error  # a non-empty reason is recorded
+    assert [error.express_id for error in result.errors] == [
+        "main:expr:abc",
+        "gen:12345",
+    ]
 
 
 def test_get_element_creation_position_door_not_a_door(
@@ -628,38 +672,6 @@ class TestRoundPosition:
         assert result == [-1.235, -3.0, 0.0]
 
 
-class TestGetPlacementMatrix:
-    """Tests for _get_placement_matrix helper function."""
-
-    def test_get_placement_matrix_none_returns_identity(self) -> None:
-        """Test that None placement returns 4x4 identity matrix."""
-        matrix = _get_placement_matrix(None)
-        assert matrix.shape == (4, 4)
-        np.testing.assert_array_almost_equal(matrix, np.eye(4))
-
-    def test_get_placement_matrix_simple_placement(
-        self, context: ExecutionContext
-    ) -> None:
-        """Test matrix extraction from a simple IfcLocalPlacement."""
-        door = context.ifc_model.by_type("IfcDoor")[0]
-        if door.ObjectPlacement:
-            matrix = _get_placement_matrix(door.ObjectPlacement)
-            assert matrix.shape == (4, 4)
-            # Last row should be [0, 0, 0, 1] for homogeneous transform
-            np.testing.assert_array_almost_equal(matrix[3], [0, 0, 0, 1])
-
-    def test_get_placement_matrix_invalid_placement(self) -> None:
-        """Test handling of non-IfcLocalPlacement objects."""
-
-        class MockPlacement:
-            def is_a(self, type_name: str) -> bool:
-                return False
-
-        matrix = _get_placement_matrix(MockPlacement())
-        assert matrix.shape == (4, 4)
-        np.testing.assert_array_almost_equal(matrix, np.eye(4))
-
-
 class TestExtract4Corners:
     """Tests for _extract_4_corners helper function (PCA/OBB-based corner extraction)."""
 
@@ -837,58 +849,65 @@ class TestGetFootprintPoints:
         with pytest.raises(ValueError, match="at least 4 bottom vertices"):
             _get_footprint_points(vertices, None)
 
+    def test_get_footprint_points_degenerate_footprint_raises(self) -> None:
+        """A zero-thickness footprint raises the documented ValueError.
 
-class TestGetElementThicknessDirect:
-    """Tests for _get_element_thickness_direct helper function."""
-
-    def test_get_element_thickness_direct_rectangular_wall(self) -> None:
-        """Test thickness calculation for rectangular wall."""
+        All four vertices sit on one line parallel to the front axis (the
+        default local +Y), so every vertex projects to the same value: one
+        side would be empty and the front/back argmin/argmax would fail with
+        a raw numpy error. The guard raises instead, and the per-element
+        error handling reports it.
+        """
         vertices = np.array(
             [
-                [0, 0, 0],
-                [5, 0, 0],
-                [5, 0.24, 0],
-                [0, 0.24, 0],
+                [0, 0.5, 0],
+                [1, 0.5, 0],
+                [2, 0.5, 0],
+                [3, 0.5, 0],
             ]
         )
-        thickness = _get_element_thickness_direct(vertices)
-        assert thickness > 0.0
-        assert abs(thickness - 0.24) < 0.01
+        with pytest.raises(ValueError, match="degenerate footprint"):
+            _get_footprint_points(vertices, None)
 
-    def test_get_element_thickness_direct_insufficient_vertices(self) -> None:
-        """Test with <3 vertices returns 0.0."""
-        vertices = np.array(
-            [
-                [0, 0, 0],
-                [1, 0, 0],
-            ]
-        )
-        thickness = _get_element_thickness_direct(vertices)
-        assert thickness == 0.0
 
-    def test_get_element_thickness_direct_rotated_wall(self) -> None:
-        """Test thickness for rotated wall (SVD should find correct axis)."""
-        angle = np.pi / 6
-        rotation = np.array(
-            [
-                [np.cos(angle), -np.sin(angle)],
-                [np.sin(angle), np.cos(angle)],
-            ]
-        )
-        vertices = np.array(
-            [
-                [0, 0],
-                [5, 0],
-                [5, 0.24],
-                [0, 0.24],
-            ]
-        )
-        rotated = (rotation @ vertices.T).T
-        vertices_3d = np.column_stack([rotated, np.zeros(4)])
+class TestThicknessInfoDegenerateWall:
+    """Regression tests for the degenerate-wall guard in _get_thickness_info.
 
-        thickness = _get_element_thickness_direct(vertices_3d)
-        assert thickness > 0.0
-        assert abs(thickness - 0.24) < 0.01
+    A host wall with fewer than 3 bottom vertices used to crash the whole
+    run: the SVD's Vh has no second row for a single vertex, so Vh[1] raised
+    an uncaught IndexError. The guard routes such walls into the documented
+    per-element clip error instead (needs_clipping=True).
+    """
+
+    def test_single_bottom_vertex_routes_to_clipping(self) -> None:
+        """One bottom vertex: previously an IndexError crashed the run."""
+        opening = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.2, 0.0],
+                [0.0, 0.2, 0.0],
+            ]
+        )
+        wall = np.array([[0.5, 0.1, 0.0]])
+        info = _get_thickness_info(opening, wall)
+        assert info.needs_clipping
+        assert info.wall_thickness == 0.0
+
+    def test_two_bottom_vertices_route_to_clipping(self) -> None:
+        """Two bottom vertices: no reliable thickness axis either."""
+        opening = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.2, 0.0],
+                [0.0, 0.2, 0.0],
+            ]
+        )
+        wall = np.array([[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]])
+        info = _get_thickness_info(opening, wall)
+        assert info.needs_clipping
+        assert info.wall_thickness == 0.0
 
 
 class TestLineIntersection2d:
@@ -1083,11 +1102,11 @@ class TestMultilayerWallAggregates:
             ifcopenshell.geom.create_shape(settings, wall)  # pyright: ignore[reportArgumentType]
 
         # _collect_descendant_shapes finds all 4 children
-        children = _collect_descendant_shapes(wall, model, set())
+        children = _collect_descendant_shapes(wall, set())
         assert len(children) == 4
 
         # _get_composed_body_mesh creates a valid composed mesh
-        composed = _get_composed_body_mesh(wall, model)
+        composed = _get_composed_body_mesh(wall)
         assert composed is not None
         assert len(composed.faces) > 0
 
@@ -1104,13 +1123,15 @@ class TestMultilayerWallAggregates:
         model = ifcopenshell.open(str(ifc_path))
         wall = model.by_id(94031)
 
-        # Without model param: should fall back to Axis (line, <4 bottom vertices)
-        result_no_model = _get_element_centroid(
-            wall, return_bottom_vertices=True, model=None
+        # Without model param: the composed-mesh path is skipped, and this
+        # wall has no own Body geometry (its aggregated children carry it),
+        # so every fallback yields nothing. Pinned against the real model.
+        centroid_no_model, bottom_vertices_no_model, min_z_no_model = (
+            _get_element_centroid(wall, return_bottom_vertices=True, model=None)
         )
-        if result_no_model[1] is not None:
-            # Axis geometry gives a line, not a rectangle
-            assert len(result_no_model[1]) < 4  # or exactly 4 from BBox fallback
+        assert centroid_no_model is None
+        assert bottom_vertices_no_model is None
+        assert min_z_no_model is None
 
         # With model param: should get composed geometry from children
         centroid, bottom_vertices, min_z = _get_element_centroid(
@@ -1402,12 +1423,14 @@ def test_space_selection_bound_empty_list_skips_every_element(
 
 
 def test_space_selection_inert_without_bound_spaces(context: ExecutionContext) -> None:
-    """An unbound space input keeps the default (placement-based) side."""
+    """An unbound space input keeps the default (placement-based) side, which
+    for a door follows the door's positive Y-axis (here +X, anti-parallel to
+    the opening's -X axis) rather than the opening's axis."""
     result = _run_door_node(context, ["main:expr:28699"], None, 1)
 
     assert len(result.elements) == 1
     entry = result.elements[0]
-    assert entry.position == [2.537, -1.029, 0.0]
+    assert entry.position == [2.839, 0.971, 0.0]
     assert entry.selected_surface is None
     assert entry.adjacent_space_ref is None
 
@@ -1421,12 +1444,12 @@ def test_footprint_points_are_room_anchored_and_clockwise(
     opposite side — in every space scenario, including the unbound default."""
     # View direction per emitted side: from the door toward the bound space.
     # Model facts: space 33929 lies on the +X side of wall 28175, space 32910
-    # on the -X side; the unbound default uses the opening direction, which
-    # points toward -X for door 28699.
+    # on the -X side; the unbound default follows the door's positive Y-axis,
+    # which points toward +X for door 28699 (the opening's -X axis is ignored).
     views: dict[str | None, tuple[float, float]] = {
         "main:expr:33929": (1.0, 0.0),
         "main:expr:32910": (-1.0, 0.0),
-        None: (-1.0, 0.0),
+        None: (1.0, 0.0),
     }
 
     for space_refs in (
@@ -1476,6 +1499,41 @@ def test_footprint_points_are_room_anchored_and_clockwise(
                 assert float((p[index] - centroid) @ view) > 0
             for index in (3, 4, 6):
                 assert float((p[index] - centroid) @ view) < 0
+
+
+def test_door_axis_parallel_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The default door-placement split only runs when the door's positive Y-axis
+    runs (near-)parallel to the opening's through-wall axis; parallel and
+    anti-parallel are both accepted, a strongly tilted direction is rejected."""
+
+    def _fake_placement_matrix(placement: Any) -> np.ndarray:
+        # placement carries the Y-direction of the element's placement as a tuple.
+        m = np.eye(4)
+        m[0:3, 1] = np.asarray(placement, dtype=np.float64)
+        return m
+
+    monkeypatch.setattr(door_node_module, "_placement_matrix", _fake_placement_matrix)
+
+    class _Fake:
+        def __init__(self, vec: tuple[float, float, float]) -> None:
+            self.ObjectPlacement = vec
+
+    # Parallel (same direction)
+    assert door_node_module._door_axis_parallel_to_opening(
+        _Fake((1, 0, 0)), _Fake((1, 0, 0))
+    )
+    # Anti-parallel (180°): abs() accepts it, front/back just flips
+    assert door_node_module._door_axis_parallel_to_opening(
+        _Fake((1, 0, 0)), _Fake((-1, 0, 0))
+    )
+    # Perpendicular (90°): the split would be a guess -> rejected
+    assert not door_node_module._door_axis_parallel_to_opening(
+        _Fake((1, 0, 0)), _Fake((0, 1, 0))
+    )
+    # Degenerate zero vector -> rejected
+    assert not door_node_module._door_axis_parallel_to_opening(
+        _Fake((0, 0, 0)), _Fake((1, 0, 0))
+    )
 
 
 # =============================================================================
@@ -1877,3 +1935,112 @@ def test_side_mode_wall_clip_value_error_emits_per_door_error(
     error = result.errors[0]
     assert error.express_id == "main:expr:28699"
     assert error.error == "Wall must have at least 4 bottom vertices, got 2"
+
+
+# =============================================================================
+# GEOMETRIC SIDE RESOLUTION (flipped boundary normals)
+# =============================================================================
+# Model facts (CustomTestModel v3): door 37284 fills opening 37339 in wall
+# 37282, whose two faces lie at y = -4.129 (south) and y = -3.979 (north).
+# Office 46370 touches the opening's SOUTH face; storage room 46419 the NORTH
+# face. The model stores the boundary normals pointing AWAY from the rooms
+# (export anomaly: 18/162 door boundaries), so the normal vote puts the front
+# on the wrong side. With the spaces' meshes in the geometry cache, the
+# geometric resolver (resolve_sides_by_geometry) decides from the spaces' plan
+# footprints instead and corrects the side.
+
+
+def _tessellate_body(model: ifcopenshell.file, express_id: int) -> trimesh.Trimesh:
+    settings = ifcopenshell.geom.settings()
+    settings.set("use-world-coords", True)
+    settings.set("weld-vertices", True)
+    settings.set("context_types", ["Body"])  # pyright: ignore[reportArgumentType]
+    # create_shape's stubbed return is a union without .geometry; binding to Any
+    # mirrors the production helper (see get_element_creation_position_door.py).
+    shape: Any = ifcopenshell.geom.create_shape(
+        settings, model.by_id(express_id), geometry_library=GEOMETRY_LIBRARY
+    )
+    geometry = shape.geometry
+    return reshape_flat(geometry.verts, geometry.faces)
+
+
+@pytest.fixture(scope="module")
+def side_fix_meshes() -> dict[str, trimesh.Trimesh]:
+    """The wall, opening and both spaces' meshes, tessellated once per module."""
+    model = ifcopenshell.open(
+        str(TEST_DATA_DIR / "CustomTestModel-EscapeRouteAnalysis-ZDB-v3.ifc")
+    )
+    return {
+        expr_key("main", express_id): _tessellate_body(model, express_id)
+        for express_id in (37282, 37339, 46370, 46419)
+    }
+
+
+@pytest.fixture
+def side_fix_context(
+    test_model_with_door: ifcopenshell.file,
+    side_fix_meshes: dict[str, trimesh.Trimesh],
+) -> ExecutionContext:
+    return ExecutionContext(
+        ifc_model=test_model_with_door,
+        node_outputs={},
+        geometry_cache=dict(side_fix_meshes),
+    )
+
+
+def test_space_selection_geometry_overrides_flipped_normal_south_space(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """Door 37284 bound to office 46370 (south side): the boundary normal
+    points away from the room, so the normal vote faces north. The geometric
+    resolver decides from the space's footprint and faces south: P1-P4 follow
+    the corner convention (P1 = left corner looking toward the room, P1→P4
+    clockwise from above), P5/P6 the front/back edge midpoints."""
+    cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
+        (1, [0.888, -4.129, 3.4]),
+        (2, [-0.112, -4.129, 3.4]),
+        (3, [-0.112, -3.979, 3.4]),
+        (4, [0.888, -3.979, 3.4]),
+        (5, [0.388, -4.129, 3.4]),
+        (6, [0.388, -3.979, 3.4]),
+    ]
+    for point_index, expected in cases:
+        result = _run_door_node(
+            side_fix_context, ["main:expr:37284"], ["main:expr:46370"], point_index
+        )
+
+        assert len(result.elements) == 1
+        entry = result.elements[0]
+        assert entry.position == expected
+        assert entry.selected_surface == "front"
+        assert entry.adjacent_space_ref == "main:expr:46370"
+        assert entry.rotation is not None
+        assert entry.rotation.rotation_z == 180.0
+
+
+def test_space_selection_geometry_overrides_flipped_normal_north_space(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """The mirror case: storage room 46419 lies on the NORTH side; its
+    boundary normal points away too (south), so the normal vote faces south.
+    The geometric resolver faces north."""
+    cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
+        (1, [-0.112, -3.979, 3.4]),
+        (2, [0.888, -3.979, 3.4]),
+        (3, [0.888, -4.129, 3.4]),
+        (4, [-0.112, -4.129, 3.4]),
+        (5, [0.388, -3.979, 3.4]),
+        (6, [0.388, -4.129, 3.4]),
+    ]
+    for point_index, expected in cases:
+        result = _run_door_node(
+            side_fix_context, ["main:expr:37284"], ["main:expr:46419"], point_index
+        )
+
+        assert len(result.elements) == 1
+        entry = result.elements[0]
+        assert entry.position == expected
+        assert entry.selected_surface == "front"
+        assert entry.adjacent_space_ref == "main:expr:46419"
+        assert entry.rotation is not None
+        assert entry.rotation.rotation_z == 180.0

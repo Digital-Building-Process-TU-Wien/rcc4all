@@ -31,7 +31,7 @@ from rcc4all_runner.nodes.light_exposure._cap_plane import (
 )
 from rcc4all_runner.nodes.light_exposure._ladder import level_for
 from rcc4all_runner.nodes.light_exposure._models import LightExposureSettings
-from rcc4all_runner.util.geometry import aabb_overlap, safe_volume
+from rcc4all_runner.util.geometry import aabb_overlap, safe_volume, xy_footprint
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -104,36 +104,6 @@ def polygons_from_geometry(geometry: BaseGeometry | None) -> list[Polygon]:
             for polygon in polygons_from_geometry(child)
         ]
     return []
-
-
-_FOOTPRINT_COORD_TOLERANCE = 1e-6
-_FOOTPRINT_COORD_DECIMALS = round(-math.log10(_FOOTPRINT_COORD_TOLERANCE))
-
-
-def xy_footprint(mesh: trimesh.Trimesh) -> BaseGeometry:
-    """Plan-view footprint: the union of the mesh's triangles projected to XY.
-
-    Mirrors the Java reference's ``getFootprintOfTriangleMesh`` (LightExposureRule):
-    each triangle is projected to the 2D XY plane and the union of the projected
-    triangles is the footprint. Degenerate projections (triangles that collapse
-    to a line or a point, e.g. the vertical end caps of a swept prism outline)
-    are dropped — they have no area and would otherwise poison the union.
-
-    This is deliberately NOT a convex hull: the hull fills concave notches, so it
-    over-estimates the overhang of a non-convex element (e.g. ``Decke-002``).
-    """
-    triangle_xy = mesh.vertices[mesh.faces][:, :, 0:2]
-    polygons = [
-        Polygon(triangle_xy[index])
-        for index in range(len(triangle_xy))
-        if len(
-            np.unique(np.round(triangle_xy[index], _FOOTPRINT_COORD_DECIMALS), axis=0)
-        )
-        >= 3
-    ]
-    if not polygons:
-        return Polygon()
-    return unary_union(polygons)
 
 
 def sweep_angles(settings: LightExposureSettings) -> list[float]:

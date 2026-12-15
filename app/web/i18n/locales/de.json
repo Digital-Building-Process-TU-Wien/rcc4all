@@ -293,10 +293,13 @@
         "elementNotFound": "Element konnte nicht aufgelöst werden.",
         "unsupportedElementType": "Nicht unterstützter Elementtyp im Seitenmodus (nur Türen und Wände).",
         "doorWithoutOpening": "Tür hat keine zugehörige Öffnung.",
-        "noAdjacentSpace": "Keine Space-Boundary auf Tür-, Öffnungs- oder Wand-Ebene - die Seite kann nicht aufgelöst werden.",
+        "noAdjacentSpace": "Keine Space-Boundary auf Tür- oder Öffnungs-Ebene - die Seite kann nicht aufgelöst werden.",
         "noTessellatableGeometry": "Keine tessellierbare Geometrie vorhanden.",
         "fewerThan4BottomVertices": "Weniger als 4 Boden-Vertices - Fußpunkte können nicht berechnet werden.",
-        "noObjectPlacement": "Kein Object Placement vorhanden."
+        "noObjectPlacement": "Kein Object Placement vorhanden.",
+        "degenerateFootprint": "Degenerierter Footprint - die Boden-Vertices erstrecken sich nicht über beide Seiten der Front-Achse.",
+        "wallClipFailed": "Die Host-Wand kann nicht geclippt werden - sie benötigt mindestens 4 Boden-Vertices.",
+        "footprintVertices": "Fußpunkte können nicht berechnet werden - die geclippte Öffnungsgeometrie ist degeneriert."
       },
       "adjacentSpaceLabel": "Angrenzender Raum",
       "p7Center": "P7 - Zentrum (Centroid)",
