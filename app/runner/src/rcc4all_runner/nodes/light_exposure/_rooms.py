@@ -21,6 +21,8 @@ from shapely.geometry import (
     GeometryCollection,
     LineString,
     MultiLineString,
+    MultiPoint,
+    MultiPolygon,
     Point,
     Polygon,
 )
@@ -237,12 +239,73 @@ def room_depth(
     return _outline_depth(cap_xy_outline(cap_mesh), footprint)
 
 
+def _exterior_rings(geometry: BaseGeometry | None) -> list[np.ndarray]:
+    """The exterior (outer) rings of every polygon, holes removed.
+
+    Mirrors the Java reference's ``MArea.removeHoles`` before ``getVertices``:
+    only each polygon's exterior ring contributes, interior rings are dropped,
+    so the maximum vertex distance measures the room's outer outline.
+    """
+    if geometry is None or geometry.is_empty:
+        return []
+    if isinstance(geometry, Polygon):
+        return [np.asarray(geometry.exterior.coords, dtype=np.float64)]
+    if isinstance(geometry, (MultiPolygon, GeometryCollection)):
+        rings: list[np.ndarray] = []
+        for child in geometry.geoms:
+            rings.extend(_exterior_rings(child))
+        return rings
+    return []
+
+
+def _max_pairwise_distance(points: np.ndarray) -> float:
+    """Maximum distance between two 2D points (brute force, exact)."""
+    best_sq = 0.0
+    for index in range(points.shape[0]):
+        delta = points[index + 1 :] - points[index]
+        if delta.shape[0]:
+            squared = np.einsum("ij,ij->i", delta, delta)
+            best_sq = max(best_sq, float(squared.max()))
+    return float(np.sqrt(best_sq))
+
+
+def max_distance_inside_area(footprint: BaseGeometry | None) -> float:
+    """The maximum distance between two vertices of the room footprint.
+
+    Mirrors the Java reference's ``getMaxDistanceInsideArea``: holes are removed
+    so only each polygon's exterior-ring vertices count, and the maximum pairwise
+    distance among them is the room's "c" in the a/c room shape coefficient.
+
+    The pairwise search runs on the vertices' convex hull — the diameter of a
+    point set is always realized by two hull vertices — so it is exact and stays
+    cheap for large footprints. Returns ``0.0`` when no usable vertex exists.
+    """
+    rings = _exterior_rings(footprint)
+    if len(rings) == 1 and rings[0].shape[0] < 2:
+        return 0.0
+    vertices = [coordinate for ring in rings for coordinate in ring]
+    if len(vertices) < 2:
+        return 0.0
+    hull = MultiPoint(vertices).convex_hull
+    coords = list(hull.exterior.coords) if isinstance(hull, Polygon) else list(hull.coords)
+    if len(coords) < 2:
+        return 0.0
+    points = np.asarray(coords, dtype=np.float64)
+    # Drop the closing coordinate that repeats the first (ring or line path).
+    if points.shape[0] >= 2 and np.allclose(points[-1], points[0]):
+        points = points[:-1]
+    if points.shape[0] < 2:
+        return 0.0
+    return _max_pairwise_distance(points)
+
+
 __all__ = [
     "CAST_LENGTH",
     "CAST_START_GAP",
     "DEPTH_MISS",
     "Room",
     "SpaceEntry",
+    "max_distance_inside_area",
     "merge_rooms",
     "room_depth",
 ]

@@ -22,6 +22,14 @@ area counted towards the room check carry ``UsedForCheck`` = true and are
 styled yellow (an ``IfcSurfaceStyle``); sight slabs whose opening provides
 the planar clear view carry ``ProvidesClearView`` = true and are styled
 yellow as well; the rest keep the default look.
+
+Connecting openings carry no prisms and no sight slab. A normal↔garden link
+(a wintergarden links a normal room to it) writes only the un-obstructed light
+entry area (``ExposedArea``), which equals the full cap area — and only on the
+inner room's side (``paired_garden_ref`` set); the garden-side entry is not a
+light entry area, so nothing is written for it. A garden↔garden link (a window
+between two wintergardens) is fully obstructed in both directions: neither side
+is a light entry area, so nothing is written for either side.
 """
 
 from __future__ import annotations
@@ -171,32 +179,46 @@ def _generate_parts(
         if angle is not None
         else "LightIncidencePrism"
     )
-    parts = [
-        _write_proxy(
-            context,
-            new_model,
-            storey_maps,
-            body_ctx,
-            opening,
-            index,
-            part="clear_prism",
-            object_type="ClearViewPrism",
-            name=f"LightClearViewPrism_{index}",
-            geometry_key=opening.clear_prism_key,
-        ),
-        _write_proxy(
-            context,
-            new_model,
-            storey_maps,
-            body_ctx,
-            opening,
-            index,
-            part="light_prism",
-            object_type=light_type,
-            name=light_name,
-            geometry_key=opening.light_prism_key,
-            angle=angle,
-        ),
+    parts: list[tuple[LightExposureIfcElementResult, Any | None]] = []
+    # A non-light-entry-area connecting entry: a normal↔garden link's garden
+    # side, or either side of a garden↔garden link (fully obstructed in both
+    # directions). Nothing is written — no prisms, no sight slab, no ExposedArea,
+    # no error elements.
+    if opening.connecting and opening.paired_garden_ref is None:
+        return parts
+    # Connecting openings (a wintergarden links an inner room to it) carry no
+    # prisms, so only their (un-obstructed) light entry area is exported.
+    if not opening.connecting:
+        parts.append(
+            _write_proxy(
+                context,
+                new_model,
+                storey_maps,
+                body_ctx,
+                opening,
+                index,
+                part="clear_prism",
+                object_type="ClearViewPrism",
+                name=f"LightClearViewPrism_{index}",
+                geometry_key=opening.clear_prism_key,
+            )
+        )
+        parts.append(
+            _write_proxy(
+                context,
+                new_model,
+                storey_maps,
+                body_ctx,
+                opening,
+                index,
+                part="light_prism",
+                object_type=light_type,
+                name=light_name,
+                geometry_key=opening.light_prism_key,
+                angle=angle,
+            )
+        )
+    parts.append(
         _write_proxy(
             context,
             new_model,
@@ -208,8 +230,8 @@ def _generate_parts(
             object_type="ExposedArea",
             name=f"ExposedArea_{index}",
             geometry_key=opening.exposed_geometry_key,
-        ),
-    ]
+        )
+    )
     # Only used openings carry a sight slab (the planar check's used set).
     if opening.used_for_check and opening.planar_prism_key is not None:
         parts.append(

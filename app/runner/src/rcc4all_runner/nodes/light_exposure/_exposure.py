@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import trimesh
 import trimesh.boolean
+from shapely.affinity import affine_transform
 from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
@@ -43,6 +44,7 @@ _POLYGON_AREA_TOLERANCE = 1e-6
 # floating-point residue and is clamped to zero so the opening is treated as
 # not exposing the room.
 AREA_EPSILON = 1e-5
+_FACADE_EXTENT_TOLERANCE = 1e-12
 _UNIT_Z = np.array([0.0, 0.0, 1.0], dtype=np.float64)
 
 
@@ -250,6 +252,79 @@ def _shadow_triangles(
     ]
 
 
+def _facade_frame(
+    plane: CapPlane,
+) -> tuple[
+    npt.NDArray[np.float64],
+    npt.NDArray[np.float64],
+    npt.NDArray[np.float64],
+]:
+    """Map world (x, y) to (lateral, facade-normal) coordinates.
+
+    Returns ``(aa, bb, off)`` so a world point ``(x, y)`` maps to
+    ``A = aa @ (x, y) + off[0]`` (the lateral coordinate across the facade)
+    and ``B = bb @ (x, y) + off[1]`` (the signed distance from the facade
+    along its normal). The lateral axis is the horizontal direction
+    perpendicular to the facade normal; ``B`` mirrors the original
+    ``(point - origin) @ normal`` read-out (points lifted to z = 0).
+    """
+    n = plane.normal
+    horizontal = math.hypot(float(n[0]), float(n[1]))
+    if horizontal <= _FACADE_EXTENT_TOLERANCE:
+        raise ExposureError("facade normal has no horizontal component")
+    lateral = np.array([-n[1] / horizontal, n[0] / horizontal])
+    origin = plane.origin
+    aa = np.array([lateral[0], lateral[1]])
+    bb = np.array([n[0], n[1]])
+    off = np.array([
+        -(aa @ origin[:2]),
+        -plane.offset,
+    ], dtype=np.float64)
+    return aa, bb, off
+
+
+def _outermost_overhang(
+    plane: CapPlane,
+    prism: trimesh.Trimesh,
+    obstacle: trimesh.Trimesh,
+) -> float:
+    """The overhang element's outermost facade-normal reach in the beam.
+
+    Every facade-normal ray through the element's footprint may cross several
+    edges (a slab's inner and outer edge, a notched canopy's two wings); the
+    outermost — furthest from the facade — is the overhang element's real
+    forward extent. The reach is read per lateral column the light prism's
+    plan-view footprint actually covers, so a single projecting canopy yields
+    one constant distance while a multi-front element raises a distinct level
+    per wing. Unlike the previous clipped-intersection read-out, this never
+    produces angle-dependent distances that are not real extents of the
+    element.
+    """
+    frame = _facade_frame(plane)
+    aa, bb, off = frame
+    matrix = [
+        float(aa[0]),
+        float(aa[1]),
+        float(bb[0]),
+        float(bb[1]),
+        float(off[0]),
+        float(off[1]),
+    ]
+    element_fp = xy_footprint(obstacle)
+    overlap = xy_footprint(prism).intersection(element_fp)
+    if overlap.is_empty:
+        return 0.0
+    element_ab = affine_transform(element_fp, matrix)
+    overlap_ab = affine_transform(overlap, matrix)
+    amin, _ymin, amax, _ymax = overlap_ab.bounds
+    big = 1e6
+    window = Polygon([(amin, -big), (amax, -big), (amax, big), (amin, big)])
+    reach = element_ab.intersection(window)
+    if reach.is_empty:
+        return 0.0
+    return float(reach.bounds[3])
+
+
 def _prism_shadow(
     plane: CapPlane,
     direction: npt.NDArray[np.float64],
@@ -262,12 +337,11 @@ def _prism_shadow(
 
     Returns the union of all light-obstructing obstacle intersection shadows
     (None when nothing intersects with volume) and the overhang distance from
-    the `counts_as_overhang` obstacles: the largest plan-view (XY) overlap of
-    the prism's footprint with each element's footprint, measured as the
-    farthest facade-normal vertex of the largest overlap polygon (the Java
-    reference's ``freeLightOverhangCheck``). Horizontal light domes skip the
-    overhang check entirely. An obstacle whose boolean fails is recorded once
-    and skipped for the rest of the opening's computation.
+    the `counts_as_overhang` obstacles: the element's own outermost
+    facade-normal reach over the beam's plan-view footprint (the real forward
+    extent, not the clipped intersection polygon's distance). Horizontal light
+    domes skip the overhang check entirely. An obstacle whose boolean fails is
+    recorded once and skipped for the rest of the opening's computation.
     """
     shadows: list[Polygon] = []
     overhang = 0.0
@@ -301,23 +375,16 @@ def _prism_shadow(
                 # measured, so the ladder is not raised for horizontal caps.
                 pass
             else:
-                # Java freeLightOverhangCheck: plan-view overlap of the light
-                # prism's footprint with the element's footprint; overhang is the
-                # farthest facade-normal vertex of the largest overlap polygon.
-                overlap = xy_footprint(prism).intersection(
-                    xy_footprint(obstacle.mesh)
+                # Overhang is the overhang element's OWN outermost facade-normal
+                # reach (its real forward extent), not the clipped intersection
+                # polygon's vertex distances. Along each facade-normal ray the
+                # element may cross several edges (a slab's inner and outer edge,
+                # a notched canopy's two wings); the outermost — furthest from the
+                # facade — wins, so a single projecting canopy reads one constant
+                # distance while a multi-front element raises a level per wing.
+                overhang = max(
+                    overhang, _outermost_overhang(plane, prism, obstacle.mesh)
                 )
-                if not overlap.is_empty:
-                    largest = max(
-                        polygons_from_geometry(overlap), key=lambda poly: poly.area
-                    )
-                    distance = float(
-                        max(
-                            (np.array([x, y, 0.0]) - plane.origin) @ plane.normal
-                            for x, y in largest.exterior.coords
-                        )
-                    )
-                    overhang = max(overhang, distance)
         if obstacle.obstructs_light:
             shadows.extend(_shadow_triangles(intersection, plane, direction))
     if not shadows:

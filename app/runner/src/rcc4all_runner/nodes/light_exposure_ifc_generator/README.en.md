@@ -18,11 +18,15 @@ host:
 - **ClearViewPrism** — the straight clear-view prism, written as an
   `IfcSpatialZone` with `PredefinedType` `LIGHTING`.
 - **LightIncidencePrism_&lt;angle&gt;deg** — the light-incidence prism at the
-  best sweep angle (the one the reported exposure was measured at); the angle is
+  reported sweep angle (the one the reported exposure was measured at: the best
+  angle for an unused opening, the used angle for a used one); the angle is
   part of the element name and `ObjectType`, and the part is written as an
   `IfcSpatialZone` with `PredefinedType` `LIGHTING`.
-- **ExposedArea** — the reduced (exposed) light entry area at the best angle, as
-  an open face set, written as an `IfcBuildingElementProxy`.
+- **ExposedArea** — the reduced (exposed) light entry area at the reported
+  required-ratio level (best for an unused opening, the level the room's check
+  credited for a used one), as an open face set, written as an
+  `IfcBuildingElementProxy`. A used opening's ExposedArea is therefore the exact
+  polygon its sight slab is sliced from.
 - **PlanarClearViewSlab** — the sight slab (the planar clear view band extruded
   by the planar sight distance) of every **used** opening the planar check
   evaluated as `passed` or `obstructed`; written as an `IfcSpatialZone` with
@@ -59,10 +63,13 @@ Per room the node writes an **IfcGroup** named after the room's first space,
 relating all of the room's light entry areas, prisms and sight slabs
 (`IfcRelAssignsToGroup`) and referenced in the room's storey
 (`IfcRelReferencedInSpatialStructure`). Its `ZDB_LightEntryData` set carries the
-combined check values: `LightEntryToFloorRatio` (the combined actual ratio),
-`RequiredLightEntryToFloorRatio` (the deciding required ratio), `SpaceNames`
-(`IfcLabel`, the room's space names joined with `"; "`), `RoomArea`,
-`TotalLightEntryArea` (`IfcAreaMeasure`) and `RelevantRoomDepth`
+combined check values: `IsWintergarden` (`IfcBoolean`, true only when the room
+is really used as a wintergarden — a habitable room used a connecting light
+entry area in front of it; a garden that no room connected to stays false),
+`LightEntryToFloorRatio` (the combined actual ratio),
+`RequiredLightEntryToFloorRatio` (the deciding required ratio),
+`SpaceNames` (`IfcLabel`, the room's space names joined with `"; "`),
+`RoomArea`, `TotalLightEntryArea` (`IfcAreaMeasure`) and `RelevantRoomDepth`
 (`IfcLengthMeasure`, the maximum room depth among the openings the check used).
 Rooms whose floor area is not determinable keep the group but lose
 the ratio and area properties.
@@ -85,3 +92,12 @@ element per part. All exported property and quantity values come from the
   still written.
 - Openings whose adjacent space matches none of the bound rooms stay ungrouped
   (their elements are still written).
+- Connecting openings carry no prisms and no sight slab — `clear_prism_key`,
+  `light_prism_key` and `planar_prism_key` are all `None` on both sides. A
+  normal↔garden link (a wintergarden links a normal room to it) is written only
+  on the **inner room's side** (`paired_garden_ref` set): its `ExposedArea`
+  equals the full cap area (the connecting credit is un-obstructed). The
+  garden-side entry is not a light entry area, so nothing is written for it. A
+  garden↔garden link (a window between two wintergardens) is fully obstructed in
+  both directions: neither side is a light entry area, so nothing is written for
+  either side.

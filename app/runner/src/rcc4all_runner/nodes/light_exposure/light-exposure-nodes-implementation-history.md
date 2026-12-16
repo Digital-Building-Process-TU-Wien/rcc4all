@@ -138,12 +138,17 @@ These are the details that survived, with the reasoning that shaped them:
   straightest angle wins ties), reported rounded to 2 decimals.
 - **Grazing guard.** `|dot(direction, normal)| ≤ 1e-9` (e.g. `vertical_angle=90`
   on a vertical cap) → area 0 at that angle.
-- **Overhang along the normal.** Overhang is the max distance of the
-  prism∩obstacle intersection vertices from the cap plane **along the cap
-  normal**, not a literal "horizontal distance in the cap plane" — for vertical
-  caps the two coincide; for the swept/tilted case the normal distance is the
-  geometrically meaningful one. Same-building obstacles raise the ladder; all
-  obstacles still obstruct light.
+- **Overhang is the element's own outermost reach.** Overhang is the furthest
+  facade-plane offset (measured **along the cap-plane normal**) of the
+  overhang element's real forward extent, not the clipped prism∩obstacle
+  intersection distance. The element is projected to the world XY plane
+  (`xy_footprint`, a triangle union never a convex hull, so a concave slab
+  keeps its notch) and read over the lateral span the θ-prism's plan-view
+  footprint covers; where a facade-normal ray crosses the element more than
+  once (a slab's inner and outer edge) the **outermost** edge wins. A single
+  projecting canopy reports one constant distance, while a multi-front element
+  (two forward wings at different depths) raises a level per wing. Same-building
+  obstacles raise the ladder; all obstacles still obstruct light.
 - **Ladder math.** `required_ratio_from_overhang` mirrors the Java
   `calculateRequiredRatioFromOverhang` and `room_depth_extra` mirrors
   `calculateExtraRequiredRatioFromInside`. Rounding is **half-up, 2 decimals**
@@ -439,7 +444,203 @@ count unchanged; the room's `elements` result reports `ratio` 0.223 at deciding
 
 ---
 
-## Cross-cutting ideas / attribution
+## 2026-12-14 — Wintergarden (glazed anteroom) support
+
+**Goal:** add the Java reference rule's wintergarden handling — a space the user
+flags as a glazed anteroom that receives daylight only indirectly via openings to
+normal rooms — to the node, inert by default.
+
+**User-confirmed shape:**
+- New optional input `wintergarden_spaces: list[str] | None` (default `None`).
+  Unbound → the feature is entirely inert, behaviour identical to today.
+- **Connection by pairing.** `opening_surface` emits one entry per side of a
+  physical opening; both sides share `express_id` and each carries its own
+  `adjacent_space_ref`. A group with ≥ 1 garden side and ≥ 1 normal side is a
+  *connecting* opening — **every side** connecting. Garden↔garden, normal↔normal
+  and broken/one-sided pairs stay standard.
+- **Connecting credit** to the inner room: full cap area at a single level
+  `level_for(settings, 0.0, depth)` (standard ratio + `room_depth_extra` into
+  the inner room), `best_angle = 0.0`, `overhang = 0.0`, no obstruction analysis,
+  no prisms.
+- **Two-attempt room check** (`check_with_connecting`): standard-only first; if
+  the ratio fails, re-run with the connecting contributions (excluded from planar
+  escalation candidates). The room **connects** to the garden exactly when a
+  connecting contribution is in its final used set, even if the redone check
+  still fails.
+- **Deferred combined garden check:** floor area = union of garden + connected
+  rooms' footprints; contributions = the garden's standard openings only; level =
+  the garden's deciding opening (overhang) + room-depth extra on the **combined
+  depth** (garden deciding depth + deepest connected deciding depth); reported
+  `room_depth` = that combined depth.
+- **Deliberate deviation from Java:** the combined depth **raises** the garden's
+  required ratio (the Java rule only reports it). Documented in `light_exposure.md`.
+- **Unconnected garden** (no room used a connecting opening to it) → **no element
+  at all**, mirroring Java.
+- Connecting openings never count toward `planar_min_passed_windows`, are
+  excluded from the escalation candidates, carry `planar_clear_view=None` and
+  `None` prism keys, and the garden-side entries are excluded from the garden's
+  usable contributions. The garden's planar check evaluates only its standard
+  openings.
+- Wintergarden rooms never receive connecting credit. An unmatched wintergarden
+  ref (neither an opening's adjacent space nor any room's member space) → per-ref
+  soft error (only when the ref survives the room merge); a malformed (non
+  `<slug>:expr:<id>`) ref → hard `ValueError`.
+
+**As built / architecture:** to honor the 500-line cap, `light_exposure.py`
+delegates to two new modules: `_wintergarden.py` (238 lines — input parsing,
+`classify_openings` pairing, `WintergardenTag`, `is_wintergarden`,
+`unmatched_wintergarden_refs`, `connecting_exposure`, `combined_floor_area`,
+`relevel_for_depth`, `check_with_connecting`) and `_elements.py` (393 lines —
+`BuildContext`, `RoomRecord`, `build_elements`, which runs the normal room checks
+then the deferred combined garden pass). `Contribution` gains a `connecting`
+flag; `LightExposureOpening` gains `connecting`; `LightExposureSpace` gains
+`connected_space_refs`. `_planar.opening_evaluator` skips `contribution.connecting`
+(returns `""`, no sight band). `_roomcheck.room_outcome` gains an
+`escalation_exclude` set. `light_exposure.py` drops to ≈ 414 lines.
+
+**Real-model reference (no dedicated wintergarden space):** the interior room
+A.1.1.W02.07 (express id 7986) stands in as the garden in the integration test —
+it shares interior openings with W02.04/05/06, turning those into connecting
+openings. Verified: the garden element is deferred + combined with W02.01-05
+(floor 145.84 m², depth 13.52 m, combined-depth-raised required ratio, failed);
+connecting openings are credited full-cap (e.g. 3.00004 m² at 0.17 for opening
+2377 into W02.04), `best_angle = 0`, no prism keys.
+
+**Validation:** runner `uv run pytest` (full suite 804 passed; the
+light_exposure file 137 passed incl. 11 new wintergarden tests), `uv run
+ruff check` (0 errors), `uv run pyright` (0 errors, plus one pre-existing
+unrelated test-file warning). Web `npm run generate:schema` (schema now exposes
+`wintergarden_spaces`, `connecting`, `connected_space_refs`), `npm run lint` +
+`npm run typecheck` (exit 0). New `InputBindingRow` for `wintergarden_spaces` + a
+bilingual hint; i18n keys `node.lightExposure.wintergardenSpacesInput`/
+`…Hint` in `en.json`/`de.json`.
+
+---
+
+## 2026-12-14 — Wintergarden: garden-side connecting openings are not light entry areas
+
+**Problem:** in the exported IFC model the two wintergardens' connecting openings
+(the glazing between the garden and the habitable rooms) appeared as grey light
+entry areas even though their incidence is blocked — the connecting credit had
+been applied symmetrically to both sides of each connecting opening.
+
+**Root cause:** `light_exposure` flagged *every* side of a connecting opening
+`connecting=True` and gave each the full-cap `connecting_exposure` credit,
+caching an `exposed_geometry_key` for the garden side too (only the prism keys
+were gated on `connecting`). The garden side was correctly excluded from the
+garden's *check* (`used_for_check` stays `False`), but its `LightExposureOpening`
+entry still reported the full cap as exposed, so the IFC generator wrote a grey
+`ExposedArea` element for it.
+
+**Fix (user decision, Dec 2026):** the connecting credit is a light entry area
+on the **inner-room side only**. In the per-entry loop the two sides are
+distinguished via the classification tag's `paired_garden_ref` (set on the inner
+room's side): the garden-side entry now carries no exposure at all
+(`exposed_area`/`best_angle`/`overhang_distance`/`required_ratio`/`levels`
+empty, no `exposed_geometry_key`) and is skipped by the generator entirely (no
+prisms, no ExposedArea, no error elements). `LightExposureOpening` gains a
+`paired_garden_ref` field (schema-regenerated); the inner-room side keeps the
+full-cap credit and records the garden it links to.
+
+**Validation:** runner `uv run pytest` (156 tests in the light_exposure +
+ifc_generator files; full suite green), `ruff` 0 errors, `pyright` 0 errors (one
+pre-existing unrelated test-file error at `test_light_exposure.py:2566`), web
+`npm run generate:schema` + `lint` + `typecheck` (exit 0). Manual run: the garden
+side of openings 2377/2394/3394 reports no exposed area, the export drops the
+three garden-side `ExposedArea`s (`exposed_area` count 37 → 34, no new error
+entries), while both garden elements keep their numbers (floor 145.84 / 161.32 m²,
+depth 13.52, raised required ratio).
+
+---
+
+## 2026-12-14 — Wintergarden: windows between wintergardens are fully obstructed
+
+**Problem:** a window between two wintergardens (in the test model the glazing
+between A.1.1.W02.06 and A.1.1.W02.07, express id 7881) still exported a full
+light entry area and counted as glazing for **both** gardens. The user asked:
+windows between wintergardens must always be treated as fully obstructed in
+both directions.
+
+**Root cause:** `classify_openings` grouped opening side-entries by `express_id`
+and classified a group by its garden/normal mix. A group with two garden sides
+and no normal side (a garden↔garden window) fell into the `else` branch and was
+tagged **standard** — so both sides ran the ordinary obstruction analysis and,
+with nothing (the neighbouring garden's glazing is not a bound obstacle)
+blocking them, each reported the full cap as exposed, contributed to both
+gardens' combined checks and was exported as a full `ExposedArea` plus prisms.
+
+**Fix (user decision, Dec 2026):** a group with two or more garden sides and no
+normal side is a fully obstructed window. `classify_openings` tags **every side**
+`connecting=True` with `paired_garden_ref=None` — the exact "not a light entry
+area" signal, so the existing runner paths take over with no further code: the
+per-entry loop gives each side no exposure/contribution/geometry, neither
+garden's check consumes it, and the IFC generator writes nothing for it (no
+prisms, no ExposedArea, no error elements). A garden's single-side exterior
+glazing (one garden side, no second adjacent space) and broken/one-sided pairs
+deliberately **stay standard** so a garden's own facade keeps its obstruction
+analysis. `LightExposureOpening.connecting`/`paired_garden_ref` descriptions
+regenerated.
+
+**Validation:** runner `uv run pytest` (158 tests in the light_exposure +
+ifc_generator files; full suite green), `ruff` 0 errors, `pyright` 0 errors
+(source files; the one pre-existing unrelated test-file error at
+`test_light_exposure.py:2566` remains), web `npm run generate:schema` + `lint` +
+`typecheck` (exit 0). Manual run (both gardens bound): the shared window 7881
+reports no exposure on either side, the export drops its prisms and ExposedArea
+on both sides (`clear_prism`/`light_prism` 39 → 37, `exposed_area` 34 → 32, no
+new error entries), and both garden elements exclude it — W02.07 exposed 9.000 m²,
+W02.06 exposed 18.000 m² (down by the 6.000 m² window).
+
+---
+
+## 2026-12-14 — Wintergarden: connecting-last ordering, hard missing-space error, connection-based combined depth
+
+**Problem:** the three remaining wintergarden behaviours diverged from the Java
+reference rule in ways the user wanted tightened, verified against
+`Testmodell-WindowClassificationForExposureRule.ifc` (garden spaces 7986 /
+8061):
+1. Connecting openings were ordered by the ordinary `(level, area)` sort, so a
+   window to a garden could be picked before an equal-level standard window
+   even when the room already reached the threshold.
+2. A wintergarden bound in `light_exposure` but absent from `opening_surface`'s
+   bound spaces produced only a per-ref soft `errors` entry and silently ran
+   without the garden.
+3. The combined depth added the garden's own deciding depth to the deepest
+   connected room's deciding depth, not the actual connecting opening's cast.
+
+**Fix (all user decisions, Dec 2026):**
+1. **Connecting openings are used last.** `check_room`'s greedy-ordering key is
+   now `(contributions[index].connecting, entry_level, -area)` (was
+   `(entry_level, -area)`), so at every candidate level connecting contributions
+   sort after all standard ones and a garden window is only used when the
+   room's own glazing cannot reach the threshold. This deliberately deviates
+   from Java's `LightEntryObject.compareTo` (level asc, area desc), whose
+   two-phase gate is already mirrored by `check_with_connecting`.
+2. **Missing garden space is a hard `ValueError`.** `unmatched_wintergarden_refs`
+   now checks only the openings' `adjacent_space_ref` (the room-`members`
+   fallback is dropped) and feeds a node-scoped `ValueError` naming the missing
+   refs, mirroring Java's `initialSpaceList.containsAll(wintergardenList)`
+   precheck — the garden must be bound to `opening_surface`'s spaces or it can
+   have no connecting opening.
+3. **Combined depth is the deepest connecting opening.** The deferred garden
+   pass no longer uses the garden's own deciding depth; the new
+   `_wintergarden.combined_depth_from_connections` returns
+   `max(inner-side cast depth + garden-side cast depth)` over the *used*
+   connecting openings that pair to this garden, where the inner-side depth is
+   the connecting contribution's own depth (cast into the habitable room) and
+   the garden-side depth is the paired garden-side entry's `room_depth` (cast
+   into the garden footprint). `RoomRecord.used_connecting: tuple[Contribution, ...]`
+   replaces `deciding_depth`, and `_garden_deciding_depth`/`standalone_area` are
+   removed. `room_depth` is reported as that combined depth.
+
+**Validation:** `uv run pytest` (142 tests, full light_exposure suite green),
+`ruff` 0 errors, `pyright` 0 errors. New tests: connecting-openings-are-used-last,
+combined-depth-is-max-pairwise-sum, missing-space-fails-hard. Manual run (both
+gardens 7986 + 8061 bound): W02.07's suite-room connects and W02.07 reports
+`room_depth` 12.59 m (inner 9.06 m + garden-side 3.53 m), required 0.20,
+exposed 9.00 m²; W02.06 produces no element.
+
+---
 
 **User's driving requirements** (the contract that shaped the node):
 - From-scratch mimic of the Java rule minus opening-surface detection; reuse the
@@ -471,7 +672,79 @@ per-space aggregation.
 
 ---
 
+---
+
+## 2026-12-15 — Wintergarden: unconnected garden checked standalone
+
+**Bug (found at review, Dec 2026):** a wintergarden whose connecting window was
+never used by a habitable room was silently dropped. Because connecting openings
+join the room's greedy walk **last**, a room whose own standard glazing already
+passes never falls back on a connecting window, so `_elements.build_elements`
+found no connected room for the garden and skipped it entirely — the garden
+received no element even though it is a flagged space that should be checked.
+
+**Fix (user decision, Dec 2026):** a garden with no connected room is still
+checked, but **standalone**, with only its own quantities:
+
+- Contributions are the garden's **own standard openings as-is** (no
+  `relevel_for_depth` re-base onto a combined depth).
+- Floor area is the garden's **own** `floor_area` (no `combined_floor_area`).
+- `room_depth` is the garden's **own deciding depth**
+  (`_summary.deciding_depth` over the used standard openings).
+- `required_ratio` is the base level its own glazing reaches, not raised by any
+  combined depth; `connected_space_refs` stays empty.
+- A flagged garden is **always checked**, even with no standard glazing of its
+  own (it then produces a failing element with 0 exposed area / 0 ratio).
+
+The **combined** path (garden + rooms that used a connecting opening) is
+unchanged. In `_elements.build_elements` the deferred garden pass now branches on
+whether a room connected to the garden and shares one assembly tail between the
+two branches; only the garden's own standard glazing ever counts (connecting
+entries remain excluded from a garden's check).
+
+Verified on `Testmodell-WindowClassificationForExposureRule.ifc` (both W02.07
+#7986 and W02.06 #8061 flagged): W02.07 stays combined (floor 145.84 m², exposed
+9.000 m², ratio 6.17%, req 20%, `room_depth` 12.59 m); W02.06 — which the suite
+never connects to — now appears **standalone** (floor 38.64 m², exposed 6.000 m²,
+ratio 15.53%, req 12%, `room_depth` 4.53 m, `connected_space_refs` empty), and
+the checked-room count goes from 6 to 7. Added
+`test_wintergarden_unconnected_garden_checked_standalone` and updated
+`test_wintergarden_garden_pair_fully_obstructed` accordingly.
+
 ## Open / unresolved items
 
 - **None open.** (Resolved during clarification; see the Decisions section of
   the node's `light_exposure.md`.)
+
+---
+
+## 2026-12-16 — Used openings export their *used* exposure, not the best
+
+**Bug (reported, Dec 2026):** on `Testmodell-LightExposureSmall.ifc` the window
+GUID `0Wgf$q02XCb8fk57oSac6u` (Fenster-005 → opening `main:expr:1853`, room
+A.1.1.W04.01) showed an ExposedArea **wider** than its PlanarClearViewSlab. The
+opening has four exposure levels; its room's check credited it at the lowest
+(0.14, angle 4°, area 0.932 m²), but the node exported the ExposedArea (and the
+reported `exposed_area`/`best_angle`/`overhang_distance`/`required_ratio`/light
+prism) from the **best** level (0.23, angle 0°, area 1.125 m²). The sight slab is
+sliced from the *used* level, so the two objects described different exposure
+configurations — the ExposedArea and slab only agreed once both used the same
+level. Opening `main:expr:1432` has the same pattern and was the other affected
+opening.
+
+**Fix (user decision, Option B):** a **used** opening now reports and exports its
+**used** exposure. In `_elements.build_elements` (both the normal-room and garden
+passes) every used, non-connecting contribution is re-authored at the level its
+room's check credited: `exposed_area`/`best_angle`/`overhang_distance`/
+`required_ratio` take the used-level values, and the `exposed_geometry_key` and
+`light_prism_key` are re-cached from the used level (`_reauthor_used_exposure`).
+The used-level ExposedArea is therefore exactly the polygon the sight slab is
+sliced from. An opening used at its best level, and every unused opening, keeps
+the best-level exposure. Connects are skipped (no prisms; their single level is
+what they are credited).
+
+**Validation:** `uv run pytest` — light_exposure 161 tests and
+light_exposure_ifc_generator 20 tests green. `test_real_model_opening_exposure_*
+` updated: 1432 now reports its used level (0.175 m², angle −19°). `pyright`
+shows only the pre-existing `_elements.py` `_missing`/`_shape_data`
+private-usage errors (unrelated to this change).

@@ -48,6 +48,28 @@ class LightExposureInputs(NodeModel):
             "overhang, never as a light obstruction)."
         ),
     )
+    wintergarden_spaces: list[str] | None = Field(
+        default=None,
+        title="Wintergarden spaces",
+        description=(
+            "Qualified space references (`<slug>:expr:<id>`) of the spaces that "
+            "count as wintergardens (glazed anterooms). Bind ifc_element_filter "
+            "output (spaces) here, e.g. a Name filter for winter gardens. A "
+            "space (or the room merging it with its neighbours) flagged here is "
+            "checked deferred against the combined footprint of itself plus the "
+            "rooms that use a 'connecting' opening — an opening that links an "
+            "inner room to the garden — or, when no room used such a connecting "
+            "opening to it, standalone with only its own floor area and standard "
+            "glazing. The connecting opening is credited to the inner room with "
+            "its full cap area at the standard ratio plus the room-depth extra "
+            "measured into that room. Every reference must also be bound to "
+            "opening_surface's spaces (`space_express_ids`) — a garden missing "
+            "from that set fails the node hard (`ValueError`, Java's "
+            "RE.ErrorWintergardens precheck) instead of silently running "
+            "without it. Unbound (None) disables the feature entirely — "
+            "behaviour is identical to a run without it."
+        ),
+    )
 
 
 class LightExposureError(NodeModel):
@@ -121,16 +143,18 @@ class LightExposureOpening(NodeModel):
         default=None,
         title="Exposed area",
         description=(
-            "Light-exposed cap area in m² at the best required-ratio level, or "
-            "None when it could not be computed."
+            "Light-exposed cap area in m² at the reported required-ratio level — "
+            "the best level for an unused opening, the level its room's check "
+            "credited for a used one — or None when it could not be computed."
         ),
     )
     best_angle: float | None = Field(
         default=None,
         title="Best angle",
         description=(
-            "Horizontal sweep angle in degrees whose level achieved the best "
-            "exposed area (0 = straight on)."
+            "Horizontal sweep angle in degrees of the reported exposure: the "
+            "best level for an unused opening, the used level for a used one "
+            "(0 = straight on)."
         ),
     )
     overhang_distance: float | None = Field(
@@ -138,13 +162,17 @@ class LightExposureOpening(NodeModel):
         title="Overhang distance",
         description=(
             "Largest obstruction distance in metres in the cap plane at the "
-            "best angle, or 0 when nothing obstructs."
+            "reported required-ratio level, or 0 when nothing obstructs."
         ),
     )
     required_ratio: float | None = Field(
         default=None,
         title="Required ratio",
-        description="Required-ratio level the reported exposure was measured at.",
+        description=(
+            "Required-ratio level the reported exposure was measured at: the "
+            "best level for an unused opening, the level its room's check "
+            "credited for a used one."
+        ),
     )
     room_depth: float | None = Field(
         default=None,
@@ -170,6 +198,30 @@ class LightExposureOpening(NodeModel):
             "True when this opening is part of its room's final used set — the "
             "openings accumulated until the required ratio was reached (plus "
             "planar-escalation additions)."
+        ),
+    )
+    connecting: bool = Field(
+        default=False,
+        title="Connecting opening",
+        description=(
+            "True when this opening links a normal room to a wintergarden, or "
+            "links two wintergardens. A normal↔garden link is credited to the "
+            "inner room with its full cap area at a single required-ratio level "
+            "(the standard ratio plus the room-depth extra), no obstruction "
+            "analysis and no prisms; the garden-side entry is excluded from the "
+            "garden room's usable contributions. A garden↔garden link is fully "
+            "obstructed in both directions: neither side is a light entry area. "
+            "Every side of a connecting opening is flagged True."
+        ),
+    )
+    paired_garden_ref: str | None = Field(
+        default=None,
+        title="Paired garden",
+        description=(
+            "Qualified reference of the wintergarden this connecting opening "
+            "links to, set on the inner room's side only. None on the garden-side "
+            "entry of a normal↔garden link, on both sides of a garden↔garden link "
+            "(neither is a light entry area), and on standard openings."
         ),
     )
     clear_prism: LightExposurePrism | None = Field(
@@ -201,7 +253,7 @@ class LightExposureOpening(NodeModel):
         title="Light incidence prism geometry key",
         description=(
             "Geometry-cache key (`gen:`) of the light-incidence prism at the "
-            "best sweep angle, or None when it could not be generated."
+            "reported sweep angle, or None when it could not be generated."
         ),
     )
     exposed_geometry_key: str | None = Field(
@@ -209,7 +261,8 @@ class LightExposureOpening(NodeModel):
         title="Exposed area geometry key",
         description=(
             "Geometry-cache key (`gen:`) of the exposed (reduced) light entry "
-            "area face set at the best angle, or None when nothing is exposed."
+            "area face set at the reported required-ratio level, or None when "
+            "nothing is exposed."
         ),
     )
     planar_clear_view: str | None = Field(
@@ -248,56 +301,16 @@ class LightExposureOpening(NodeModel):
 
 
 class LightExposureSpace(HarmonizedElement):
-    floor_area: float | None = Field(
-        default=None,
-        title="Floor area",
-        description="Room floor area in m² from the space footprint, or None when not determinable.",
-    )
-    exposed_area: float = Field(
-        default=0.0,
-        title="Exposed area",
-        description="Sum of the room's opening areas counted towards the check, in m².",
-    )
-    ratio: float = Field(
-        default=0.0,
-        title="Ratio",
-        description="Exposed area divided by floor area.",
-    )
-    required_ratio: float = Field(
-        default=0.0,
-        title="Required ratio",
-        description="The required-ratio level the room's pass/fail was decided at.",
-    )
-    space_names: list[str] = Field(
-        default=[],
-        title="Space names",
-        description=(
-            "Names of the room's member spaces (the space's reference string "
-            "when its name is missing)."
-        ),
-    )
-    room_depth: float | None = Field(
-        default=None,
-        title="Room depth",
-        description=(
-            "Maximum room depth in metres among the openings the room's check "
-            "used, or None when not determinable."
-        ),
-    )
-    planar_passed_windows: int | None = Field(
-        default=None,
-        title="Planar clear view passed windows",
-        description=(
-            "Openings with an unobstructed sight band, or None when the check did not run."
-        ),
-    )
-    planar_required_windows: int | None = Field(
-        default=None,
-        title="Planar clear view required windows",
-        description=(
-            "Required openings with an unobstructed sight band, or None when not run."
-        ),
-    )
+    """Per-room harmonized light-exposure check result.
+
+    This is the BCF ground-truth shape: the shared ``HarmonizedElement`` base
+    (``express_ids``, ``class_name``, ``failed``, ``checks``) and nothing else.
+    Every per-room value (ratio, required ratio, floor area, exposed area, room
+    depth, shape coefficient, space names, wintergarden flag, connected-space
+    refs) is carried as a ``HarmonizedCheckResult`` entry in ``checks``, so the
+    ``bcf_output`` and ``light_exposure_ifc_generator`` nodes read the same
+    aligned, non-duplicated output.
+    """
 
 
 class LightExposureResult(NodeModel):

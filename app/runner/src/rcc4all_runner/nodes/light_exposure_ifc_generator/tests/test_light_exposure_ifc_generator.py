@@ -10,6 +10,7 @@ import pytest
 
 from rcc4all_runner.inspect_models import MODELS_ROOT
 from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.nodes.bcf_output.harmonized import HarmonizedCheckResult
 from rcc4all_runner.nodes.light_exposure._models import (
     LightExposureOpening,
     LightExposureResult,
@@ -86,7 +87,7 @@ def real_exposure(real_context: ExecutionContext) -> _RealExposure:
     )
     result: LightExposureResult = asyncio.run(
         light_exposure(
-            LightExposureSettings(),
+            LightExposureSettings(overhang_bonus_enabled=False),
             LightExposureInputs(openings=surfaces.openings, obstacles=hosts),
             real_context,
         )
@@ -119,6 +120,34 @@ def _property_sets(entity: Any) -> dict[str, Any]:
 
 def _properties(definition: Any) -> dict[str, Any]:
     return {prop.Name: prop for prop in definition.HasProperties or ()}
+
+
+def _check(space: LightExposureSpace, key: str) -> HarmonizedCheckResult | None:
+    """The room's check entry with ``key``, or None."""
+    return next((check for check in space.checks if check.key == key), None)
+
+
+def _value(space: LightExposureSpace, key: str) -> Any | None:
+    """The room's check ``actual_value`` for ``key`` (typed), or None."""
+    check = _check(space, key)
+    return check.actual_value if check is not None else None
+
+
+def _expected(space: LightExposureSpace, key: str) -> Any | None:
+    """The room's check ``expected_value`` for ``key`` (typed), or None."""
+    check = _check(space, key)
+    return check.expected_value if check is not None else None
+
+
+def _names(space: LightExposureSpace) -> list[str]:
+    """The room's split ``space_names`` value, or an empty list."""
+    value = _value(space, "space_names")
+    return value.split("; ") if isinstance(value, str) and value else []
+
+
+def _is_wintergarden(space: LightExposureSpace) -> bool:
+    """The room's ``is_wintergarden`` flag, or False when absent."""
+    return bool(_value(space, "is_wintergarden"))
 
 
 def test_real_model_generates_prism_and_area_proxies(
@@ -473,7 +502,7 @@ def test_real_model_groups_rooms_with_all_parts(
             if space.express_ids == group_result.space_refs
         )
         group = group_by_guid[group_result.group_guid]
-        assert group.Name == space.space_names[0]
+        assert group.Name == _names(space)[0]
 
         # The group relates exactly the room's light entry areas, prisms and slabs.
         room_opening_refs = {
@@ -499,23 +528,28 @@ def test_real_model_groups_rooms_with_all_parts(
         definitions = _property_sets(group)
         properties = _properties(definitions["ZDB_LightEntryData"])
         assert properties["LightEntryToFloorRatio"].NominalValue.wrappedValue == (
-            pytest.approx(space.ratio)
+            pytest.approx(_value(space, "light_exposure_ratio"))
         )
         assert properties[
             "RequiredLightEntryToFloorRatio"
-        ].NominalValue.wrappedValue == (pytest.approx(space.required_ratio))
+        ].NominalValue.wrappedValue == (pytest.approx(_expected(space, "light_exposure_ratio")))
         assert properties["SpaceNames"].NominalValue.wrappedValue == "; ".join(
-            space.space_names
+            _names(space)
         )
         assert properties["RoomArea"].NominalValue.wrappedValue == pytest.approx(
-            space.floor_area
+            _value(space, "floor_area")
         )
         assert properties["TotalLightEntryArea"].NominalValue.wrappedValue == (
-            pytest.approx(space.exposed_area)
+            pytest.approx(_value(space, "exposed_area"))
         )
         assert properties["RelevantRoomDepth"].NominalValue.wrappedValue == (
-            pytest.approx(space.room_depth or 0.0)
+            pytest.approx(_value(space, "room_depth") or 0.0)
         )
+        assert (
+            properties["IsWintergarden"].NominalValue.wrappedValue
+            is _is_wintergarden(space)
+        )
+        assert group_result.is_wintergarden is _is_wintergarden(space)
 
         # The group is referenced in a storey.
         references = [
@@ -525,6 +559,45 @@ def test_real_model_groups_rooms_with_all_parts(
         ]
         assert len(references) == 1
         assert references[0].RelatingStructure.is_a("IfcBuildingStorey")
+
+
+def test_wintergarden_room_group_carries_flag(
+    real_context: ExecutionContext, real_exposure: _RealExposure
+) -> None:
+    source = next(op for op in real_exposure.openings if op.exposed_geometry_key)
+    garden_space = next(
+        space
+        for space in real_exposure.spaces
+        if source.adjacent_space_ref in space.express_ids
+    ).model_copy(deep=True)
+    # Mark the room as a wintergarden via the aligned checks shape (there is no
+    # separate flat ``is_wintergarden`` field anymore). Replace the room's own
+    # (False) wintergarden entry so the group picks up the flag.
+    garden_space.checks = [
+        check for check in garden_space.checks if check.key != "is_wintergarden"
+    ] + [
+        HarmonizedCheckResult(
+            key="is_wintergarden",
+            check_parameter="wintergarden",
+            actual_value=True,
+            passed=True,
+        ),
+    ]
+    exposure = _RealExposure(openings=[source], spaces=[garden_space])
+    result = _run_real(real_context, exposure)
+
+    assert result.group_count == 1
+    group_result = result.groups[0]
+    assert group_result.is_wintergarden is True
+
+    model = _open(result.output_path)
+    group = next(
+        group
+        for group in model.by_type("IfcGroup")
+        if str(group.GlobalId) == group_result.group_guid
+    )
+    properties = _properties(_property_sets(group)["ZDB_LightEntryData"])
+    assert properties["IsWintergarden"].NominalValue.wrappedValue is True
 
 
 def test_real_model_replicates_storeys_and_containment(
@@ -631,6 +704,67 @@ def test_opening_without_geometry_is_reported(
     }
     assert all(element.error is not None for element in result.elements)
     assert all(element.element_guid == "" for element in result.elements)
+
+
+def test_connecting_opening_exports_only_light_entry_area(
+    real_context: ExecutionContext, real_exposure: _RealExposure
+) -> None:
+    source = next(op for op in real_exposure.openings if op.exposed_geometry_key)
+    connecting = source.model_copy(
+        update={
+            "connecting": True,
+            "paired_garden_ref": "main:expr:1",  # inner-room side
+            "planar_prism_key": None,
+            "planar_clear_view": None,
+        }
+    )
+    exposure = _RealExposure(
+        openings=[connecting],
+        spaces=[
+            space
+            for space in real_exposure.spaces
+            if connecting.adjacent_space_ref in space.express_ids
+        ],
+    )
+    result = _run_real(real_context, exposure)
+
+    # A connecting opening carries no prisms and no sight slab: only its light
+    # entry area is written, and the skipped prism parts produce no error
+    # elements.
+    assert result.element_count == 1
+    assert [(element.part, element.error) for element in result.elements] == [
+        ("exposed_area", None)
+    ]
+
+
+def test_connecting_garden_side_exports_nothing(
+    real_context: ExecutionContext, real_exposure: _RealExposure
+) -> None:
+    source = next(op for op in real_exposure.openings if op.exposed_geometry_key)
+    garden_side = source.model_copy(
+        update={
+            "connecting": True,
+            "paired_garden_ref": None,  # garden side: not a light entry area
+            "exposed_geometry_key": None,
+            "planar_prism_key": None,
+            "planar_clear_view": None,
+        }
+    )
+    exposure = _RealExposure(
+        openings=[garden_side],
+        spaces=[
+            space
+            for space in real_exposure.spaces
+            if garden_side.adjacent_space_ref in space.express_ids
+        ],
+    )
+    result = _run_real(real_context, exposure)
+
+    # The garden-side entry of a connecting opening is not a light entry area:
+    # nothing is written for it — no prisms, no ExposedArea, no error elements.
+    assert result.element_count == 0
+    assert result.elements == []
+    assert result.group_count == 0
 
 
 def test_used_opening_with_unresolvable_slab_geometry_is_reported(

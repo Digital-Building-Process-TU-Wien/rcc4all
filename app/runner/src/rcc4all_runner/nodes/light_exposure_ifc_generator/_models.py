@@ -116,6 +116,16 @@ class LightExposureIfcGroupResult(NodeModel):
         title="Space references",
         description="Qualified references of the room's member spaces.",
     )
+    is_wintergarden: bool = Field(
+        default=False,
+        title="Wintergarden",
+        description=(
+            "True when this room is really used as a wintergarden: a habitable "
+            "room fell back on a connecting opening (a used light entry area) in "
+            "front of it. A garden flagged in wintergarden_spaces but that no "
+            "room connected to stays False."
+        ),
+    )
     member_count: int = Field(
         default=0,
         title="Member count",
