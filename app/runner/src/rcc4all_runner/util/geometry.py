@@ -147,7 +147,7 @@ def resolve_side(
     Every entry must already be a fully-qualified geometry cache key
     (``<slug>:expr:<id>``, ``gen:<object_id>``, or ``inter:<id>``) and must
     exist in the cache. Order is preserved. A dict contributes its non-null
-    values, treated like a list (e.g. collision's ``intersection_meshes``
+    values, treated like a list (e.g. collision's ``operation_meshes``
     output); null values are skipped. An empty list, ``None``, or an all-null
     dict resolves to zero keys — there is no whole-model expansion. Raises
     ``ValueError`` for a malformed reference or one that has no cached

@@ -6,7 +6,7 @@ categories: validation
 
 The `comparison` node compares numeric values (actual values) against
 a target value and produces harmonized check elements compatible with the `bcf_output`
-node. It is purely numeric and IFC-agnostic: each raw reference (`inter:intersection_...`,
+node. It is purely numeric and IFC-agnostic: each raw reference (`inter:<op>_...`,
 a `<k1>_<k2>` distance pair, or `<slug>:expr:<id>`) is carried through unchanged, and
 the `bcf_output` node expands it (via the shared `expand_reference` helper) into IFC
 member objects so BCF topics can be created with proper viewpoints.
@@ -17,7 +17,7 @@ member objects so BCF topics can be created with proper viewpoints.
 collision → measurement → comparison → bcf_output
 ```
 
-1. **Collision node** detects intersecting elements and produces `intersection_meshes`
+1. **Collision node** detects intersecting elements and produces `operation_meshes`
 2. **Measurement node** computes the volume of each intersection mesh
 3. **Comparison node** compares each volume against a target (e.g., `0.0` for any collision) and emits harmonized elements
 4. **BCF output** creates BCF 3.0 topics with viewpoints for each colliding element
@@ -56,7 +56,7 @@ object itself carries only the fields below:
   element (so each list length equals the element count).
 - `elements`: ordered list of
   - `express_ids` (list with the single raw reference, unchanged — e.g.
-    `inter:intersection_...`, a `<k1>_<k2>` pair, or `<slug>:expr:<id>`), `class_name`
+    `inter:<op>_...`, a `<k1>_<k2>` pair, or `<slug>:expr:<id>`), `class_name`
     (`""`; derived per member by `bcf_output`)
   - `failed`: true when the check failed
   - `checks`: list of `HarmonizedCheckResult` (one per element):

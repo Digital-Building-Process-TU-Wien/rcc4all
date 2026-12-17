@@ -56,7 +56,7 @@ Der Normalenvektor der Projektionsebene. Die Ebene verläuft immer durch den **W
 - **Geometrien** (erforderlich): Liste voll qualifizierter Geometrie-Cache-Schlüssel
   (`<slug>:expr:<id>` für IFC-Elemente, `gen:<object_id>` für generierte Geometrie,
   `inter:<id>` für Hilfs-/Schnittgeometrie). Eine leere Liste liefert ein leeres Ergebnis.
-  - **Dict-Eingabe**: Akzeptiert auch ein Dict (z. B. die `intersection_meshes`-Ausgabe des
+  - **Dict-Eingabe**: Akzeptiert auch ein Dict (z. B. die `operation_meshes`-Ausgabe des
     collision-Nodes). Die Nicht-Null-Werte des Dicts (Cache-Schlüssel) werden verwendet.
 
 ## Ausgaben

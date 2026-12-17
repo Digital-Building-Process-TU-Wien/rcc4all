@@ -366,11 +366,15 @@
     },
     "collision": {
       "title": "Collision",
-      "description": "Clash detection between cached geometries. Tests every A reference against every B reference (cartesian product). Bind list_a / list_b from upstream nodes.",
+      "description": "Clash detection between cached geometries. Tests every A reference against every B reference (cartesian product) and optionally stores a boolean operation result (intersection, difference, non-overlapping part, union) for each colliding pair. Bind list_a / list_b from upstream nodes.",
       "mode": "Mode",
       "modeBoolean": "Boolean (report collisions only)",
-      "modeIntersectionMesh": "Intersection mesh (store overlap geometry)",
-      "modeHelp": "Boolean reports which pairs collide. Intersection mesh additionally caches each overlap under a deterministic key."
+      "modeIntersectionMesh": "Intersection mesh (A ∩ B)",
+      "modeDifferenceAMesh": "Difference A mesh (A \\ B)",
+      "modeDifferenceBMesh": "Difference B mesh (B \\ A)",
+      "modeNonOverlappingMesh": "Non-overlapping part mesh ((A \\ B) ∪ (B \\ A))",
+      "modeUnionMesh": "Union mesh (A ∪ B)",
+      "modeHelp": "Every mode reports which pairs collide; mesh modes additionally cache one boolean result per colliding pair under a deterministic key. A is always from list A and B from list B. Difference and non-overlapping results are null when empty (contained or identical pairs); only colliding pairs produce results."
     },
     "concatString": {
       "title": "Concat String Node",

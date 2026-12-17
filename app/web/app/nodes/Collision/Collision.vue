@@ -42,6 +42,18 @@ if (!node.value.data.settings) {
         <option value="intersection_mesh">
           {{ t('node.collision.modeIntersectionMesh') }}
         </option>
+        <option value="difference_a_mesh">
+          {{ t('node.collision.modeDifferenceAMesh') }}
+        </option>
+        <option value="difference_b_mesh">
+          {{ t('node.collision.modeDifferenceBMesh') }}
+        </option>
+        <option value="non_overlapping_mesh">
+          {{ t('node.collision.modeNonOverlappingMesh') }}
+        </option>
+        <option value="union_mesh">
+          {{ t('node.collision.modeUnionMesh') }}
+        </option>
       </select>
       <p class="text-xs text-slate-400">
         {{ t('node.collision.modeHelp') }}

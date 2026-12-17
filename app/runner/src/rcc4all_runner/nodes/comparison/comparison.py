@@ -69,7 +69,7 @@ class ComparisonSettings(NodeModel):
 class ComparisonValueItem(NodeModel):
     reference: str = Field(
         title="Reference",
-        description="Reference of the value's source element (e.g. `main:expr:1`, an `inter:intersection_...` helper key, or a `_`-joined distance pair).",
+        description="Reference of the value's source element (e.g. `main:expr:1`, an `inter:<op>_...` helper key, or a `_`-joined distance pair).",
     )
     value: float | None = Field(
         default=None,
@@ -252,7 +252,7 @@ async def comparison(
 
         # One element per ComparisonValueItem (no dedup), carrying the raw reference
         # unchanged. The comparison node is IFC-agnostic: bcf_output expands the
-        # raw ref (inter:intersection_... / distance pair / <slug>:expr:<id>)
+        # raw ref (inter:<op>_... / distance pair / <slug>:expr:<id>)
         # into member objects and derives the class_name per member.
         elements.append(
             ComparisonElement(

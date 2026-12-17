@@ -6,7 +6,7 @@ categories: validation
 
 Der `comparison`-Node vergleicht numerische Werte (Ist-Werte) mit einem Zielwert
 und erzeugt harmonisierte Prüfelemente, die mit dem `bcf_output`-Node kompatibel sind.
-Er ist rein numerisch und IFC-agnostisch: Jede rohe Referenz (`inter:intersection_...`,
+Er ist rein numerisch und IFC-agnostisch: Jede rohe Referenz (`inter:<op>_...`,
 ein `<k1>_<k2>`-Abstands-Paar oder `<slug>:expr:<id>`) wird unverändert durchgereicht,
 und der `bcf_output`-Node erweitert sie (über den gemeinsamen Helfer `expand_reference`)
 zu IFC-Mitgliedsobjekten, damit BCF-Themen mit korrekten Ansichten erstellt werden können.
@@ -17,7 +17,7 @@ zu IFC-Mitgliedsobjekten, damit BCF-Themen mit korrekten Ansichten erstellt werd
 collision → measurement → comparison → bcf_output
 ```
 
-1. **Collision-Node** erkennt sich schneidende Elemente und erzeugt `intersection_meshes`
+1. **Collision-Node** erkennt sich schneidende Elemente und erzeugt `operation_meshes`
 2. **Measurement-Node** berechnet das Volumen jedes Schnittmengennetzes
 3. **Comparison-Node** vergleicht jedes Volumen mit einem Zielwert (z. B. `0.0` für jede Kollision) und emittiert harmonisierte Elemente
 4. **BCF-Output** erstellt BCF 3.0-Themen mit Ansichten für jedes kollidierende Element
@@ -58,7 +58,7 @@ folgenden Felder:
   bestandenem/gefeiltem Element (die Listenlänge entspricht also der Elementanzahl).
 - `elements`: geordnete Liste von
   - `express_ids` (Liste mit der einzelnen, unveränderten rohen Referenz — z. B.
-    `inter:intersection_...`, ein `<k1>_<k2>`-Paar oder `<slug>:expr:<id>`),
+    `inter:<op>_...`, ein `<k1>_<k2>`-Paar oder `<slug>:expr:<id>`),
     `class_name` (`""`; wird pro Mitglied von `bcf_output` abgeleitet)
   - `failed`: wahr, wenn die Prüfung fehlgeschlagen ist
   - `checks`: Liste von `HarmonizedCheckResult` (eine pro Element):

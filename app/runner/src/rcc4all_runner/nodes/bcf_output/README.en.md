@@ -133,7 +133,7 @@ be resolved, or its raw references expand to no IFC members), `warnings`, and
   IFC members get one topic with viewpoints for **all** of those members.
 - **Raw references expand to multiple members** — a producer (e.g. the
   `comparison` node) may emit an element carrying a single raw reference —
-  an `inter:intersection_...` helper key or a `<k1>_<k2>` distance pair — that
+  an `inter:<op>_...` helper key or a `<k1>_<k2>` distance pair — that
   expands to two IFC members. The BCF output creates **one topic** referencing
   both members via the shared `expand_reference` helper, with one viewpoint per
   resolvable element. This enables proper documentation of pair-based checks
@@ -153,7 +153,7 @@ be resolved, or its raw references expand to no IFC members), `warnings`, and
   with a warning (upstream metadata is not transmitted).
 - **Unresolvable element** (missing entity or GlobalId) → its failed check is
   skipped (counted in `skipped`) and a warning recorded, keeping the run robust.
-- **Helper/generated references** (raw `inter:intersection_...` over `gen:`
+- **Helper/generated references** (raw `inter:<op>_...` over `gen:`
   keys, malformed refs, or pairs with non-`expr` members) cannot expand to IFC
   members, so they have no BCF viewpoint. Their elements are dropped at
   normalize-time: reported as one warning per dropped reference and folded into
