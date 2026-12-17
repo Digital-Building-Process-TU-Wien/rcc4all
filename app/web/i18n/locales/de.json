@@ -366,11 +366,11 @@
     },
     "collision": {
       "title": "Kollision",
-      "description": "Kollisionserkennung zwischen Geometrien. Testet jede Referenz A gegen jede Referenz B (kartesisches Produkt). Verbinden Sie list_a / list_b von vorgelagerten Nodes; ein nicht-verbundener Input fällt auf das gesamte Modell zurück.",
+      "description": "Kollisionserkennung zwischen Geometrien. Testet jede Referenz A gegen jede Referenz B (kartesisches Produkt). Verbinden Sie list_a / list_b von vorgelagerten Nodes.",
       "mode": "Modus",
       "modeBoolean": "Boolean (nur Kollisionen melden)",
       "modeIntersectionMesh": "Überlappungsgeometrie speichern",
-      "modeHelp": "Boolean meldet, welche Paare kollidieren. Die Überlappungsgeometrie speichert zusätzlich die Schnittgeometrie unter im Cache."
+      "modeHelp": "Boolean meldet, welche Paare kollidieren. Die Überlappungsgeometrie speichert zusätzlich die Schnittgeometrie im Cache."
     },
     "concatString": {
       "title": "Node Zeichenketten verketten",
@@ -668,6 +668,25 @@
       "tolerance": "Absolute Toleranz",
       "toleranceHint": "Negative Werte werden als ihr absoluter Wert behandelt.",
       "decimalTooltip": "Dezimalwerte: Das Dezimaltrennzeichen folgt Ihrer Browser-Sprache (z. B. 0,25 oder 0.25)."
+    },
+    "filterElementsByAdjacentSpaces": {
+      "title": "Elemente nach angrenzenden Räumen filtern",
+      "description": "Filtert IFC-Elemente (z. B. Wände) nach den Eigenschaften der angrenzenden Räume, die über IfcRelSpaceBoundary-Beziehungen ermittelt werden.",
+      "strategyHeader": "Strategie",
+      "modeHeader": "Modus",
+      "filtersHeader": "Filterzeilen",
+      "propertyNamePlaceholder": "Eigenschaft oder Attribut",
+      "strategy": {
+        "no_keyword_used": "Mindestens ein angrenzender Raum erfüllt die Zeilen",
+        "all_elements_must_comply": "Alle Elemente müssen entsprechen",
+        "no_element_may_comply": "Kein Element darf entsprechen (außer ...)",
+        "same_property_values_for_all_elements": "Gleiche Eigenschaftswerte für alle Elemente",
+        "different_property_values_for_any_element": "Mindestens ein angrenzender Raum weicht im Wert ab",
+        "different_elements_for_each_property_value": "Jede Filterzeile trifft einen eigenen angrenzenden Raum"
+      },
+      "valueRequiredHint": "Diese Strategie erfordert mindestens zwei Zeilen; jede Eigenschafts-Zeile braucht einen Wert.",
+      "valueForbiddenHint": "Diese Strategie vergleicht Werte auf Gleichheit und akzeptiert keinen Zeilenwert.",
+      "valuePresenceHint": "Ein leerer Wert trifft mit '==' Räume, die die Eigenschaft haben; mit '!=' trifft er Räume, die sie nicht haben."
     }
   }
 }

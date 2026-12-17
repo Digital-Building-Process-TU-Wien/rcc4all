@@ -26,6 +26,11 @@ und kleine Zwischenräume zwischen Regionen erhalten bleiben.
   einen Kollisions- oder Messungs-Check verwenden.
 - Eine Schnittmenge (aus dem `collision`-Node) für weitere Analysen auf eine Ebene projizieren.
 
+**Grundriss-Überlappungsprüfung**: Überlappungen zwischen projizierten Grundrissen erkennt der
+`collision`-Node automatisch — seine automatische Auflösung pro Paar behandelt koplanare
+Grundrisse als 2D-Polygon-Überlappung und speichert die Schnittmengennetze. Es ist keine Einstellung
+nötig.
+
 ## Einstellungen
 
 ### Projektionsnormale
