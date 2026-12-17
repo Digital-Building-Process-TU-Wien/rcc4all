@@ -331,12 +331,9 @@ def _outermost_overhang(
     return float(reach.bounds[3])
 
 
-def _overlaps_z_range(mesh: trimesh.Trimesh, z_range: tuple[float, float]) -> bool:
-    """True when the mesh's vertical span overlaps ``z_range``."""
-    return bool(
-        float(mesh.bounds[1][2]) >= z_range[0]
-        and float(mesh.bounds[0][2]) <= z_range[1]
-    )
+def _above_cap_bottom(mesh: trimesh.Trimesh, cap_z_range: tuple[float, float]) -> bool:
+    """True when the mesh's top lies above the cap bottom."""
+    return bool(float(mesh.bounds[1][2]) > cap_z_range[0])
 
 
 def _prism_shadow(
@@ -352,7 +349,7 @@ def _prism_shadow(
 
     Returns the union of all light-obstructing obstacle intersection shadows
     (None when nothing intersects with volume) and the overhang distance from
-    the `counts_as_overhang` obstacles whose z-span overlaps ``cap_z_range``:
+    the `counts_as_overhang` obstacles whose top lies above the cap bottom:
     the element's own outermost facade-normal reach over the beam's plan-view
     footprint (the real forward extent, not the clipped intersection polygon's
     distance). Horizontal light domes skip the overhang check entirely. An
@@ -386,7 +383,7 @@ def _prism_shadow(
             continue
         if (
             obstacle.counts_as_overhang
-            and _overlaps_z_range(obstacle.mesh, cap_z_range)
+            and _above_cap_bottom(obstacle.mesh, cap_z_range)
             and abs(float(plane.normal[2])) < HORIZONTAL_NORMAL_Z
         ):
             # Overhang is the overhang element's OWN outermost facade-normal
