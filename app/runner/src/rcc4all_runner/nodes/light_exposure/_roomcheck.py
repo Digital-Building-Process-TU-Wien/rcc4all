@@ -113,12 +113,15 @@ def check_room(
         prefix: list[UsedOpening] = []
         prefix_indices: set[int] = set()
         exposed = 0.0
+        threshold = 0.0
         passed = False
         for index, entry_level, area in ordered:
             prefix.append(UsedOpening(index=index, level=entry_level))
             prefix_indices.add(index)
             exposed += area
-            threshold = entry_level
+            # Connecting openings are sorted last, so a lower level can follow a
+            # higher standard one; the threshold must stay the prefix maximum.
+            threshold = max(threshold, entry_level)
             if (
                 forced <= prefix_indices
                 and exposed >= threshold * floor_area - RATIO_EPSILON
@@ -128,7 +131,7 @@ def check_room(
         if passed:
             return RoomCheck(
                 passed=True,
-                level=prefix[-1].level,
+                level=threshold,
                 exposed_area=exposed,
                 ratio=exposed / floor_area,
                 used=tuple(prefix),

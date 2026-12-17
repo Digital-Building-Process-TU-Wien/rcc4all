@@ -454,7 +454,7 @@ def _horizontal_cap(z: float = 1.0) -> trimesh.Trimesh:
 def test_opening_exposure_no_obstacles_full_area() -> None:
     plane = _plane_of(_horizontal_cap(), [0, 0, 0])
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [], 0.0)
+    exposure = opening_exposure(LightExposureSettings(), plane, [], 0.0, (1.0, 1.0))
 
     assert exposure.clear_area == pytest.approx(4.0)
     assert list(exposure.levels) == [pytest.approx(0.12)]
@@ -466,27 +466,49 @@ def test_opening_exposure_no_obstacles_full_area() -> None:
 
 
 def test_opening_exposure_overhang_obstacle_raises_level() -> None:
-    # Vertical window (light domes skip the overhang check): a slab hangs 2 m
-    # above the window top and projects 4 m past the facade.
+    # Vertical window (light domes skip the overhang check): a slab overlapping
+    # the window's upper half projects 4 m past the facade.
     cap, centroid = _tilted_cap([0, -1, 0], 3.0)
     plane = _plane_of(cap, centroid)
+    cap_z_range = (float(cap.bounds[0][2]), float(cap.bounds[1][2]))
+    obstacle = Obstacle(
+        reference=_ref(50),
+        mesh=_box([0, -5, 0.5], [4, 4, 1]),
+        counts_as_overhang=True,
+    )
+
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, cap_z_range
+    )
+
+    # The projected slab is 4 m past bound 2, so one started extra step starts:
+    # 0.15 + 0.02 = level 0.17. It overlaps the cap's upper half and raises the
+    # ladder; the straight view keeps the lower half (2 m²), and the 75 m light
+    # prisms shadow the rest at all angles.
+    best = exposure.levels[0.17]
+    assert best.overhang == pytest.approx(4.0)
+    assert best.visible_area == pytest.approx(0.0)
+    assert exposure.clear_area == pytest.approx(2.0)
+
+
+def test_opening_exposure_overhang_outside_cap_z_range_does_not_raise_ladder() -> None:
+    # A slab 2 m above the window top does not overlap the cap z-range, so it
+    # raises no overhang level.
+    cap, centroid = _tilted_cap([0, -1, 0], 3.0)
+    plane = _plane_of(cap, centroid)
+    cap_z_range = (float(cap.bounds[0][2]), float(cap.bounds[1][2]))
     obstacle = Obstacle(
         reference=_ref(50),
         mesh=_box([0, -5, 3.5], [4, 4, 1]),
         counts_as_overhang=True,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, cap_z_range
+    )
 
-    # The projected slab is 4 m past bound 2, so one started extra step starts:
-    # 0.15 + 0.02 = level 0.17. It sits beyond the 2 m clear-view prism (normal
-    # [0,-1,0], clear view is horizontal), so the straight view stays free; only
-    # the 75 m light prisms catch it and raise the ladder, shadowing most of the
-    # cap at the darkest angle.
-    best = exposure.levels[0.17]
-    assert best.overhang == pytest.approx(4.0)
-    assert best.visible_area == pytest.approx(1.0, abs=1e-5)
-    assert exposure.clear_area == pytest.approx(4.0)
+    assert list(exposure.levels) == [pytest.approx(0.12)]
+    assert exposure.levels[0.12].overhang == pytest.approx(0.0)
 
 
 def test_opening_exposure_light_dome_skips_overhang_ladder() -> None:
@@ -498,7 +520,9 @@ def test_opening_exposure_light_dome_skips_overhang_ladder() -> None:
         counts_as_overhang=True,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, (1.0, 1.0)
+    )
 
     # The light dome skips the overhang check, so a slab directly above it leaves
     # the ladder at the base level even though the light prisms still catch it.
@@ -531,7 +555,9 @@ def test_opening_exposure_obstructs_but_not_the_ladder() -> None:
         counts_as_overhang=False,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, (1.0, 1.0)
+    )
 
     assert list(exposure.levels) == [pytest.approx(0.12)]
     best = exposure.levels[0.12]
@@ -549,7 +575,9 @@ def test_opening_exposure_obstacle_beyond_clear_view_keeps_clear_area() -> None:
         counts_as_overhang=True,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, (1.0, 1.0)
+    )
 
     # Outside the 2 m clear-view prism the straight view stays free; the angled
     # 75 m prisms still see it, so areas drop below the full cap.
@@ -566,7 +594,7 @@ def test_opening_exposure_grazing_light_yields_zero_area() -> None:
     plane = _plane_of(cap, [2, 5, 1])
     settings = LightExposureSettings(vertical_angle=90.0)
 
-    exposure = opening_exposure(settings, plane, [], 0.0)
+    exposure = opening_exposure(settings, plane, [], 0.0, (0.0, 2.0))
 
     assert list(exposure.levels) == [pytest.approx(0.12)]
     assert exposure.levels[0.12] == AngleExposure(
@@ -577,7 +605,7 @@ def test_opening_exposure_grazing_light_yields_zero_area() -> None:
 def test_opening_exposure_room_depth_extra_raises_level() -> None:
     plane = _plane_of(_horizontal_cap(), [0, 0, 0])
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [], 6.0)
+    exposure = opening_exposure(LightExposureSettings(), plane, [], 6.0, (1.0, 1.0))
 
     assert list(exposure.levels) == [pytest.approx(0.13)]
     assert exposure.levels[0.13].visible_area == pytest.approx(4.0)
@@ -1896,7 +1924,7 @@ def test_node_used_flags_follow_the_deciding_level() -> None:
     # A slab projecting 4 m past the facade over cap B only (overhang 4.0: past
     # bound 2, one step). The slab is a same-building overhang-only element, so
     # it casts no shadow: cap B keeps its full 4.0 m², but only at level 0.17.
-    _cache_box(context, 50, [2, -4, 3.5], [2.4, 4, 1])
+    _cache_box(context, 50, [2, -4, 2.0], [2.4, 4, 1])
     inputs = LightExposureInputs(
         openings=[
             _opening(1, "gen:win_a", space_ref, selected="back"),
@@ -1932,17 +1960,17 @@ def test_node_used_flags_follow_the_deciding_level() -> None:
 def test_node_overhang_raises_required_ratio() -> None:
     context = _context()
     space_ref = _cache_box(context, 200, [0, 0, 1.5], [8, 5, 3])
-    # A vertical window on the south wall (y=-2.5) under a slab that projects
-    # 4 m past the facade. Bound to both lists and same-building, so it is
-    # overhang-only: it raises the ladder but casts no shadow, leaving the whole
-    # cap exposed.
+    # A vertical window on the south wall (y=-2.5) with a slab overlapping its
+    # top and projecting 4 m past the facade. Bound to both lists and
+    # same-building, so it is overhang-only: it raises the ladder but casts no
+    # shadow, leaving the whole cap exposed.
     cap = trimesh.Trimesh(
         vertices=[[-1, -2.5, 0.5], [1, -2.5, 0.5], [1, -2.5, 2.5], [-1, -2.5, 2.5]],
         faces=[[0, 1, 2], [0, 2, 3]],
         process=False,
     )
     cache_mesh(context, cap, object_id="win")
-    _cache_box(context, 50, [0, -4.5, 3.5], [4, 4, 1])
+    _cache_box(context, 50, [0, -4.5, 2.0], [4, 4, 1])
     inputs = LightExposureInputs(
         openings=[_opening(1, "gen:win", space_ref, selected="back")],
         obstacles=[_ref(50)],
@@ -1981,17 +2009,17 @@ def test_node_overhang_raises_required_ratio() -> None:
 def test_node_same_building_overhang_is_exclusive_of_light_obstruction() -> None:
     context = _context()
     space_ref = _cache_box(context, 200, [0, 0, 1.5], [8, 4, 3])
-    # A vertical window on the south wall (y=-2) under a projecting slab bound
-    # to BOTH lists and same-building (unresolvable → same): it counts only as
-    # overhang, so it is removed from the light-obstruction set and casts no
-    # shadow.
+    # A vertical window on the south wall (y=-2) with a projecting slab
+    # overlapping its top, bound to BOTH lists and same-building (unresolvable →
+    # same): it counts only as overhang, so it is removed from the
+    # light-obstruction set and casts no shadow.
     cap = trimesh.Trimesh(
         vertices=[[-1, -2, 0.5], [1, -2, 0.5], [1, -2, 2.5], [-1, -2, 2.5]],
         faces=[[0, 1, 2], [0, 2, 3]],
         process=False,
     )
     cache_mesh(context, cap, object_id="win")
-    _cache_box(context, 50, [0, -4, 3.5], [4, 4, 1])
+    _cache_box(context, 50, [0, -4, 2.0], [4, 4, 1])
     inputs = LightExposureInputs(
         openings=[_opening(1, "gen:win", space_ref, selected="back")],
         obstacles=[_ref(50)],
@@ -2575,11 +2603,10 @@ def test_real_model_room_ratios_match_reference_run(
         cast(float, _value(element, "exposed_area")) for element in real_result.elements
     )
 
-    # Room 1160 decides at 0.19 (1442's single outermost reach 3.92 m) and room
-    # 2258 at 0.15; the overhang outermost-reach method raises the deciding
-    # level of room 1160, shifting both the deciding level and the ratio sum.
-    assert ratios == pytest.approx([0.18975, 0.26767], abs=1e-3)
-    assert exposed == pytest.approx([10.702, 12.991], abs=0.02)
+    # With the cap z-range overhang filter, 1442's slab no longer raises its
+    # level; room 1160 decides at 0.14 and room 2258 at 0.15.
+    assert ratios == pytest.approx([0.19317, 0.22316], abs=1e-3)
+    assert exposed == pytest.approx([10.831, 10.895], abs=0.02)
 
 
 def test_real_model_opening_levels_and_prism_data(
@@ -2634,8 +2661,8 @@ def test_real_model_opening_levels_and_prism_data(
         len(by_ref["main:expr:1432"].levels) == 2
     )  # canopy: base + single outer reach
     assert (
-        len(by_ref["main:expr:1853"].levels) == 2
-    )  # canopy: base + single outer reach
+        len(by_ref["main:expr:1853"].levels) == 1
+    )  # slab above the cap: no overhang level
     assert len(by_ref["main:expr:691"].levels) == 1  # no overhang on the roof window
 
 
@@ -2663,10 +2690,9 @@ def test_real_model_rooms_carry_names_and_deciding_depth(
         assert deciding
         assert _value(room, "room_depth") == pytest.approx(max(deciding), abs=1e-6)
 
-    # Room 1's deepest used opening (1442, depth 6.2255) carries the deciding
-    # level; room 2's deepest (2651, the larger roof window, depth 7.553) does.
-    # On this model the deepest used opening coincides with the last-added one.
-    assert _expected(room1, "light_exposure_ratio") == pytest.approx(0.19, abs=1e-6)
+    # Room 1 decides at 0.14 on 1442 (depth 6.2255); room 2's deepest used
+    # opening (2651, the larger roof window, depth 7.553) carries 0.15.
+    assert _expected(room1, "light_exposure_ratio") == pytest.approx(0.14, abs=1e-6)
     assert _value(room1, "room_depth") == pytest.approx(6.2255, abs=0.01)
     assert _expected(room2, "light_exposure_ratio") == pytest.approx(0.15, abs=1e-6)
     assert _value(room2, "room_depth") == pytest.approx(7.5531, abs=0.01)
@@ -2687,15 +2713,12 @@ def test_real_model_used_flags_follow_the_deciding_level(
         for room_ref, element in by_room.items()
     }
 
-    # Room 1160 decides at 0.19 on 1442's clear band alone; the other six
-    # openings join at their own levels (no planar escalation is needed at the
-    # deciding level, so the used set stays at those six).
+    # Room 1160 decides at 0.14; 1442, 691, 679 and 817 join at their own
+    # levels and no planar escalation is needed.
     assert used["main:expr:1160"] == [
         "1442",
-        "667",
         "691",
         "679",
-        "703",
         "817",
     ]
     # Room 2258 decides at 0.15 without escalation: the walk stops at 2651
@@ -2718,14 +2741,14 @@ def test_real_model_planar_statuses(real_result: LightExposureResult) -> None:
     # piece Wand-015 crosses 2069's band 4.4 m out — beyond the 2 m clear view,
     # so only the planar check sees it.
     assert by_ref["main:expr:2069"].planar_clear_view == "obstructed"
-    # Tilted roof windows sit fully above the 1.2 m sight height.
-    for ref in ("667", "679", "691", "703", "817"):
+    # Tilted roof windows used by the rooms sit fully above the 1.2 m sight height.
+    for ref in ("679", "691", "817"):
         assert by_ref[f"main:expr:{ref}"].planar_clear_view == "wrong_elevation"
     # Horizontal light domes cannot provide a horizontal sight band.
     for ref in ("2620", "2648", "2651"):
         assert by_ref[f"main:expr:{ref}"].planar_clear_view == "unsuitable"
     # Openings outside every used set were never evaluated.
-    for ref in ("1432", "2247", "2041", "2636"):
+    for ref in ("1432", "667", "703", "2247", "2041", "2636"):
         assert by_ref[f"main:expr:{ref}"].planar_clear_view is None
     # Sight slabs exist exactly for the openings with a sight band.
     for opening in real_result.openings:
@@ -2786,42 +2809,36 @@ def window_classification_pipeline() -> _RealPipeline:
     return _RealPipeline(context=context, result=result, surfaces=surfaces)
 
 
-def test_window_classification_overhang_footprint_reference(
+def test_window_classification_overhang_slabs_must_overlap_cap_z_range(
     window_classification_pipeline: _RealPipeline,
 ) -> None:
-    """Overhang ladder matches the outermost-reach reference.
+    """Slabs above the windows do not overlap the cap z-range and raise no overhang.
 
-    The two ground-truth windows sit under the concave slab Decke-002 (the
-    overhang element). The triangle-union footprint (never a convex hull) plus
-    the element's own outermost facade-normal reach gives the reference
-    extents; the two forward wings at 1.6 m and 3.56 m raise distinct levels.
+    The two ground-truth windows sit under the concave slab Decke-002, whose
+    underside is above the cap top; the cap z-range filter therefore keeps them
+    at the room-depth level.
     """
     result = window_classification_pipeline.result
     assert result.errors == []
     by_ref = {opening.express_id: opening for opening in result.openings}
 
-    # 1Xqxbw (opening 8088, host Wand-008 8078): the prism reaches 1.6 m past
-    # the facade, climbing the ladder through three levels.
+    # 1Xqxbw (opening 8088, host Wand-008 8078).
     fenster_003 = by_ref["main:expr:8088"]
-    assert fenster_003.overhang_distance == pytest.approx(1.6, abs=0.02)
-    assert fenster_003.required_ratio == pytest.approx(0.20)
+    assert fenster_003.overhang_distance == pytest.approx(0.0)
+    assert fenster_003.required_ratio == pytest.approx(0.17)
     assert fenster_003.best_angle == pytest.approx(0.0)
     levels = {
         round(level.required_ratio, 2): level.area for level in fenster_003.levels
     }
-    assert list(levels) == [0.17, 0.20, 0.22]
-    # Tie-break: 0.20 and 0.22 both fill the full cap (2.25 m²); the ladder
-    # keysteps at the largest-area level rather than the furthest reach.
-    assert levels[0.20] == pytest.approx(2.25, abs=0.02)
-    assert levels[0.22] == pytest.approx(2.25, abs=0.02)
+    assert list(levels) == [0.17]
+    assert levels[0.17] == pytest.approx(2.25, abs=0.02)
 
-    # 2WBjRlv (opening 8169, host Wand-010 8144): the slab reaches 5.2 m past
-    # the facade, past the far bound, so the opening starts at step 0.26.
+    # 2WBjRlv (opening 8169, host Wand-010 8144).
     fenster_006 = by_ref["main:expr:8169"]
-    assert fenster_006.overhang_distance == pytest.approx(5.2, abs=0.02)
-    assert fenster_006.required_ratio == pytest.approx(0.26)
+    assert fenster_006.overhang_distance == pytest.approx(0.0)
+    assert fenster_006.required_ratio == pytest.approx(0.17)
     assert [round(level.required_ratio, 2) for level in fenster_006.levels] == [
-        pytest.approx(0.26)
+        pytest.approx(0.17)
     ]
 
 
@@ -3465,6 +3482,30 @@ def test_roomcheck_connecting_openings_are_used_last() -> None:
     assert check.level == pytest.approx(0.12)
 
 
+def test_roomcheck_threshold_does_not_drop_after_connecting_opening() -> None:
+    """A lower-level connecting opening must not lower the prefix threshold.
+
+    Standard openings sort before connecting ones even when their level is
+    higher; the required threshold stays the highest level in the prefix.
+    """
+    contributions = [
+        _wg_contribution(1, {0.15: 10.0}, depth=5.0, space_ref=_ref(30)),
+        _wg_contribution(
+            2, {0.12: 3.0}, depth=5.0, space_ref=_ref(30), connecting=True
+        ),
+    ]
+
+    check = check_room(contributions, floor_area=100.0)
+
+    assert check.passed is False
+    assert check.level == pytest.approx(0.15)
+    assert check.exposed_area == pytest.approx(13.0)
+    assert [(used.index, used.level) for used in check.used] == [
+        (0, 0.15),
+        (1, 0.12),
+    ]
+
+
 def test_wintergarden_combined_depth_is_max_pairwise_sum() -> None:
     """Combined depth for a garden is the deepest connecting pair.
 
@@ -3524,6 +3565,23 @@ def test_wintergardenmissing_space_fails_hard() -> None:
         openings=[_opening(1, "gen:win", space_ref, selected="back")],
         obstacles=[],
         wintergarden_spaces=[_ref(999)],  # not an opening's adjacent space
+    )
+    with pytest.raises(ValueError, match="adjacent space"):
+        _run(
+            LightExposureSettings(
+                planar_clear_view_enabled=False, overhang_bonus_enabled=False
+            ),
+            inputs,
+            context,
+        )
+
+
+def test_wintergardenmissing_space_fails_hard_with_no_openings() -> None:
+    context = _context()
+    inputs = LightExposureInputs(
+        openings=[],
+        obstacles=[],
+        wintergarden_spaces=[_ref(999)],
     )
     with pytest.raises(ValueError, match="adjacent space"):
         _run(

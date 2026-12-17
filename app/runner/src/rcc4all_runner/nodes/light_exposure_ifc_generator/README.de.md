@@ -17,11 +17,12 @@ enthält:
 
 - **ClearViewPrism** — das gerade Sichtprisma, geschrieben als `IfcSpatialZone`
   mit `PredefinedType` `LIGHTING`.
-- **LightIncidencePrism_&lt;Winkel&gt;deg** — das Lichtprisma im gemeldeten
-  Schwenkwinkel (dem Winkel, bei dem die gemeldete Belichtung gemessen wurde:
-  der beste Winkel für eine unbenutzte Öffnung, der benutzte Winkel für eine
-  benutzte); der Winkel ist Teil des Elementnamens und des `ObjectType`, und der
-  Teil wird als `IfcSpatialZone` mit `PredefinedType` `LIGHTING` geschrieben.
+- **LightIncidencePrism_&lt;Index&gt;_&lt;Winkel&gt;deg** — das Lichtprisma im
+  gemeldeten Schwenkwinkel (dem Winkel, bei dem die gemeldete Belichtung
+  gemessen wurde: der beste Winkel für eine unbenutzte Öffnung, der benutzte
+  Winkel für eine benutzte); der Winkel ist Teil des Elementnamens und des
+  `ObjectType`, und der Teil wird als `IfcSpatialZone` mit `PredefinedType`
+  `LIGHTING` geschrieben.
 - **ExposedArea** — die reduzierte (belichtete) Lichteintrittsfläche auf der
   gemeldeten Sollquotenstufe (beste Stufe für eine unbenutzte Öffnung, die vom
   Raum gutgeschriebene Stufe für eine benutzte), als offene Flächengruppe,

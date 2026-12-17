@@ -26,7 +26,7 @@ connected rooms, and its required ratio is raised by the combined depth that
 comes from the connecting opening linking the two rooms, as the deepest pairwise
 sum of the inner-room-side cast depth and the garden-side cast depth — a
 deliberate deviation from the Java reference, which reports but does not raise on
-that combined depth (documented in ``light_exposure.md``). Connecting openings
+that combined depth. Connecting openings
 are used *last* in the inner room's greedy walk, so the garden is only combined
 when the habitable room actually falls back on a connecting window; a garden no
 room fell back on is still checked, but standalone with only its own floor area,

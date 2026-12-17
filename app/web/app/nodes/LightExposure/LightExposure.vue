@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { SchemaNodeType } from '~/schemas'
 import InputBindingRow from '~/components/nodes/InputBindingRow.vue'
-import { useScopedNode } from '~/composables/useScopedNode'
 import horizontalAngleSvg from './horizontal-angle.svg'
 import overhangSvg from './overhang.svg'
 import roomDepthSvg from './room-depth.svg'

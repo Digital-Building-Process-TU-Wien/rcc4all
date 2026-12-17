@@ -378,9 +378,18 @@ def test_real_model_prisms_carry_zdb_properties(
     zones = {zone.Name: zone for zone in model.by_type("IfcSpatialZone")}
 
     for index, opening in enumerate(real_exposure.openings):
+        angle_suffix = (
+            f"_{round(opening.best_angle, 2)}deg"
+            if opening.best_angle is not None
+            else ""
+        )
         for name, prism, horizontal in (
             (f"LightClearViewPrism_{index}", opening.clear_prism, 0.0),
-            (f"LightIncidencePrism_{index}", opening.light_prism, opening.best_angle),
+            (
+                f"LightIncidencePrism_{index}{angle_suffix}",
+                opening.light_prism,
+                opening.best_angle,
+            ),
         ):
             zone = zones[name]
             definitions = _property_sets(zone)

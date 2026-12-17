@@ -331,6 +331,14 @@ def _outermost_overhang(
     return float(reach.bounds[3])
 
 
+def _overlaps_z_range(mesh: trimesh.Trimesh, z_range: tuple[float, float]) -> bool:
+    """True when the mesh's vertical span overlaps ``z_range``."""
+    return bool(
+        float(mesh.bounds[1][2]) >= z_range[0]
+        and float(mesh.bounds[0][2]) <= z_range[1]
+    )
+
+
 def _prism_shadow(
     plane: CapPlane,
     direction: npt.NDArray[np.float64],
@@ -338,16 +346,18 @@ def _prism_shadow(
     obstacles: Sequence[Obstacle],
     errors: list[tuple[str, str]],
     failed: set[str],
+    cap_z_range: tuple[float, float],
 ) -> tuple[BaseGeometry | None, float]:
     """Obstacle shadow of `prism` on the cap plane plus the overhang distance.
 
     Returns the union of all light-obstructing obstacle intersection shadows
     (None when nothing intersects with volume) and the overhang distance from
-    the `counts_as_overhang` obstacles: the element's own outermost
-    facade-normal reach over the beam's plan-view footprint (the real forward
-    extent, not the clipped intersection polygon's distance). Horizontal light
-    domes skip the overhang check entirely. An obstacle whose boolean fails is
-    recorded once and skipped for the rest of the opening's computation.
+    the `counts_as_overhang` obstacles whose z-span overlaps ``cap_z_range``:
+    the element's own outermost facade-normal reach over the beam's plan-view
+    footprint (the real forward extent, not the clipped intersection polygon's
+    distance). Horizontal light domes skip the overhang check entirely. An
+    obstacle whose boolean fails is recorded once and skipped for the rest of
+    the opening's computation.
     """
     shadows: list[Polygon] = []
     overhang = 0.0
@@ -374,23 +384,20 @@ def _prism_shadow(
             continue
         if safe_volume(intersection) <= VOLUME_TOLERANCE:
             continue
-        if obstacle.counts_as_overhang:
-            if abs(float(plane.normal[2])) >= HORIZONTAL_NORMAL_Z:
-                # Light dome: the Java rule skips the overhang check (OIB 3.9.1.3)
-                # — it is not clear from which point the overhang dimension is
-                # measured, so the ladder is not raised for horizontal caps.
-                pass
-            else:
-                # Overhang is the overhang element's OWN outermost facade-normal
-                # reach (its real forward extent), not the clipped intersection
-                # polygon's vertex distances. Along each facade-normal ray the
-                # element may cross several edges (a slab's inner and outer edge,
-                # a notched canopy's two wings); the outermost — furthest from the
-                # facade — wins, so a single projecting canopy reads one constant
-                # distance while a multi-front element raises a level per wing.
-                overhang = max(
-                    overhang, _outermost_overhang(plane, prism, obstacle.mesh)
-                )
+        if (
+            obstacle.counts_as_overhang
+            and _overlaps_z_range(obstacle.mesh, cap_z_range)
+            and abs(float(plane.normal[2])) < HORIZONTAL_NORMAL_Z
+        ):
+            # Overhang is the overhang element's OWN outermost facade-normal
+            # reach (its real forward extent), not the clipped intersection
+            # polygon's vertex distances. Along each facade-normal ray the
+            # element may cross several edges (a slab's inner and outer edge,
+            # a notched canopy's two wings); the outermost — furthest from the
+            # facade — wins, so a single projecting canopy reads one constant
+            # distance while a multi-front element raises a level per wing.
+            # Horizontal light domes skip the ladder (OIB 3.9.1.3).
+            overhang = max(overhang, _outermost_overhang(plane, prism, obstacle.mesh))
         if obstacle.obstructs_light:
             shadows.extend(_shadow_triangles(intersection, plane, direction))
     if not shadows:
@@ -418,6 +425,7 @@ def opening_exposure(
     plane: CapPlane,
     obstacles: Sequence[Obstacle],
     room_depth: float,
+    cap_z_range: tuple[float, float],
 ) -> OpeningExposure:
     """Compute the opening's exposure: clear view ∩ angled light incidence.
 
@@ -430,7 +438,13 @@ def opening_exposure(
     failed: set[str] = set()
     clear_prism = sweep_prism(plane, plane.normal, settings.clear_view_distance)
     clear_shadow, _ = _prism_shadow(
-        plane, plane.normal, clear_prism, obstacles, errors, failed
+        plane,
+        plane.normal,
+        clear_prism,
+        obstacles,
+        errors,
+        failed,
+        cap_z_range,
     )
     clear_visible = _visible(plane.outline, clear_shadow)
 
@@ -446,7 +460,7 @@ def opening_exposure(
             continue
         prism = sweep_prism(plane, direction, settings.light_incidence_distance)
         shadow, overhang = _prism_shadow(
-            plane, direction, prism, obstacles, errors, failed
+            plane, direction, prism, obstacles, errors, failed, cap_z_range
         )
         light_visible = _visible(plane.outline, shadow)
         exposed = clear_visible.intersection(light_visible)

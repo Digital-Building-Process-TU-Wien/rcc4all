@@ -181,17 +181,29 @@ async def light_exposure(
             seen_errors.add((reference, error))
             errors.append(LightExposureError(reference=reference, error=error))
 
-    if not inputs.openings:
-        return LightExposureResult(
-            summary_space_count=0, summary_passed_count=0, summary_failed_count=0
-        )
-
     for opening in inputs.openings:
         if opening.adjacent_space_ref is None:
             raise ValueError(
                 "light_exposure requires openings from an opening_surface run with "
                 "bound spaces: an entry has no adjacent_space_ref."
             )
+
+    unmatched = unmatched_wintergarden_refs(wintergarden_refs, inputs.openings)
+    if unmatched:
+        # A wintergarden space bound here must also be bound to the
+        # opening_surface node's spaces (Java's RE.ErrorWintergardens precheck),
+        # else it has no connecting opening and the feature silently does
+        # nothing — a hard failure is clearer than inert and misleading results.
+        raise ValueError(
+            "light_exposure requires every wintergarden_spaces entry to be "
+            "bound to opening_surface's spaces (space_express_ids), but "
+            f"{len(unmatched)} are not an opening's adjacent space: {unmatched}."
+        )
+
+    if not inputs.openings:
+        return LightExposureResult(
+            summary_space_count=0, summary_passed_count=0, summary_failed_count=0
+        )
 
     usable = [
         opening
@@ -256,18 +268,6 @@ async def light_exposure(
     room_by_ref: dict[str, Room] = {
         reference: room for room in rooms for reference in room.references
     }
-
-    unmatched = unmatched_wintergarden_refs(wintergarden_refs, inputs.openings)
-    if unmatched:
-        # A wintergarden space bound here must also be bound to the
-        # opening_surface node's spaces (Java's RE.ErrorWintergardens precheck),
-        # else it has no connecting opening and the feature silently does
-        # nothing — a hard failure is clearer than inert and misleading results.
-        raise ValueError(
-            "light_exposure requires every wintergarden_spaces entry to be "
-            "bound to opening_surface's spaces (space_express_ids), but "
-            f"{len(unmatched)} are not an opening's adjacent space: {unmatched}."
-        )
 
     def nearby_obstacles(cap: trimesh.Trimesh, host_ref: str) -> list[Obstacle]:
         """Watertight obstacles within reach of the cap, with light/overhang roles.
@@ -380,7 +380,13 @@ async def light_exposure(
             obstacles: list[Obstacle] = []
         else:
             obstacles = nearby_obstacles(cap, opening.host_express_id)
-            exposure = opening_exposure(settings, plane, obstacles, depth)
+            exposure = opening_exposure(
+                settings,
+                plane,
+                obstacles,
+                depth,
+                (float(cap.bounds[0][2]), float(cap.bounds[1][2])),
+            )
         for reference, error in exposure.errors:
             add_error(reference, error)
         best_level, best = min(

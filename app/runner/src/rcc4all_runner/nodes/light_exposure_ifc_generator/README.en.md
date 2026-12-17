@@ -17,11 +17,11 @@ host:
 
 - **ClearViewPrism** — the straight clear-view prism, written as an
   `IfcSpatialZone` with `PredefinedType` `LIGHTING`.
-- **LightIncidencePrism_&lt;angle&gt;deg** — the light-incidence prism at the
-  reported sweep angle (the one the reported exposure was measured at: the best
-  angle for an unused opening, the used angle for a used one); the angle is
-  part of the element name and `ObjectType`, and the part is written as an
-  `IfcSpatialZone` with `PredefinedType` `LIGHTING`.
+- **LightIncidencePrism_&lt;index&gt;_&lt;angle&gt;deg** — the light-incidence
+  prism at the reported sweep angle (the one the reported exposure was measured
+  at: the best angle for an unused opening, the used angle for a used one); the
+  angle is part of the element name and `ObjectType`, and the part is written
+  as an `IfcSpatialZone` with `PredefinedType` `LIGHTING`.
 - **ExposedArea** — the reduced (exposed) light entry area at the reported
   required-ratio level (best for an unused opening, the level the room's check
   credited for a used one), as an open face set, written as an
