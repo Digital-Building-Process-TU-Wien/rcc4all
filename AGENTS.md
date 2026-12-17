@@ -1,11 +1,10 @@
 # RCC4All Agent Guide
 
-Monorepo with three applications plus shared packages. Each application documents its own rules and validation steps in its module `AGENTS.md` (or README):
+Monorepo with two applications plus shared schemas. Each application documents its own rules and validation steps in its module `AGENTS.md` (or README):
 
-- `app/web` – Nuxt 4 frontend → [AGENTS.md](./app/web/AGENTS.md)
+- `app/web` – Nuxt 4 frontend (including optional `cms-layer/` Nuxt Layer) → [AGENTS.md](./app/web/AGENTS.md)
 - `app/runner` – Python checking-rule engine → [README.md](./app/runner/README.md)
-- `app/cms` – Payload CMS backend *(not currently used)* → [AGENTS.md](./app/cms/AGENTS.md)
-- `shared/` – shared types, schemas, and packages
+- `shared/` – shared JSON schemas
 
 ## Scratch workspace
 

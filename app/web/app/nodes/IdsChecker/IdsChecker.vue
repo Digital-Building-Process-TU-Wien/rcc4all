@@ -1,45 +1,101 @@
 <script setup lang="ts">
+import type { EditorFileItem } from '~~/cms-layer/app/utils/editor-providers'
 import type { SchemaNodeType } from '~/schemas'
+import { DEV_FILES_LABEL } from '#shared/types/workflow-files'
 import { useScopedNode } from '~/composables/useScopedNode'
+import { useFlowStore } from '~/stores/flow'
 
 type IdsCheckerNode = SchemaNodeType<'ids_checker'>
 
-const props = defineProps<{
+interface Props {
   node: IdsCheckerNode
-}>()
+}
+
+const props = defineProps<Props>()
 
 const node = useScopedNode<IdsCheckerNode>(props.node.id)
+const store = useFlowStore()
 const { t } = useI18n()
+const cmsEnabled = useCmsEnabled()
 
 if (!node.value.data.settings) {
   node.value.data.settings = { ids_file: '', generate_detailed_report: false, report_format: null }
 }
 
+const hasActiveSource = computed(() => !cmsEnabled || store.cmsProject !== null)
 const search = ref('')
+const idsFiles = ref<EditorFileItem[]>([])
+const pending = ref(false)
+const loadError = ref('')
 
-const { data, error, pending, refresh } = useFetch('/api/ids-files', {
-  default: () => ({ files: [] }),
-  lazy: true,
-  server: false,
-})
-
-const idsFiles = computed(() => data.value?.files ?? [])
+const selectedFileRef = computed(() => node.value.data?.settings?.ids_file ?? '')
 
 const filteredFiles = computed(() => {
   const query = search.value.trim().toLowerCase()
-
   if (!query)
     return idsFiles.value
-
-  return idsFiles.value.filter(file => file.toLowerCase().includes(query))
+  return idsFiles.value.filter(file =>
+    file.label.toLowerCase().includes(query)
+    || file.ref.toLowerCase().includes(query),
+  )
 })
+
+async function refresh() {
+  if (!hasActiveSource.value) {
+    idsFiles.value = []
+    loadError.value = ''
+    return
+  }
+
+  pending.value = true
+  loadError.value = ''
+  try {
+    if (cmsEnabled) {
+      idsFiles.value = await listCmsEditorFiles(store.cmsProject!.id, 'ids')
+    }
+    else {
+      const result = await $fetch<{ files: string[] }>('/api/ids-files')
+      idsFiles.value = (result?.files ?? []).map(file => ({
+        key: file,
+        ref: file,
+        label: file,
+        subtitle: DEV_FILES_LABEL,
+      }))
+    }
+  }
+  catch (cause: unknown) {
+    idsFiles.value = []
+    loadError.value = cause instanceof Error ? cause.message : t('node.idsChecker.fileList.loadFailed')
+  }
+  finally {
+    pending.value = false
+  }
+}
+
+watch(() => store.cmsProject?.id, refresh, { immediate: true })
 
 function clearSelection() {
   node.value.data.settings!.ids_file = ''
 }
 
-function selectFile(filename: string) {
-  node.value.data.settings!.ids_file = filename
+function isFileSelected(file: EditorFileItem): boolean {
+  if (selectedFileRef.value !== file.ref)
+    return false
+  const pinnedRevId = store.cmsRevisionIds[file.ref]
+  if (file.cmsRevisionId !== undefined && pinnedRevId !== undefined) {
+    return pinnedRevId === file.cmsRevisionId
+  }
+  return true
+}
+
+function selectFile(file: EditorFileItem) {
+  if (file.cmsRevisionId !== undefined) {
+    store.setCmsRevisionId(file.ref, file.cmsRevisionId)
+  }
+  else {
+    store.clearCmsRevisionId(file.ref)
+  }
+  node.value.data.settings!.ids_file = file.ref
 }
 
 const reportFormat = computed({
@@ -67,11 +123,11 @@ const reportFormat = computed({
       </label>
       <div class="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
         <Icon name="i-lucide-file-check" class="size-4 text-slate-400" />
-        <span class="flex-1 truncate">
-          {{ node.data?.settings?.ids_file || t('node.idsChecker.selectedFile.placeholder') }}
+        <span class="flex-1 truncate" :title="selectedFileRef || undefined">
+          {{ selectedFileRef || t('node.idsChecker.selectedFile.placeholder') }}
         </span>
         <UButton
-          v-if="node.data?.settings?.ids_file"
+          v-if="selectedFileRef"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -81,59 +137,71 @@ const reportFormat = computed({
       </div>
     </div>
 
-    <div class="flex flex-col gap-2">
-      <label class="text-xs font-semibold uppercase tracking-tight text-slate-500">
-        {{ t('node.idsChecker.search.label') }}
-      </label>
-      <UInput
-        v-model="search"
-        icon="i-lucide-search"
-        :placeholder="t('node.idsChecker.search.placeholder')"
-      />
+    <div v-if="!hasActiveSource" class="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+      {{ t('node.idsChecker.fileList.noActiveSource') }}
     </div>
 
-    <div v-if="error" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-      <p>{{ error.statusMessage || t('node.idsChecker.fileList.loadFailed') }}</p>
-      <UButton
-        color="error"
-        variant="ghost"
-        size="sm"
-        :label="t('node.idsChecker.fileList.retry')"
-        class="mt-2"
-        @click="refresh()"
-      />
-    </div>
+    <template v-else>
+      <div class="flex flex-col gap-2">
+        <label class="text-xs font-semibold uppercase tracking-tight text-slate-500">
+          {{ t('node.idsChecker.search.label') }}
+        </label>
+        <UInput
+          v-model="search"
+          icon="i-lucide-search"
+          :placeholder="t('node.idsChecker.search.placeholder')"
+        />
+      </div>
 
-    <div v-else class="flex flex-col gap-2">
-      <div class="max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
-        <div v-if="pending" class="px-2 py-3 text-sm text-slate-500">
-          {{ t('node.idsChecker.fileList.loading') }}
-        </div>
+      <div v-if="loadError" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p>{{ loadError }}</p>
+        <UButton
+          color="error"
+          variant="ghost"
+          size="sm"
+          :label="t('node.idsChecker.fileList.retry')"
+          class="mt-2"
+          @click="refresh()"
+        />
+      </div>
 
-        <div v-else-if="!idsFiles.length" class="px-2 py-3 text-sm text-slate-500">
-          {{ t('node.idsChecker.fileList.noFiles') }}<br>
-          {{ t('node.idsChecker.fileList.noFilesHint') }} <span class="font-mono text-slate-700">web/.dev-files</span>
-        </div>
+      <div v-else class="flex flex-col gap-2">
+        <div class="max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+          <div v-if="pending" class="px-2 py-3 text-sm text-slate-500">
+            {{ t('node.idsChecker.fileList.loading') }}
+          </div>
 
-        <div v-else-if="!filteredFiles.length" class="px-2 py-3 text-sm text-slate-500">
-          {{ t('node.idsChecker.fileList.noMatches') }}
-        </div>
+          <div v-else-if="!idsFiles.length" class="px-2 py-3 text-sm text-slate-500">
+            <template v-if="!cmsEnabled">
+              {{ t('node.idsChecker.fileList.noFiles') }}<br>
+              {{ t('node.idsChecker.fileList.noFilesHint') }} <span class="font-mono text-slate-700">web/.dev-files</span>
+            </template>
+            <template v-else>
+              {{ t('node.idsChecker.fileList.noSourceFiles') }}<br>
+              {{ t('node.idsChecker.fileList.noSourceFilesHint') }}
+            </template>
+          </div>
 
-        <div v-else class="flex flex-col gap-2">
-          <UButton
-            v-for="file in filteredFiles"
-            :key="file"
-            color="neutral"
-            :variant="node.data?.settings?.ids_file === file ? 'soft' : 'ghost'"
-            block
-            class="justify-start truncate"
-            @click="selectFile(file)"
-          >
-            <span class="truncate">{{ file }}</span>
-          </UButton>
+          <div v-else-if="!filteredFiles.length" class="px-2 py-3 text-sm text-slate-500">
+            {{ t('node.idsChecker.fileList.noMatches') }}
+          </div>
+
+          <div v-else class="flex flex-col gap-2">
+            <UButton
+              v-for="file in filteredFiles"
+              :key="file.key"
+              color="neutral"
+              :variant="isFileSelected(file) ? 'soft' : 'ghost'"
+              block
+              class="justify-start truncate"
+              @click="selectFile(file)"
+            >
+              <span class="truncate">{{ file.label }}</span>
+            </UButton>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
 
     <div class="flex flex-col gap-2">
       <label class="text-xs font-semibold uppercase tracking-tight text-slate-500">

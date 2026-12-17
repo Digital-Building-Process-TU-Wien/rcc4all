@@ -5,7 +5,11 @@ import type {
   WorkflowPayload,
 } from '#shared/types/workflow-files'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { DEFAULT_WORKFLOW_DIR, WORKFLOW_FILE_EXTENSION } from '#shared/types/workflow-files'
+import {
+  DEFAULT_WORKFLOW_DIR,
+  isWorkflowPayload,
+  WORKFLOW_FILE_EXTENSION,
+} from '#shared/types/workflow-files'
 import {
   resolveRelativeIn,
 } from '#shared/utils/dev-paths'
@@ -32,19 +36,6 @@ export function resolveInDevFiles(rawPath: unknown): { absolute: string, relativ
 
 export function ensureJsonExtension(path: string): string {
   return JSON_EXTENSION_RE.test(path) ? path : `${path}${WORKFLOW_FILE_EXTENSION}`
-}
-
-export function isWorkflowPayload(value: unknown): value is WorkflowPayload {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    return false
-
-  const candidate = value as Record<string, unknown>
-  if (!Array.isArray(candidate.nodes) || !Array.isArray(candidate.edges))
-    return false
-  if (candidate.files !== undefined && !Array.isArray(candidate.files))
-    return false
-
-  return true
 }
 
 async function readWorkflowEntry(entry: Dirent, directory: string): Promise<WorkflowFileEntry | null> {

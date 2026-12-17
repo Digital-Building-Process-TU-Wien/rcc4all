@@ -53,7 +53,7 @@ GEV011020ZFT S235030-000 - Digital Building Process
 
 Location: [./app/web](./app/web)
 
-The web frontend provides the main user interface and is built with [Nuxt 4](https://nuxt.com/). Its central capability is a visual scripting editor where checking nodes are composed into reusable templates and exported as an execution plan JSON for the runner. Optional governance and collaboration views for groups, projects, and files via the [Payload SDK](https://github.com/payloadcms/payload/tree/main/packages/sdk) are also present, though the CMS integration is not currently used.
+The web frontend provides the main user interface and is built with [Nuxt 4](https://nuxt.com/). Its central capability is a visual scripting editor where checking nodes are composed into reusable templates and exported as an execution plan JSON for the runner. It also includes an optional, self-contained Nuxt CMS Layer (`app/web/cms-layer/`) for groups, projects, permissions, versioned files, and workflow runs (disabled by default via `NUXT_PUBLIC_CMS_ENABLED=false`).
 
 ### Checking Rule Runner
 
@@ -63,11 +63,11 @@ The runner is a Python-based CLI engine for executing checking rules. It execute
 
 In this prototype the web app spawns the python runner directly; this can be replaced by a job queue or separate API in a production setup.
 
-### CMS (not currently used)
+### Optional CMS Layer
 
-Location: [./app/cms](./app/cms)
+Location: [./app/web/cms-layer](./app/web/cms-layer)
 
-The CMS is a [Payload](https://payloadcms.com/) prototype for collaboration and governance (groups, projects, user permissions, and versioned project data). It is currently not used in active development; the web frontend runs standalone against local files in `app/web/.dev-files/`. See [CMS README.md](./app/cms/README.md) for details.
+An optional, self-contained Nuxt 4 layer using Drizzle ORM + SQLite (`@libsql/client`) for collaboration and governance (hierarchical groups, role-based access control, projects, versioned file storage, and workflow runs). It is disabled by default (`NUXT_PUBLIC_CMS_ENABLED=false`) so the web frontend runs standalone against local files with zero database setup. See [app/web/README.md](./app/web/README.md) for setup details.
 
 ## Summary of project goals
 
@@ -88,9 +88,8 @@ To set up a local development environment and start contributing:
 
 Each application has its own README and development guidelines:
 
-- **[app/web/README.md](./app/web/README.md)** – Web frontend (Nuxt 4) setup, architecture, and workflow editor
+- **[app/web/README.md](./app/web/README.md)** – Web frontend (Nuxt 4), workflow editor, and optional CMS layer
 - **[app/runner/README.md](./app/runner/README.md)** – Checking rule runner (Python) setup and usage
-- **[app/cms/README.md](./app/cms/README.md)** – CMS backend (Payload, not currently used)
 
 Code style and patterns are documented in `AGENTS.md` (where present) and each module's README.
 

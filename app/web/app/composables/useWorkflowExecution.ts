@@ -1,4 +1,5 @@
 import type { Ref } from 'vue'
+import type { WorkflowExecutionMeta } from '#shared/types/workflow-files'
 import type { ExportedWorkflow } from '~/utils/workflow-serialization'
 
 const LINE_BREAK_RE = /\r?\n/
@@ -36,7 +37,10 @@ interface ExecutionCallbacks {
   onComplete: (result: CompleteResult) => void
 }
 
-export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
+export function useWorkflowExecution(
+  workflow: Ref<WorkflowData | null>,
+  executionMeta?: Ref<WorkflowExecutionMeta | null>,
+) {
   const isRunning = ref(false)
   const outputLogs = ref<StreamOutput[]>([])
   const error = ref<ExecutionError | null>(null)
@@ -95,6 +99,9 @@ export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
     exitCode.value = null
 
     const abortController = new AbortController()
+    const payload = executionMeta?.value
+      ? { workflow: workflow.value, executionMeta: executionMeta.value }
+      : { workflow: workflow.value }
 
     try {
       const response = await fetch('/api/workflow/execute.sse', {
@@ -102,12 +109,20 @@ export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(workflow.value),
+        body: JSON.stringify(payload),
         signal: abortController.signal,
       })
 
       if (!response.ok) {
-        throw new Error('Failed to start execution')
+        let message = response.statusText || 'Failed to start execution'
+        try {
+          const body = await response.json() as { statusMessage?: string, message?: string }
+          message = body.statusMessage || body.message || message
+        }
+        catch {
+          // Non-JSON error body; keep statusText fallback.
+        }
+        throw new Error(message)
       }
 
       const reader = response.body?.getReader()
@@ -161,6 +176,7 @@ export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
               else if (eventType === 'error') {
                 error.value = eventData as ExecutionError
                 status.value = 'error'
+                isRunning.value = false
                 callbacks.onError(eventData)
               }
               else if (eventType === 'complete') {
@@ -190,6 +206,13 @@ export function useWorkflowExecution(workflow: Ref<WorkflowData | null>) {
       finally {
         decoder.decode()
         reader.releaseLock()
+        if (isRunning.value) {
+          isRunning.value = false
+          if (status.value === 'running') {
+            status.value = 'error'
+            error.value = error.value ?? { message: 'Execution stream closed unexpectedly' }
+          }
+        }
       }
     }
     catch (e: any) {

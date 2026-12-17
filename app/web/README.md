@@ -6,10 +6,11 @@ This is the web frontend for RCC4All, built with [Nuxt 4](https://nuxt.com/) and
 
 The frontend provides the main user interface for the RCC4All platform, enabling collaboration across contracting authorities. Its central capability is a **visual scripting editor** where checking nodes are composed into reusable templates. From this authoring step, an execution plan JSON is produced and sent to the checking rule runner.
 
-The web frontend also contains optional [Payload CMS](../cms) integration via the [Payload SDK](https://github.com/payloadcms/payload/tree/main/packages/sdk) (not currently used — leave `NUXT_PUBLIC_PAYLOAD_URL` empty to run standalone). Planned CMS-backed features include:
-- Managing groups, projects, files, and check runs (planned)
-- Invite-only authentication with magic links (planned; current CMS login is email/password)
-- Triggering validation workflows via CMS and displaying helper geometry (planned)
+The web frontend also includes an optional, self-contained Nuxt CMS layer in [cms-layer/](./cms-layer) (disabled by default via `NUXT_PUBLIC_CMS_ENABLED=false`). When enabled, it adds:
+- Hierarchical groups (up to depth 5) with inherited admins, subgroup moving, and safe move-and-delete flows
+- Invite-only authentication (`scrypt` + HTTP-only DB sessions) and user management
+- Group-scoped projects, immutable versioned file revisions, and recorded workflow runs
+- Pluggable project file and workflow providers in the node editor alongside local `.dev-files` and browser uploads
 
 ## Getting Started
 
@@ -18,9 +19,8 @@ The web frontend also contains optional [Payload CMS](../cms) integration via th
 - **Python 3.11+** and **[uv](https://github.com/astral-sh/uv)** (with `uv sync` run in `../runner`) for workflow execution and schema generation
 
 ```env
-# Optional: Payload CMS API URL (leave empty to disable CMS calls; not currently used)
-NUXT_PUBLIC_PAYLOAD_URL=
-# Local CMS example: http://localhost:3000/api
+# Optional: enable the built-in Nuxt CMS layer at runtime (defaults to false)
+NUXT_PUBLIC_CMS_ENABLED=false
 ```
 
 ## Key Features & Architecture
@@ -51,9 +51,12 @@ Multi-model workflows use these contracts:
 
 The saved file is the runner payload (`{ files, nodes, edges }`) plus each node's canvas `position`, so a workflow with a `main` model assigned can be executed directly — the runner rejects a workflow without one. Model paths are written relative to the workflow file (the runner's native convention) and translated back to `.dev-files`-relative paths when the file is loaded in the editor.
 
-### Integration with CMS *(not currently used)*
+### Optional Nuxt CMS Layer (`cms-layer/`)
 
-Optional Payload CMS integration is configured in [composables/usePayloadSDK.ts](./app/composables/usePayloadSDK.ts) (disabled when `NUXT_PUBLIC_PAYLOAD_URL` is unset). Currently wired to read `pages` and `groups` and handle email/password login; full CMS-backed projects, check runs, magic links, and workflow submission are planned.
+All CMS pages, components, Nitro REST APIs, Drizzle SQLite schema, auth, file storage, and node-editor providers live inside [cms-layer/](./cms-layer) and are loaded via `extends` in [nuxt.config.ts](./nuxt.config.ts):
+
+- **Local `.dev-files` mode (`NUXT_PUBLIC_CMS_ENABLED=false`, default)**: `/api/cms/**` returns `404`, zero `.cms-data/` files are created, and the editor uses `app/web/.dev-files/` plus pure browser `.json` import/download.
+- **CMS mode (`NUXT_PUBLIC_CMS_ENABLED=true`)**: `.dev-files` endpoints return `404` and the editor works strictly against CMS projects (plus browser `.json` import/download). Run `npm run cms:seed` once to seed demo accounts (`super@test.com`, `admin@test.com`, `group@test.com`, `user@test.com`, password `1234`), groups, and sample projects.
 
 ## Development Workflow
 
@@ -79,7 +82,6 @@ Optional Payload CMS integration is configured in [composables/usePayloadSDK.ts]
 ## See Also
 
 - [Top-level README](../../README.md) – Overview of the entire RCC4All project
-- [CMS README](../cms/README.md) – Backend, data model, and API documentation *(not currently used)*
 - [Runner README](../runner/README.md) – Execution engine for checking rules
 - [Nuxt Docs](https://nuxt.com/)
 - [Tailwind CSS Docs](https://tailwindcss.com/)

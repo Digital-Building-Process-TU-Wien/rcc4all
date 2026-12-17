@@ -1,0 +1,24 @@
+import type { Client } from '@libsql/client'
+import type { CmsDb } from './index'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+import { migrate } from 'drizzle-orm/libsql/migrator'
+
+function resolveMigrationsFolder(): string {
+  const adjacent = fileURLToPath(new URL('./migrations', import.meta.url))
+  if (existsSync(adjacent))
+    return adjacent
+  return resolve(process.cwd(), 'cms-layer', 'server', 'db', 'migrations')
+}
+
+/**
+ * Applies Drizzle migrations from `cms-layer/server/db/migrations` and sets SQLite pragmas.
+ * Works identically for persistent `file:` SQLite DBs and `:memory:` test DBs.
+ */
+export async function runCmsMigrations(client: Client, db: CmsDb): Promise<void> {
+  await client.execute('PRAGMA foreign_keys = ON')
+  await client.execute('PRAGMA busy_timeout = 5000')
+  await migrate(db, { migrationsFolder: resolveMigrationsFolder() })
+}

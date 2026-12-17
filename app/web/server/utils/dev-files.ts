@@ -1,11 +1,20 @@
 import { resolve } from 'node:path'
 import process from 'node:process'
+import { isCmsEnabled } from '../../cms-layer/server/utils/config'
 
 export const DEV_FILES_DIRECTORY = resolve(process.cwd(), '.dev-files')
 
-/** Every `.dev-files` endpoint is a local development convenience only. */
-export function assertDevOnly(): void {
-  if (!import.meta.dev) {
+/** Local `.dev-files` mode is active whenever CMS mode is disabled. */
+export function isLocalFilesEnabled(): boolean {
+  return !isCmsEnabled()
+}
+
+/**
+ * Guards `.dev-files` endpoints: active only in local `.dev-files` mode
+ * (`NUXT_PUBLIC_CMS_ENABLED=false`). Returns 404 in CMS mode.
+ */
+export function assertLocalFilesEnabled(): void {
+  if (!isLocalFilesEnabled()) {
     throw createError({
       statusCode: 404,
       statusMessage: 'Not Found',
