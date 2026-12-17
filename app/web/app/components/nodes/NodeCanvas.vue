@@ -64,6 +64,38 @@ const interactionHint = computed(() =>
 const selectedNodeIds = computed(() =>
   (props.nodes as SelectableNode[]).filter(node => node.selected).map(node => node.id),
 )
+const selectedEdge = computed(() =>
+  selectedNodeIds.value.length > 0 ? null : vueFlowRef.value?.getSelectedEdges[0] ?? null,
+)
+
+function deleteSelectedEdge() {
+  const edge = selectedEdge.value
+  if (!edge)
+    return
+  store.syncEdges(props.edges.filter(item => item.id !== edge.id))
+}
+
+function clearSelectedEdges() {
+  const flow = vueFlowRef.value
+  if (flow && flow.getSelectedEdges.length > 0)
+    flow.removeSelectedEdges(flow.getSelectedEdges)
+}
+
+function handleNodeClick(params: { node: Node<NodeData>, event: MouseEvent | TouchEvent }) {
+  clearSelectedEdges()
+  emit('nodeClick', params)
+}
+
+function handleEdgeClick() {
+  const flow = vueFlowRef.value
+  if (flow && flow.getSelectedNodes.length > 0)
+    flow.removeSelectedNodes(flow.getSelectedNodes)
+}
+
+watch(selectedNodeIds, (ids) => {
+  if (ids.length > 0)
+    clearSelectedEdges()
+})
 
 function setInteractionMode(mode: InteractionMode) {
   interactionMode.value = mode
@@ -189,6 +221,7 @@ function handleDrop(event: DragEvent) {
           :viewport="viewport"
           :node-types="nodeTypes"
           :selection-key-code="isSelectMode ? true : undefined"
+          :delete-key-code="['Delete', 'Backspace']"
           :pan-on-drag="isSelectMode ? false : [0, 1, 2]"
           class="h-full bg-default"
           @update:nodes="(newNodes: Node[]) => {
@@ -207,7 +240,8 @@ function handleDrop(event: DragEvent) {
           @connect="emit('connect', $event)"
           @connect-start="isConnecting = true"
           @connect-end="isConnecting = false"
-          @node-click="emit('nodeClick', $event)"
+          @node-click="handleNodeClick"
+          @edge-click="handleEdgeClick"
           @node-double-click="emit('nodeDoubleClick', $event)"
           @selection-start="emit('selectionStart')"
           @dragover.prevent="handleDragOver"
@@ -217,17 +251,31 @@ function handleDrop(event: DragEvent) {
         </VueFlow>
 
         <div
-          v-if="selectedNodeIds.length > 0"
+          v-if="selectedNodeIds.length > 0 || selectedEdge"
           class="absolute bottom-4 right-4 z-10 flex items-center gap-2 rounded-lg border border-default bg-elevated p-2 shadow-lg"
         >
-          <UBadge color="neutral" variant="soft">
-            {{ t('editor.selectionCount', { count: selectedNodeIds.length }) }}
-          </UBadge>
-          <UButton
-            icon="i-lucide-package-plus"
-            :label="t('editor.addToSubworkflow')"
-            @click="emit('extract', selectedNodeIds)"
-          />
+          <template v-if="selectedEdge">
+            <UBadge color="neutral" variant="soft">
+              {{ t('editor.connectionSelected') }}
+            </UBadge>
+            <UButton
+              icon="i-lucide-trash-2"
+              color="error"
+              variant="soft"
+              :label="t('editor.deleteConnection')"
+              @click="deleteSelectedEdge"
+            />
+          </template>
+          <template v-else>
+            <UBadge color="neutral" variant="soft">
+              {{ t('editor.selectionCount', { count: selectedNodeIds.length }) }}
+            </UBadge>
+            <UButton
+              icon="i-lucide-package-plus"
+              :label="t('editor.addToSubworkflow')"
+              @click="emit('extract', selectedNodeIds)"
+            />
+          </template>
         </div>
       </div>
     </div>
@@ -260,6 +308,11 @@ function handleDrop(event: DragEvent) {
 .vue-flow__edge-path {
   stroke: #cbd5e1 !important;
   stroke-width: 3;
+}
+
+.vue-flow__edge.selected .vue-flow__edge-path {
+  stroke: var(--ui-primary) !important;
+  stroke-width: 3 !important;
 }
 
 /* A wire whose bound ports have incompatible types. The editor allows it; the

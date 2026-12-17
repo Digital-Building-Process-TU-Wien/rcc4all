@@ -2,7 +2,10 @@
 import type { NodeSocketProps } from '~/composables/useNodeSockets'
 import NodeSocket from './NodeSocket.vue'
 
-const props = defineProps<NodeSocketProps>()
+const props = withDefaults(defineProps<NodeSocketProps>(), {
+  connectable: true,
+  warning: false,
+})
 const { t } = useI18n()
 
 const label = computed(() => props.title ?? t('editor.bcfOutputCompatible'))

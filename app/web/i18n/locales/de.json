@@ -80,6 +80,8 @@
     "modeSelect": "Auswählen",
     "modePan": "Verschieben",
     "selectionCount": "{count} ausgewählt",
+    "connectionSelected": "Verbindung ausgewählt",
+    "deleteConnection": "Verbindung löschen",
     "addToSubworkflow": "Zu Subworkflow hinzufügen",
     "extractFailed": "Subworkflow kann nicht erstellt werden",
     "extractOutputConflict": "Die Auswahl erzeugt mehr als einen ausgehenden Wert ({references}). Behalten Sie einen Ausgang oder wählen Sie weniger Nodes.",
