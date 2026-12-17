@@ -15,8 +15,8 @@ export default defineNuxtConfig({
     langDir: 'locales',
     defaultLocale: 'en',
     locales: [
-      { code: 'en', name: 'English', file: 'en.json' },
-      { code: 'de', name: 'Deutsch', file: 'de.json' },
+      { code: 'en', name: 'English', files: ['en/app.json', 'en/nodes.json'] },
+      { code: 'de', name: 'Deutsch', files: ['de/app.json', 'de/nodes.json'] },
     ],
     detectBrowserLanguage: {
       useCookie: true,

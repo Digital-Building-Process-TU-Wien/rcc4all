@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Retrieves footprint points (P1-P7) of IFC door openings for element creation.
+ * Extract footprint points (P1–P7) and orientation from IFC door openings for placing downstream 3D geometry.
  */
 export interface GetElementCreationPositionDoorNodeSchema {
   settings: {

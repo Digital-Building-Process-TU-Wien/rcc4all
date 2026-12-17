@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Compares numeric values against a target value or range and produces harmonized check elements for BCF output.
+ * Compare measured numeric values against a target value or range and produce check results for BCF Output.
  */
 export interface ComparisonNodeSchema {
   settings: {

@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Turn checking-node failures into a BCF 3.0 issue file.
+ * Turn checking-node results into a BCF 3.0 issue file with element viewpoints.
  */
 export interface BcfOutputNodeSchema {
   settings: {

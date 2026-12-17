@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Check IFC property values against expected target values with table-based rules.
+ * Check IFC property values against expected target values using table-based rules.
  */
 export interface LoiCheckNodeSchema {
   settings: {

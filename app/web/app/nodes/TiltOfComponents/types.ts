@@ -5,16 +5,16 @@ export type TiltOfComponentsSettings = NonNullable<TiltOfComponentsNode['data'][
 export type ElementCategory = TiltOfComponentsSettings['element_category']
 export type ComparisonMethod = TiltOfComponentsSettings['comparison_method']
 
-export const ELEMENT_CATEGORY_OPTIONS: Array<{ value: ElementCategory, label: string }> = [
-  { value: '2d', label: '2D — walls & slabs (surfaces)' },
-  { value: '1d', label: '1D — columns & beams (axis)' },
+export const ELEMENT_CATEGORY_OPTIONS: Array<{ value: ElementCategory, labelKey: string }> = [
+  { value: '2d', labelKey: 'node.tiltOfComponents.category.2d' },
+  { value: '1d', labelKey: 'node.tiltOfComponents.category.1d' },
 ]
 
-export const COMPARISON_METHOD_OPTIONS: Array<{ value: ComparisonMethod, label: string }> = [
-  { value: 'greater_than_lower', label: 'Greater than lower limit' },
-  { value: 'less_than_upper', label: 'Less than upper limit' },
-  { value: 'inside_interval', label: 'Inside interval' },
-  { value: 'outside_interval', label: 'Outside interval' },
+export const COMPARISON_METHOD_OPTIONS: Array<{ value: ComparisonMethod, labelKey: string }> = [
+  { value: 'greater_than_lower', labelKey: 'node.tiltOfComponents.method.greater_than_lower' },
+  { value: 'less_than_upper', labelKey: 'node.tiltOfComponents.method.less_than_upper' },
+  { value: 'inside_interval', labelKey: 'node.tiltOfComponents.method.inside_interval' },
+  { value: 'outside_interval', labelKey: 'node.tiltOfComponents.method.outside_interval' },
 ]
 
 export function requiresLowerLimit(method: ComparisonMethod | undefined): boolean {

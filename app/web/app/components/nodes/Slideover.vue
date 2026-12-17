@@ -70,6 +70,40 @@ const nodeDocs = computed(() => {
   return availableNodes.find(n => n.nodeName === node.value?.data?.nodeName)
 })
 
+const slideoverTitle = computed(() => {
+  const nodeName = node.value?.data?.nodeName
+  if (nodeDocs.value?.label)
+    return nodeDocs.value.label
+  if (nodeName === 'subworkflow')
+    return t('node.subworkflow.title')
+  if (nodeName === 'subworkflow_input')
+    return t('node.subworkflow.inputPortTitle')
+  if (nodeName === 'subworkflow_output')
+    return t('node.subworkflow.outputPortTitle')
+  if (nodeName === 'json_output')
+    return t('node.jsonOutput.title')
+  return node.value?.data?.label || t('slideover.nodeDetails')
+})
+
+const slideoverDescription = computed(() => {
+  const nodeName = node.value?.data?.nodeName
+  if (nodeDocs.value?.description)
+    return nodeDocs.value.description
+  if (nodeName === 'subworkflow')
+    return t('node.subworkflow.description')
+  if (nodeName === 'json_output')
+    return t('node.jsonOutput.description')
+  return t('slideover.description')
+})
+
+const showInputBindings = computed(() => {
+  const nodeName = node.value?.data?.nodeName
+  return nodeName !== 'file_input'
+    && nodeName !== 'subworkflow_input'
+    && nodeName !== 'opening_surface'
+    && nodeName !== 'get_element_creation_position_door'
+})
+
 const PANEL_DEFAULT_WIDTH = 896
 const PANEL_MIN_WIDTH = 320
 const PANEL_KEYBOARD_STEP = 16
@@ -115,9 +149,12 @@ function handleResizeKeydown(event: KeyboardEvent) {
 
 <template>
   <USlideover
-    :title="t('slideover.nodeDetails')"
-    :description="t('slideover.description')"
-    :ui="{ content: 'sm:w-(--node-details-panel-width) sm:max-w-full' }"
+    :title="slideoverTitle"
+    :description="slideoverDescription"
+    :ui="{
+      content: 'sm:w-(--node-details-panel-width) sm:max-w-full',
+      body: 'p-0 sm:p-0 overflow-hidden',
+    }"
     @update:open="(open: boolean) => { if (!open) emit('close') }"
     @close="emit('close')"
   >
@@ -137,10 +174,14 @@ function handleResizeKeydown(event: KeyboardEvent) {
           @pointercancel="isResizing = false"
           @keydown="handleResizeKeydown"
         />
-        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+        <div class="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           <template v-if="node && component">
-            <div class="mb-4">
-              <label for="node-label-input" class="text-xs font-semibold uppercase tracking-tight text-slate-500">
+            <div class="flex flex-col gap-1.5 pb-4 border-b border-default">
+              <label
+                for="node-label-input"
+                class="text-xs font-semibold uppercase tracking-wide text-muted"
+              >
                 {{ t('slideover.nodeLabel') }}
               </label>
               <UInput
@@ -148,52 +189,48 @@ function handleResizeKeydown(event: KeyboardEvent) {
                 v-model="labelModel"
                 name="node-label"
                 :placeholder="t('slideover.customLabelPlaceholder')"
-                class="mt-1"
+                class="w-full"
               />
-              <p class="mt-1 text-xs text-muted">
-                {{ t('slideover.labelHint') }}
-              </p>
             </div>
 
-            <SubworkflowSettings
-              v-if="node.data!.nodeName === 'subworkflow'"
-              :node-id="node.id"
-              @open="handleOpenSubworkflow"
-            />
+            <div class="space-y-4">
+              <SubworkflowSettings
+                v-if="node.data!.nodeName === 'subworkflow'"
+                :node-id="node.id"
+                @open="handleOpenSubworkflow"
+              />
 
-            <SubworkflowPortsEditor
-              v-else-if="isPortNode"
-              :node-id="node.id"
-            />
+              <SubworkflowPortsEditor
+                v-else-if="isPortNode"
+                :node-id="node.id"
+              />
 
-            <component
-              :is="component"
-              v-else
-              :node="node"
-            />
+              <component
+                :is="component"
+                v-else
+                :node="node"
+              />
 
-            <InputBindingsSection
-              v-if="node.data!.nodeName !== 'file_input' && node.data!.nodeName !== 'subworkflow_input' && node.data!.nodeName !== 'opening_surface' && node.data!.nodeName !== 'get_element_creation_position_door'"
-              :node-id="node.id"
-            />
+              <InputBindingsSection
+                v-if="showInputBindings"
+                :node-id="node.id"
+              />
+            </div>
 
-            <div v-if="nodeDocs" class="mt-6 border-t border-default pt-4">
-              <h3 class="text-sm font-semibold text-highlighted mb-2">
-                {{ t('slideover.documentation') }}
-              </h3>
-              <p v-if="nodeDocs.description" class="text-sm text-muted mb-3">
-                {{ nodeDocs.description }}
-              </p>
+            <section
+              v-if="nodeDocs?.markdownDescription"
+              class="rounded-lg border border-default bg-elevated/50 p-4 space-y-3"
+            >
+              <div class="flex items-center gap-2 pb-2 border-b border-default/70 text-xs font-semibold uppercase tracking-wider text-muted">
+                <UIcon name="i-lucide-book-open" class="size-3.5 shrink-0" />
+                <h3>{{ t('slideover.help') }}</h3>
+              </div>
               <Comark
-                v-if="nodeDocs?.markdownDescription"
-                class="mt-4 prose prose-sm dark:prose-invert max-w-none"
+                class="text-sm text-default leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_p]:my-2 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:uppercase [&_h2]:tracking-wide [&_h2]:text-muted [&_h2]:mt-4 [&_h2]:mb-1.5 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-highlighted [&_h3]:mt-3 [&_h3]:mb-1 [&_ul]:my-1.5 [&_ul]:space-y-1 [&_ul]:pl-4 [&_ul]:list-disc [&_ol]:my-1.5 [&_ol]:space-y-1 [&_ol]:pl-4 [&_ol]:list-decimal [&_li]:leading-relaxed [&_strong]:font-semibold [&_strong]:text-highlighted [&_code]:rounded [&_code]:border [&_code]:border-default [&_code]:bg-default [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:text-xs [&_code]:font-mono"
               >
                 {{ nodeDocs.markdownDescription }}
               </Comark>
-              <div v-else class="text-sm text-muted italic">
-                {{ t('slideover.noDetailedDocs') }}
-              </div>
-            </div>
+            </section>
           </template>
 
           <div
@@ -213,18 +250,18 @@ function handleResizeKeydown(event: KeyboardEvent) {
             {{ t('slideover.selectNode') }}
           </div>
         </div>
-
-        <div class="border-t border-default p-4 bg-surface">
-          <UButton
-            color="error"
-            variant="soft"
-            block
-            @click="handleDelete"
-          >
-            {{ t('slideover.deleteNode') }}
-          </UButton>
-        </div>
       </div>
+    </template>
+
+    <template #footer>
+      <UButton
+        color="error"
+        variant="soft"
+        block
+        @click="handleDelete"
+      >
+        {{ t('slideover.deleteNode') }}
+      </UButton>
     </template>
   </USlideover>
 </template>

@@ -29,15 +29,6 @@ const storeyCount = computed(() => result.value?.storey_count)
 
 <template>
   <div class="flex flex-col gap-3">
-    <div class="px-2">
-      <div class="text-sm font-bold text-slate-800 uppercase tracking-wide">
-        {{ t('node.openingSurfaceIfcGenerator.title') }}
-      </div>
-      <p class="mt-1 text-xs text-slate-500">
-        {{ t('node.openingSurfaceIfcGenerator.description') }}
-      </p>
-    </div>
-
     <div class="px-2 flex flex-col gap-1">
       <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">
         {{ t('node.openingSurfaceIfcGenerator.outputFilename') }}

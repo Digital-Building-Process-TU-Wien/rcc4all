@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Define a 3D position and rotation via UI settings.
+ * Define a 3D position and rotation for downstream geometric operations.
  */
 export interface Set3DPositionRotationNodeSchema {
   settings: {

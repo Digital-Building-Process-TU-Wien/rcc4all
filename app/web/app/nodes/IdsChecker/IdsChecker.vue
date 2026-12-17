@@ -52,15 +52,6 @@ const reportFormat = computed({
 
 <template>
   <div class="flex flex-col gap-4">
-    <div class="px-2">
-      <div class="text-sm font-bold text-slate-800 uppercase tracking-wide">
-        {{ t('node.idsChecker.title') }}
-      </div>
-      <p class="mt-1 text-sm text-slate-500">
-        {{ t('node.idsChecker.description') }}
-      </p>
-    </div>
-
     <div class="flex flex-col gap-2">
       <label class="text-xs font-semibold uppercase tracking-tight text-slate-500">
         {{ t('node.idsChecker.selectedFile.label') }}

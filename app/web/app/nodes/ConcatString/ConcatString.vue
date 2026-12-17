@@ -18,12 +18,6 @@ if (!node.value.data.settings) {
 </script>
 
 <template>
-  <div class="px-2">
-    <div class="text-sm font-bold text-slate-800 mb-2 uppercase tracking-wide">
-      {{ t('node.concatString.title') }}
-    </div>
-  </div>
-
   <div class="flex flex-col gap-2">
     <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{{ t('node.concatString.separator') }}</label>
     <input

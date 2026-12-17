@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Join a list of resolved string values into one output string.
+ * Join a list of text values into a single string using a configurable separator.
  */
 export interface ConcatStringNodeSchema {
   settings: {

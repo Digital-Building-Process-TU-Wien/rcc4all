@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Create a 3D box geometry with configurable size, position offset, and rotation offset for clash detection.
+ * Create a 3D cuboid geometry with configurable size, position offset, and rotation offset for clash detection.
  */
 export interface Generate3DCubeNodeSchema {
   settings: {

@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Builds a self-contained IFC4X3 model of the opening surfaces retrieved by the opening_surface node (envelope solids or the caps / ring open face sets), placed into the source model's spatial structure.
+ * Builds a self-contained IFC4X3 model of opening surfaces placed into the source model's spatial structure.
  */
 export interface OpeningSurfaceIfcGeneratorNodeSchema {
   settings: {

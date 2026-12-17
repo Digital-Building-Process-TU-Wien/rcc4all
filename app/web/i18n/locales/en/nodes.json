@@ -1,267 +1,56 @@
 {
-  "app": {
-    "title": "RCC4All"
-  },
-  "nav": {
-    "start": "Start",
-    "projects": "Projects",
-    "groups": "Groups",
-    "account": "Account",
-    "login": "Login",
-    "hello": "Hello",
-    "logout": "Logout"
-  },
-  "auth": {
-    "memberArea": "Member area",
-    "welcome": "Welcome to {app}.",
-    "login": "Login",
-    "emailAddress": "Email address",
-    "emailPlaceholder": "name{'@'}organisation.at",
-    "password": "Password",
-    "passwordPlaceholder": "Enter password",
-    "loginFailed": "Login failed. Please check your details."
-  },
-  "account": {
-    "user": "User",
-    "title": "Account & Security",
-    "intro": "Manage your profile and login details. The inputs are placeholders and can later be filled with real user data.",
-    "save": "Save",
-    "profile": "Profile",
-    "profileIntro": "Name and role for communication in the project.",
-    "fullName": "Full name",
-    "fullNamePlaceholder": "Alexandra Muster",
-    "role": "Role",
-    "rolePlaceholder": "Project lead, client",
-    "email": "Email",
-    "emailIntro": "Address for notifications and invitations.",
-    "currentEmail": "Current email",
-    "newEmail": "New email",
-    "updateEmail": "Update email",
-    "password": "Password",
-    "passwordIntro": "For secure access the password should be renewed regularly.",
-    "currentPassword": "Current password",
-    "newPassword": "New password",
-    "newPasswordPlaceholder": "At least 12 characters",
-    "confirmPassword": "Repeat",
-    "confirmPasswordPlaceholder": "Confirm password",
-    "changePassword": "Change password"
-  },
-  "groups": {
-    "groups": "Groups",
-    "title": "Teams & permissions",
-    "intro": "The group structure is loaded directly from the API and reacts to the active selection.",
-    "mainGroups": "Main groups",
-    "loading": "Loading groups...",
-    "loadFailed": "Groups could not be loaded.",
-    "none": "No main groups available.",
-    "back": "Back",
-    "activeGroup": "Active group",
-    "noSelection": "No selection",
-    "noSelectionDetails": "Select a group to view its details and subgroups.",
-    "createdAt": "Created:",
-    "updatedAt": "Last updated:",
-    "subgroups": "Subgroups",
-    "noSubgroups": "No subgroups available.",
-    "admins": "Admins",
-    "noAdmins": "No admins assigned.",
-    "users": "Users",
-    "noUsers": "No users assigned.",
-    "userFallback": "User #{id}"
-  },
-  "landing": {
-    "cmsUnavailable": "CMS is currently unavailable",
-    "toNodeEditor": "To Node Editor"
-  },
-  "editor": {
-    "nodeCount": "{count} node | {count} nodes",
-    "emptyCanvas": "Add the first node to your canvas.",
-    "hintSelect": "Drag to select · Space + drag to pan",
-    "hintPan": "Drag to pan · Shift + drag to select",
-    "modeSelect": "Select",
-    "modePan": "Pan",
-    "selectionCount": "{count} selected",
-    "addToSubworkflow": "Add to subworkflow",
-    "extractFailed": "Cannot create subworkflow",
-    "extractOutputConflict": "The selection produces more than one outgoing value ({references}). Keep a single output or select fewer nodes.",
-    "extractMetaNode": "Input and output nodes stay in their subworkflow.",
-    "extractEmpty": "Select at least one node.",
-    "warningCount": "{count} warning | {count} warnings",
-    "warningTitle": "Workflow warnings",
-    "warningItem": "{target} input '{input}' expects {expected} but receives {actual} from {source}.{output}",
-    "warningMissingRequired": "{target}: required input '{input}' is not bound",
-    "warningUnboundEdge": "Connection from {source} to {target} has no input binding",
-    "warningHint": "These connections are saved, but the runner may reject the workflow until they are fixed.",
-    "autoBindAmbiguousTitle": "Manual binding needed",
-    "autoBindAmbiguousDescription": "Multiple compatible ports between {source} and {target} ({inputs}). Open {target} to choose input bindings.",
-    "autoBindIncompatibleTitle": "No compatible ports",
-    "autoBindIncompatibleDescription": "{source} has no outputs compatible with {target}'s inputs.",
-    "bcfOutputCompatible": "Compatible with BCF Output"
-  },
-  "library": {
-    "backHome": "Back Home",
-    "title": "Node Library",
-    "addAvailableNodes": "Add available nodes",
-    "chooseNodeType": "Choose a node type to place it on the canvas.",
-    "viewAll": "All",
-    "viewCategories": "Categories",
-    "filterNodes": "Filter nodes...",
-    "noNodesMatch": "No nodes match your search.",
-    "runWorkflow": "Run Workflow",
-    "running": "Running...",
-    "clearCanvas": "Clear canvas",
-    "modelsTitle": "IFC Models",
-    "modelsDescription": "Each IFC file is a named model slot. The main model is required; add more models to compare or validate against.",
-    "modelMain": "Main",
-    "mainBadge": "Main",
-    "noFileAssigned": "No file assigned",
-    "removeModel": "Remove model",
-    "newModelSlug": "Model name (e.g. arch)",
-    "newModelFile": "Select an IFC file...",
-    "addModel": "Add model",
-    "invalidModelSlug": "Invalid model name. Use lowercase letters, digits, '-' or '_'.",
-    "mainSlugReserved": "The name 'main' is reserved.",
-    "duplicateModelSlug": "A model named '{slug}' already exists.",
-    "modelFileRequired": "Select an IFC file for the model."
-  },
-  "modelBar": {
-    "addModel": "Add IFC Model",
-    "modalTitle": "Add IFC Model",
-    "modalDescription": "Pick an IFC file and assign it to a slot.",
-    "fileLabel": "IFC File",
-    "searchFiles": "Search files...",
-    "noFilesFound": "No files found.",
-    "isMain": "This is the main IFC",
-    "isMainHint": "Assigned to the main slot.",
-    "nameLabel": "Model name",
-    "namePlaceholder": "Model name (e.g. arch)",
-    "fileRequired": "Select an IFC file.",
-    "cancel": "Cancel",
-    "confirm": "Add",
-    "save": "Save",
-    "replace": "Replace file",
-    "removeFile": "Remove file",
-    "replaceTitle": "Replace IFC model",
-    "replaceDescription": "Pick a different IFC file for this model slot."
-  },
-  "workflowFiles": {
-    "load": "Load",
-    "save": "Save",
-    "loadTitle": "Load workflow",
-    "loadDescription": "Pick a workflow JSON from web/.dev-files.",
-    "saveTitle": "Save workflow",
-    "saveDescription": "Store the current canvas as a workflow JSON in web/.dev-files.",
-    "nameLabel": "File name",
-    "namePlaceholder": "e.g. escape-route-check",
-    "folderLabel": "Folder",
-    "folderHint": "Relative to web/.dev-files. Leave empty to save in its root.",
-    "chooseFolder": "Browse",
-    "chooseFolderTitle": "Choose folder",
-    "chooseFolderDescription": "Navigate to the folder that should hold the workflow file.",
-    "selectFolder": "Select folder",
-    "existingFiles": "Existing files",
-    "existingFilesHint": "Pick a file to overwrite it, or type a new name above.",
-    "noModelWarning": "No main model assigned. The runner needs one, so this workflow will not run until you assign it.",
-    "typeWarnings": "This workflow has {count} warning. The runner may reject it until the warning is fixed. | This workflow has {count} warnings. The runner may reject it until the warnings are fixed.",
-    "searchFiles": "Search workflow files...",
-    "searchFolders": "Search folders...",
-    "loading": "Loading...",
-    "retry": "Retry",
-    "listFailed": "Could not list the folder.",
-    "noFiles": "No workflow files in this folder.",
-    "noFolders": "No subfolders.",
-    "noMatches": "Nothing matches your search.",
-    "parentFolder": "Parent folder",
-    "nameRequired": "Enter a file name.",
-    "invalidName": "Use a plain file name without slashes or reserved characters.",
-    "invalidFolder": "Use a folder path inside web/.dev-files without reserved characters or '..'.",
-    "conflict": "A workflow named '{name}' already exists in this folder.",
-    "overwrite": "Overwrite",
-    "overwriteHint": "Saving again replaces the existing file.",
-    "loadFailed": "Could not load the workflow.",
-    "saveFailed": "Could not save the workflow.",
-    "loaded": "Workflow loaded",
-    "saved": "Workflow saved",
-    "replaceWarning": "Loading replaces the current canvas.",
-    "cancel": "Cancel"
-  },
-  "slideover": {
-    "nodeDetails": "Node Details",
-    "description": "Configure and inspect node properties",
-    "nodeLabel": "Node Label",
-    "customLabelPlaceholder": "Enter custom label...",
-    "labelHint": "This label will be shown in the graph and binding dropdowns",
-    "documentation": "Documentation",
-    "noDetailedDocs": "No detailed documentation available",
-    "unknownNode": "Unknown Node",
-    "componentNotFound": "Node component not found",
-    "selectNode": "Select a node to view details",
-    "deleteNode": "Delete Node",
-    "resizePanel": "Resize panel"
-  },
-  "bindings": {
-    "title": "Input Bindings",
-    "selectSourceNode": "Select source node...",
-    "selectOutput": "Select output...",
-    "none": "None",
-    "typeMismatch": "Type mismatch",
-    "ambiguousOutputs": "Multiple compatible outputs — select one.",
-    "noCompatibleOutputs": "This source has no compatible outputs.",
-    "required": "Required input — select a source and output.",
-    "model": "Model",
-    "noConfigurableInputs": "This node has no configurable inputs"
-  },
-  "execution": {
-    "backToWorkflow": "Back to Workflow",
-    "runnerOutput": "Runner Output",
-    "jsonResults": "JSON Results",
-    "running": "Running...",
-    "failed": "Failed",
-    "completed": "Completed",
-    "waitingForOutput": "Waiting for output...",
-    "executionError": "Execution Error",
-    "jsonResult": "JSON Result",
-    "rawOutput": "Raw Output",
-    "loadingWorkflow": "Loading workflow...",
-    "error": "Error",
-    "goToEditor": "Go to Editor",
-    "noWorkflowData": "No workflow data found. Please create a workflow first.",
-    "parseError": "Failed to parse output as JSON: {message}",
-    "exitCode": "Exit code: {code}"
-  },
-  "projects": {
-    "projects": "Projects",
-    "title": "IFC projects overview",
-    "intro": "A clear project list with versions, files and results. Placeholder data can later be loaded directly from the API.",
-    "filter": "Filter",
-    "newProject": "New project",
-    "placeholderImage": "Placeholder image",
-    "lastUpdated": "Last updated",
-    "details": "Details",
-    "project": "Project",
-    "newVersion": "New version",
-    "versions": "Versions",
-    "versioningMaster": "Versioning with master line",
-    "switchMaster": "Switch master",
-    "published": "Published",
-    "setAsMaster": "Set as master",
-    "checkResults": "Check results",
-    "statusPerRule": "Status per rule package",
-    "hints": "Notes",
-    "files": "Files",
-    "documentsAndIfc": "Documents and IFC models",
-    "documents": "Documents",
-    "upload": "Upload",
-    "ifcModels": "IFC models"
+  "ports": {
+    "check_parameter": "Check parameter",
+    "classes": "Classes",
+    "collisions": "Collisions",
+    "element_count": "Element count",
+    "elements": "Elements",
+    "errors": "Errors",
+    "express_ids": "Elements",
+    "failed_express_ids": "Failed elements",
+    "failure_count": "Failure count",
+    "geometries": "Geometries",
+    "geometry_keys": "Geometry keys",
+    "guids": "GUIDs",
+    "intersection_meshes": "Intersection meshes",
+    "list_a": "List A",
+    "list_b": "List B",
+    "measurements": "Measurements",
+    "mode": "Mode",
+    "model_slug": "Model",
+    "object_ids": "Object IDs",
+    "opening_count": "Opening count",
+    "openings": "Openings",
+    "output_path": "Output path",
+    "passed_express_ids": "Passed elements",
+    "processed_result_count": "Processed checks",
+    "projected_geometries": "Projected geometries",
+    "properties": "Properties",
+    "report_path": "Report path",
+    "skipped": "Skipped",
+    "space_express_ids": "Spaces",
+    "specifications": "Specification results",
+    "storey_count": "Storey count",
+    "summary_check_count": "Check count",
+    "summary_element_count": "Element count",
+    "summary_failed_count": "Failed count",
+    "summary_passed_count": "Passed count",
+    "surface_count": "Surface count",
+    "topic_count": "Topic count",
+    "topics": "Topics",
+    "type": "Type",
+    "unit": "Unit",
+    "value": "Value",
+    "values": "Values",
+    "viewpoint_count": "Viewpoint count",
+    "warnings": "Warnings"
   },
   "node": {
     "fileInput": {
-      "title": "File Input",
-      "description": "Points to an IFC model assigned in the editor's model bar.",
-      "selectModel": "Select a model..."
+      "selectModel": "Select a model...",
+      "modelLabel": "Model"
     },
     "set3DPositionRotation": {
-      "title": "Set 3D Position & Rotation",
-      "description": "Define a 3D position and Euler rotation via UI settings. Output can be used for downstream geometric operations.",
       "position": "Position (X, Y, Z)",
       "rotation": "Rotation (X°, Y°, Z°)",
       "rotationHint": "Follows the right-hand rule: positive rotation is counter-clockwise when looking along the axis.",
@@ -269,8 +58,6 @@
       "noOutputYet": "No output yet. Run the workflow."
     },
     "getElementCreationPositionDoor": {
-      "title": "Get Element Creation Position Door",
-      "description": "Extract footprint points (P1-P7) from IFC door openings and walls at bottom elevation.",
       "choosePoint": "Choose point",
       "doorCount": "{count} door | {count} doors",
       "elementsInput": "Elements",
@@ -297,8 +84,6 @@
       }
     },
     "generate3dCube": {
-      "title": "Generate 3D Cube",
-      "description": "Creates a cuboid geometry with configurable size. Position and rotation can be offset from an upstream node's output.",
       "positionOffset": "Position Offset (+X, +Y, +Z)",
       "rotationOffset": "Rotation Offset (+X°, +Y°, +Z°)",
       "deltaHint": "These values are added to the position/rotation from the input binding. Leave at 0 to use input values directly.",
@@ -308,7 +93,10 @@
       "objectIdHint": "Unique reference for the cube. Feed its object_ids output into a collision node.",
       "objectIdsOutput": "Object IDs (output)",
       "noOutputYet": "No output yet. Run the workflow.",
-      "rotationHint": "Follows the right-hand rule: positive rotation is counter-clockwise when looking along the axis."
+      "rotationHint": "Follows the right-hand rule: positive rotation is counter-clockwise when looking along the axis.",
+      "ports": {
+        "elements": "Base elements"
+      }
     },
     "jsonOutput": {
       "title": "JSON Output",
@@ -365,21 +153,16 @@
       "inclMax": "incl. Max"
     },
     "collision": {
-      "title": "Collision",
-      "description": "Clash detection between cached geometries. Tests every A reference against every B reference (cartesian product). Bind list_a / list_b from upstream nodes.",
       "mode": "Mode",
       "modeBoolean": "Boolean (report collisions only)",
       "modeIntersectionMesh": "Intersection mesh (store overlap geometry)",
       "modeHelp": "Boolean reports which pairs collide. Intersection mesh additionally caches each overlap under a deterministic key."
     },
     "concatString": {
-      "title": "Concat String Node",
       "separator": "Separator",
       "separatorPlaceholder": "e.g. ', '"
     },
     "bcfOutput": {
-      "title": "BCF Output",
-      "description": "Turn checking-node failures into a BCF 3.0 file. Connect the {elements} output of an LOI-Check or Tilt-of-Components node.",
       "modeAuto": "Auto",
       "modeManual": "Manual",
       "autoModeInfo": "the standard templates are applied automatically for every check scenario. Switch to manual mode to write your own title and description templates.",
@@ -407,8 +190,6 @@
       "importFailed": "CSV import failed."
     },
     "loiCheck": {
-      "title": "LOI-Check",
-      "description": "Check IFC property values against expected target values. Add one rule per row in the table below.",
       "componentHeader": "Component",
       "psetHeader": "Pset",
       "propertyHeader": "Property",
@@ -435,8 +216,6 @@
       }
     },
     "getProperty": {
-      "title": "Get Property",
-      "description": "Read property values from IFC entities. Define which properties to read in the table below.",
       "entityHeader": "Entity",
       "psetHeader": "Pset",
       "propertyHeader": "Property",
@@ -446,8 +225,6 @@
       "outputModeModel": "Without element class distinction"
     },
     "ifcElementFilter": {
-      "title": "IfcElementFilter",
-      "description": "Filter IFC entities by class, PredefinedType, attributes, and PropertySets.",
       "modeHeader": "Mode",
       "entityHeader": "Entity",
       "predefinedHeader": "Predef.",
@@ -466,8 +243,6 @@
       "operatorEndsWith": "ends with"
     },
     "measurement": {
-      "title": "Measurement",
-      "description": "Compute geometric measurements (volume, surface area, component height, minimum distance between elements, distance to reference) of IFC elements or cached geometries.",
       "measurementType": "Measurement Type",
       "measurementTypeHelp": "Computes volume, surface area, component height, minimum distance between elements (List A × List B pattern), and distance to reference (point/plane).",
       "listBWarning": "List B is only used for \"Minimum Distance Between Elements\" mode and will be ignored.",
@@ -494,8 +269,6 @@
       "presetYAxis": "Y Axis"
     },
     "openingSurface": {
-      "title": "Opening Surface",
-      "description": "Retrieves, for every opening of the input elements, one watertight closed surface that fills the opening void. It either combines the cap faces with the cut surfaces when they form a closed ring (windows), or linearly connects the opening's cap faces when the cut surfaces form an open ring (doors).",
       "bindHint": "Bind the Express IDs input to an ifc_element_filter output that selects the host elements.",
       "outputType": "Output type",
       "typeEnvelope": "Volume (envelope)",
@@ -514,11 +287,12 @@
       "spaceSurfaceOpposite": "Opposite the space",
       "spaceSectionHelp": "Binds the space input to select, per opening, the cap facing the adjacent space or the opposite one.",
       "spaceSurfaceHelp": "Which cap is returned: the one facing the matched adjacent space (default) or the opposite one.",
-      "spaceSectionDisabledHint": "Only available for the “Cap surfaces” output type."
+      "spaceSectionDisabledHint": "Only available for the “Cap surfaces” output type.",
+      "ports": {
+        "express_ids": "Host elements"
+      }
     },
     "openingSurfaceIfcGenerator": {
-      "title": "Opening Surface IFC Generator",
-      "description": "Builds a self-contained IFC4X3 model of watertight opening closed surfaces, placed into the source model's spatial structure.",
       "outputFilename": "Output filename",
       "outputFilenamePlaceholder": "opening_surface_model.ifc",
       "resultOutput": "Result (output)",
@@ -527,8 +301,6 @@
       "noOutputYet": "No output yet. Run the workflow."
     },
     "geometryProjection": {
-      "title": "Geometry Projection",
-      "description": "Project cached geometries (e.g. element footprints) onto a plane through the world origin and store the flat projected footprint as generated geometry.",
       "projectionNormal": "Projection Normal",
       "projectionNormalHelp": "Normal vector of the projection plane. Default [0,0,1] computes a top-down footprint through the world origin.",
       "presetXyPlane": "XY Plane (Z)",
@@ -536,8 +308,6 @@
       "presetXzPlane": "XZ Plane (Y)"
     },
     "idsChecker": {
-      "title": "IDS Checker Node",
-      "description": "Select a local development IDS file.",
       "selectedFile": {
         "label": "Selected IDS file",
         "placeholder": "No file selected",
@@ -565,8 +335,6 @@
       }
     },
     "comparison": {
-      "title": "Comparison",
-      "description": "Compare measured numeric values against a target value or range and produce harmonized check elements for BCF output.",
       "conditionHeader": "Condition",
       "condition": {
         "equals": "equals (=)",
@@ -590,8 +358,6 @@
       "decimalTooltip": "Decimal values: the separator follows your browser locale (e.g. 0.25 or 0,25)."
     },
     "filterElementsByAdjacentSpaces": {
-      "title": "Filter Elements by Adjacent Spaces",
-      "description": "Filter IFC elements (e.g. walls) by the properties of the spaces they are adjacent to, discovered through IfcRelSpaceBoundary relationships.",
       "strategyHeader": "Strategy",
       "modeHeader": "Mode",
       "filtersHeader": "Filter rows",
@@ -607,6 +373,45 @@
       "valueRequiredHint": "This strategy requires at least two rows; every property row needs a value.",
       "valueForbiddenHint": "This strategy compares values for equality and does not accept a row value.",
       "valuePresenceHint": "An empty value with '==' matches spaces that have the property; with '!=' it matches spaces that do not have it."
+    },
+    "tiltOfComponents": {
+      "elementCategory": "Element category",
+      "elementCategoryTooltip": "'2D' measures the two largest flat surfaces (walls & slabs). '1D' measures the longitudinal axis (columns & beams).",
+      "category": {
+        "2d": "2D — walls & slabs (surfaces)",
+        "1d": "1D — columns & beams (axis)"
+      },
+      "diagram2dAria": "Tilt diagram for walls and slabs: two walls shown. Left: parallel faces, alpha-1 equals alpha-2. Right: tapered wall thicker at the base, alpha-1 differs from alpha-2.",
+      "diagram1dAria": "Tilt diagram for columns and beams: longitudinal axis measured, alpha angle shown",
+      "diagram2dCaption": "Blue = front & back surfaces (measured). Left: parallel faces, so α₁ ≈ α₂. Right: wall thicker at the base than at the top, so α₁ ≠ α₂.",
+      "diagram1dCaption": "Blue = longitudinal axis (measured). α = tilt of the axis to the horizontal.",
+      "comparisonMethod": "Comparison method",
+      "method": {
+        "greater_than_lower": "Greater than lower limit",
+        "less_than_upper": "Less than upper limit",
+        "inside_interval": "Inside interval",
+        "outside_interval": "Outside interval"
+      },
+      "lowerLimit": "Lower limit (°)",
+      "upperLimit": "Upper limit (°)",
+      "interval": "Interval (°)",
+      "lowerPlaceholder": "Lower",
+      "upperPlaceholder": "Upper",
+      "angle2d": "α₁ or α₂",
+      "angle1d": "α",
+      "hintGreaterThanLower": "Flagged when the tilt of a surface ({angle}) exceeds this value.",
+      "hintLessThanUpper": "Flagged when the tilt of a surface ({angle}) is below this value.",
+      "hintInsideInterval": "Flagged when the tilt of a surface ({angle}) is inside the interval.",
+      "hintOutsideInterval": "Flagged when the tilt of a surface ({angle}) is outside the interval.",
+      "horizontalSeparationAngle": "Horizontal separation angle (°)",
+      "horizontalSeparationHintLine1": "Defines the maximum deviation of the horizontal angle (x,y-plane) between two surfaces to be considered as one surface.",
+      "horizontalSeparationHintLine2": "Necessary for curved surfaces, since they are divided in small even surfaces.",
+      "horizontalSeparationHintLine3": "Must be at least 1° to avoid rounding errors.",
+      "topView": "Top view",
+      "topViewAria": "Top view of a bent strip; the strip facets within the horizontal separation angle are merged into one surface",
+      "topViewCaption": "Facets within the horizontal angle of the bend are merged into one surface.",
+      "tolerance": "Tolerance (°)",
+      "decimalTooltip": "Decimal values use a point: e.g. 0.25. A comma is not accepted."
     }
   }
 }

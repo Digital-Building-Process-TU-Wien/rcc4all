@@ -1,12 +1,12 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Clash detection between two geometry lists — automatic per-pair resolution between volumetric (solid) checks, coplanar 2D footprint overlap, and plane slicing.
+ * Detect clashes between two geometry lists — supporting 3D volumes, 2D footprints, and mixed pairs.
  */
 export interface CollisionNodeSchema {
   settings: {
     /**
-     * 'boolean' reports which pairs collide without storing intersection geometry. 'intersection_mesh' additionally stores each collision's intersection mesh in the geometry cache under a deterministic key (documented in the README).
+     * 'boolean' reports which pairs collide without storing intersection geometry. 'intersection_mesh' additionally stores each collision's intersection mesh in the geometry cache under a deterministic key (documented in SPEC.md).
      */
     mode?: ('boolean' | 'intersection_mesh')
   }
