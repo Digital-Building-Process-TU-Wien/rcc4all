@@ -113,11 +113,11 @@ def test_projection_collision_stores_planar_meshes_end_to_end(
     total_pairs = _assert_footprint_pairs(collision)
     assert total_pairs > 0
     assert collision.errors == []
-    assert len(collision.intersection_meshes) == total_pairs
-    assert all(value is not None for value in collision.intersection_meshes.values())
+    assert len(collision.operation_meshes) == total_pairs
+    assert all(value is not None for value in collision.operation_meshes.values())
     assert all(
         value.startswith("inter:intersection_gen:proj_")
-        for value in collision.intersection_meshes.values()
+        for value in collision.operation_meshes.values()
     )
 
     # The measurement branch still consumes the projection output unchanged.

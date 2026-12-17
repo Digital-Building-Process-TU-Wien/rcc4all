@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from rcc4all_runner.util.references import (
+    INTER_OPERATIONS,
     ElementRef,
     expand_reference,
     expr_key,
@@ -111,12 +112,29 @@ def test_expand_reference_pair_with_underscore_slugs_on_both_sides() -> None:
     ]
 
 
-def test_expand_reference_intersection_pair_with_underscore_slug() -> None:
+def test_expand_reference_operation_pair_with_underscore_slug() -> None:
     refs = expand_reference("inter:intersection_main:expr:1_second_model:expr:2")
     assert refs == [
         ElementRef("main:expr:1", "main", 1),
         ElementRef("second_model:expr:2", "second_model", 2),
     ]
+
+
+@pytest.mark.parametrize("operation", INTER_OPERATIONS)
+@pytest.mark.parametrize("suffix", ["", "__1", "__2"])
+def test_expand_reference_all_operation_prefixes(operation: str, suffix: str) -> None:
+    refs = expand_reference(
+        f"inter:{operation}_main:expr:1_second_model:expr:2{suffix}"
+    )
+    assert refs == [
+        ElementRef("main:expr:1", "main", 1),
+        ElementRef("second_model:expr:2", "second_model", 2),
+    ]
+
+
+def test_expand_reference_unknown_inter_prefix_suffix_not_stripped() -> None:
+    """The ``__N`` strip is scoped to recognized operation prefixes only."""
+    assert expand_reference("inter:unknown_main:expr:1_main:expr:2__1") == []
 
 
 def test_expand_reference_pair_prefers_first_valid_split() -> None:
@@ -149,7 +167,7 @@ def test_split_expr_key_rejects_digit_separator_suffix() -> None:
     assert split_expr_key("main:expr:") is None
 
 
-def test_expand_reference_intersection_strips_tail_suffix() -> None:
+def test_expand_reference_operation_strips_tail_suffix() -> None:
     refs = expand_reference("inter:intersection_main:expr:1_main:expr:2__1")
     assert refs == [
         ElementRef("main:expr:1", "main", 1),
@@ -158,11 +176,11 @@ def test_expand_reference_intersection_strips_tail_suffix() -> None:
 
 
 def test_expand_reference_leaves_underscore_digits_inside_slug() -> None:
-    """The ``__N`` suffix strip never applies outside the intersection branch.
+    """The ``__N`` suffix strip never applies outside the operation branch.
 
     A distance pair whose slug contains underscores (``model__2``) must keep its
-    internal ``__``; only a trailing ``__N`` on an ``inter:intersection_`` key is
-    stripped.
+    internal ``__``; only a trailing ``__N`` on a recognized ``inter:<op>_`` key
+    is stripped.
     """
     refs = expand_reference("main:expr:1_model__2:expr:3")
     assert refs == [
@@ -178,10 +196,10 @@ def test_expand_reference_direct_ref_slug_with_trailing_digits() -> None:
 
 
 def test_expand_reference_projected_key_untouched() -> None:
-    """Generated/projected keys never fire the intersection strip.
+    """Generated/projected keys never fire the operation strip.
 
     A projected collision-suffix key round-trips through geometry_projection's
-    sanitizer to ``gen:proj_...__1``; it is not an ``inter:intersection_`` key,
+    sanitizer to ``gen:proj_...__1``; it is not an ``inter:<op>_`` key,
     so the scoped strip must leave it untouched and the whole thing drops.
     """
     assert (

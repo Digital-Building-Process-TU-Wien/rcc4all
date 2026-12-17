@@ -116,7 +116,7 @@ def test_collision_non_watertight_overlapping_reports_collision() -> None:
     assert _classify_mesh(resolve_mesh(context, _ref(2))) == VOLUMETRIC
     assert result.collisions == {"gen:broken": ["main:expr:2"]}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_non_watertight_disjoint_no_collision() -> None:
@@ -169,7 +169,7 @@ def test_collision_non_watertight_inside_convex_reports_collision() -> None:
     assert _classify_mesh(resolve_mesh(context, _ref(1))) == VOLUMETRIC
     assert result.collisions == {"gen:floating": ["main:expr:1"]}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_cartesian_product_groups_colliding_keys() -> None:
@@ -303,7 +303,7 @@ def test_collision_dict_input_malformed_value_raises() -> None:
         )
 
 
-def test_collision_mode_boolean_stores_no_intersection_mesh() -> None:
+def test_collision_mode_boolean_stores_no_operation_mesh() -> None:
     context = _context()
     _express_box(context, 1, [0, 0, 0])
     _express_box(context, 2, [1, 0, 0])
@@ -316,11 +316,28 @@ def test_collision_mode_boolean_stores_no_intersection_mesh() -> None:
 
     assert result.collisions == {"main:expr:1": ["main:expr:2"]}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
     assert (
         context.geometry_cache is None
         or "inter:intersection_main:expr:1_main:expr:2" not in context.geometry_cache
     )
+
+
+def test_collision_default_mode_is_boolean_and_stores_no_mesh() -> None:
+    assert CollisionSettings().mode == "boolean"
+    context = _context()
+    _express_box(context, 1, [0, 0, 0])
+    _express_box(context, 2, [1, 0, 0])
+
+    result = _run(
+        CollisionSettings(),
+        CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]),
+        context,
+    )
+
+    assert result.collisions == {"main:expr:1": ["main:expr:2"]}
+    assert result.errors == []
+    assert result.operation_meshes == {}
 
 
 def test_collision_mode_intersection_mesh_stores_deterministic_key() -> None:
@@ -336,7 +353,7 @@ def test_collision_mode_intersection_mesh_stores_deterministic_key() -> None:
 
     assert result.collisions == {"main:expr:1": ["main:expr:2"]}
     assert result.errors == []
-    assert result.intersection_meshes == {
+    assert result.operation_meshes == {
         "main:expr:1__main:expr:2": "inter:intersection_main:expr:1_main:expr:2"
     }
     assert context.geometry_cache is not None
@@ -639,7 +656,7 @@ def test_collision_planar_overlapping_footprints_store_positive_area_mesh() -> N
     assert result.collisions == {"gen:a": ["gen:b"]}
     assert result.errors == []
     inter_key = "inter:intersection_gen:a_gen:b"
-    assert result.intersection_meshes == {"gen:a__gen:b": inter_key}
+    assert result.operation_meshes == {"gen:a__gen:b": inter_key}
     stored = resolve_mesh(context, inter_key)
     # The overlap is the unit square [1,2]^2, stored flat in the z=0 plane.
     assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
@@ -656,7 +673,7 @@ def test_collision_planar_disjoint_footprints_not_emitted() -> None:
 
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_planar_edge_only_contact_not_emitted() -> None:
@@ -731,7 +748,7 @@ def test_collision_planar_pipeline_slices_volumetric_partner() -> None:
     assert result.collisions == {_ref(1): [key_flat]}
     assert result.errors == []
     inter_key = f"inter:intersection_{_ref(1)}_{key_flat}"
-    assert result.intersection_meshes == {f"{_ref(1)}__{key_flat}": inter_key}
+    assert result.operation_meshes == {f"{_ref(1)}__{key_flat}": inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
     assert stored.bounds[0][2] == stored.bounds[1][2] == 0.0
@@ -755,7 +772,7 @@ def test_collision_planar_parallel_distinct_planes_no_error() -> None:
     # truly non-parallel pair, which reports 'not coplanar'.
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_planar_non_parallel_planes_report_not_coplanar() -> None:
@@ -775,7 +792,7 @@ def test_collision_planar_non_parallel_planes_report_not_coplanar() -> None:
     assert result.errors[0].key_a == "gen:a"
     assert result.errors[0].key_b == "gen:b"
     assert result.errors[0].error == "not coplanar"
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_planar_degenerate_inputs_skipped_silently() -> None:
@@ -807,7 +824,7 @@ def test_collision_planar_degenerate_inputs_skipped_silently() -> None:
         )
         assert result.collisions == {}
         assert result.errors == []
-        assert result.intersection_meshes == {}
+        assert result.operation_meshes == {}
 
 
 def test_collision_planar_aabb_disjoint_non_parallel_pair_no_error() -> None:
@@ -839,7 +856,7 @@ def test_collision_planar_boolean_mode_stores_no_mesh() -> None:
 
     assert result.collisions == {"gen:a": ["gen:b"]}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
     assert (
         context.geometry_cache is None
         or "inter:intersection_gen:a_gen:b" not in context.geometry_cache
@@ -962,7 +979,7 @@ def test_collision_footprint_offset_beyond_prefilter_tolerance_no_collision() ->
 
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_tiny_aabb_gap_solid_pipeline_stays_silent() -> None:
@@ -984,7 +1001,7 @@ def test_collision_tiny_aabb_gap_solid_pipeline_stays_silent() -> None:
 
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_planar_synthetic_heavy_meshes_complete_quickly() -> None:
@@ -999,7 +1016,7 @@ def test_collision_planar_synthetic_heavy_meshes_complete_quickly() -> None:
 
     assert result.collisions == {"gen:heavy_a": ["gen:heavy_b"]}
     assert result.errors == []
-    inter_key = result.intersection_meshes["gen:heavy_a__gen:heavy_b"]
+    inter_key = result.operation_meshes["gen:heavy_a__gen:heavy_b"]
     assert inter_key is not None
     stored = resolve_mesh(context, inter_key)
     # [3.5,7] x [0,7] overlap: area 24.5.
@@ -1025,7 +1042,7 @@ def test_collision_duplicate_side_entries_deduplicated() -> None:
     # tried to store under the already-occupied deterministic key.
     assert result.collisions == {"main:expr:1": ["main:expr:2"]}
     assert result.errors == []
-    assert result.intersection_meshes == {
+    assert result.operation_meshes == {
         "main:expr:1__main:expr:2": "inter:intersection_main:expr:1_main:expr:2"
     }
 
@@ -1045,7 +1062,7 @@ def test_collision_duplicate_dict_values_deduplicated() -> None:
     )
 
     assert result.collisions == {"main:expr:1": ["main:expr:2"]}
-    assert result.intersection_meshes == {
+    assert result.operation_meshes == {
         "main:expr:1__main:expr:2": "inter:intersection_main:expr:1_main:expr:2"
     }
 
@@ -1065,7 +1082,7 @@ def test_collision_reversed_pairs_are_emitted_separately() -> None:
         "main:expr:1": ["main:expr:2"],
         "main:expr:2": ["main:expr:1"],
     }
-    assert sorted(result.intersection_meshes) == [
+    assert sorted(result.operation_meshes) == [
         "main:expr:1__main:expr:2",
         "main:expr:2__main:expr:1",
     ]
@@ -1085,7 +1102,7 @@ def test_collision_occupied_solid_key_gets_suffix() -> None:
         context,
     )
 
-    assert result.intersection_meshes == {"main:expr:1__main:expr:2": f"{base}__1"}
+    assert result.operation_meshes == {"main:expr:1__main:expr:2": f"{base}__1"}
     assert context.geometry_cache is not None
     assert f"{base}__1" in context.geometry_cache
     assert context.geometry_cache[base] is sentinel
@@ -1101,8 +1118,8 @@ def test_collision_repeated_run_over_same_pair_allocates_suffix() -> None:
     first = _run(CollisionSettings(mode="intersection_mesh"), inputs, context)
     second = _run(CollisionSettings(mode="intersection_mesh"), inputs, context)
 
-    assert first.intersection_meshes == {"main:expr:1__main:expr:2": base}
-    assert second.intersection_meshes == {"main:expr:1__main:expr:2": f"{base}__1"}
+    assert first.operation_meshes == {"main:expr:1__main:expr:2": base}
+    assert second.operation_meshes == {"main:expr:1__main:expr:2": f"{base}__1"}
     assert context.geometry_cache is not None
     assert base in context.geometry_cache and f"{base}__1" in context.geometry_cache
 
@@ -1124,7 +1141,7 @@ def test_collision_allocated_suffix_expands_to_members() -> None:
     _run(CollisionSettings(mode="intersection_mesh"), inputs, context)
     second = _run(CollisionSettings(mode="intersection_mesh"), inputs, context)
 
-    allocated = second.intersection_meshes["main:expr:1__main:expr:2"]
+    allocated = second.operation_meshes["main:expr:1__main:expr:2"]
     assert allocated is not None
     assert allocated == f"{base}__1"
     assert expand_reference(allocated) == [
@@ -1142,7 +1159,7 @@ def test_collision_planar_occupied_key_gets_suffix() -> None:
 
     result = _run(_AUTO, CollisionInputs(list_a=[key_a], list_b=[key_b]), context)
 
-    assert result.intersection_meshes == {"gen:a__gen:b": f"{base}__1"}
+    assert result.operation_meshes == {"gen:a__gen:b": f"{base}__1"}
 
 
 # --- Settings validation -----------------------------------------------------
@@ -1155,6 +1172,27 @@ def test_collision_settings_reject_removed_collision_domain() -> None:
         CollisionSettings.model_validate(
             {"mode": "intersection_mesh", "collision_domain": "auto"}
         )
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "boolean",
+        "intersection_mesh",
+        "difference_a_mesh",
+        "difference_b_mesh",
+        "non_overlapping_mesh",
+        "union_mesh",
+    ],
+)
+def test_collision_settings_accepts_all_modes(mode: str) -> None:
+    settings = CollisionSettings.model_validate({"mode": mode})
+    assert settings.mode == mode
+
+
+def test_collision_settings_rejects_unknown_mode() -> None:
+    with pytest.raises(ValidationError, match="mode"):
+        CollisionSettings.model_validate({"mode": "intersection"})
 
 
 # --- Automatic per-pair pipeline resolution ----------------------------------
@@ -1202,7 +1240,7 @@ def test_collision_auto_volumetric_above_plane_no_collision() -> None:
     # plane: no cross-section, no collision.
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_auto_volumetric_below_plane_no_collision() -> None:
@@ -1227,7 +1265,7 @@ def test_collision_auto_volumetric_below_plane_no_collision() -> None:
     # plane from either side: no cross-section, no collision.
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_auto_tangency_on_plane_counts_as_collision() -> None:
@@ -1243,7 +1281,7 @@ def test_collision_auto_tangency_on_plane_counts_as_collision() -> None:
     assert result.collisions == {"main:expr:1": [key_foot]}
     assert result.errors == []
     inter_key = f"inter:intersection_{_ref(1)}_{key_foot}"
-    assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
+    assert result.operation_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 4.0, rel_tol=1e-9)
 
@@ -1261,7 +1299,7 @@ def test_collision_auto_tangency_from_below_counts_as_collision() -> None:
     assert result.collisions == {"main:expr:1": [key_foot]}
     assert result.errors == []
     inter_key = f"inter:intersection_{_ref(1)}_{key_foot}"
-    assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
+    assert result.operation_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 4.0, rel_tol=1e-9)
 
@@ -1279,7 +1317,7 @@ def test_collision_auto_slab_shaped_tangency_from_below_counts_as_collision() ->
     assert result.collisions == {"main:expr:1": [key_foot]}
     assert result.errors == []
     inter_key = f"inter:intersection_{_ref(1)}_{key_foot}"
-    assert result.intersection_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
+    assert result.operation_meshes == {f"{_ref(1)}__{key_foot}": inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
 
@@ -1313,7 +1351,7 @@ def test_collision_auto_composite_cross_and_tangent_legs_count() -> None:
     assert result.collisions == {"gen:composite": [key_foot]}
     assert result.errors == []
     inter_key = f"inter:intersection_gen:composite_{key_foot}"
-    assert result.intersection_meshes == {"gen:composite__" + key_foot: inter_key}
+    assert result.operation_meshes == {"gen:composite__" + key_foot: inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
 
@@ -1343,7 +1381,7 @@ def test_collision_auto_slice_edge_contact_no_collision() -> None:
 
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_auto_mixed_list_resolves_each_pair_by_geometry() -> None:
@@ -1367,13 +1405,13 @@ def test_collision_auto_mixed_list_resolves_each_pair_by_geometry() -> None:
     assert result.collisions == {_ref(1): [_ref(2), key_c], key_a: [key_b]}
     assert result.errors == []
     vol_vol_key = f"inter:intersection_{_ref(1)}_{_ref(2)}"
-    assert result.intersection_meshes[f"{_ref(1)}__{_ref(2)}"] == vol_vol_key
+    assert result.operation_meshes[f"{_ref(1)}__{_ref(2)}"] == vol_vol_key
     assert resolve_mesh(context, vol_vol_key).volume > 0
     slice_key = f"inter:intersection_{_ref(1)}_{key_c}"
-    assert result.intersection_meshes[f"{_ref(1)}__{key_c}"] == slice_key
+    assert result.operation_meshes[f"{_ref(1)}__{key_c}"] == slice_key
     assert math.isclose(resolve_mesh(context, slice_key).area, 1.0, rel_tol=1e-9)
     planar_key = f"inter:intersection_{key_a}_{key_b}"
-    assert result.intersection_meshes[f"{key_a}__{key_b}"] == planar_key
+    assert result.operation_meshes[f"{key_a}__{key_b}"] == planar_key
     assert math.isclose(resolve_mesh(context, planar_key).area, 2.25, rel_tol=1e-9)
 
 
@@ -1388,7 +1426,7 @@ def test_collision_auto_unrepairable_volumetric_falls_back_to_fcl() -> None:
     # decides the pair on the raw meshes: collision reported, null mesh.
     assert result.collisions == {"gen:soup": [key_foot]}
     assert result.errors == []
-    assert result.intersection_meshes == {"gen:soup__gen:foot": None}
+    assert result.operation_meshes == {"gen:soup__gen:foot": None}
 
 
 def test_collision_auto_unrepairable_volumetric_without_contact_no_collision() -> None:
@@ -1422,7 +1460,7 @@ def test_collision_auto_unrepairable_volumetric_without_contact_no_collision() -
     # silently non-colliding, without an error.
     assert result.collisions == {}
     assert result.errors == []
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def _no_solid_collision(mesh_a: trimesh.Trimesh, mesh_b: trimesh.Trimesh) -> None:
@@ -1451,7 +1489,7 @@ def test_collision_slice_failure_with_fcl_unavailable_errors(
 
     assert result.collisions == {}
     assert [error.error for error in result.errors] == ["slice failed: non-watertight"]
-    assert result.intersection_meshes == {}
+    assert result.operation_meshes == {}
 
 
 def test_collision_triangulation_failure_stores_null_mesh(
@@ -1472,7 +1510,7 @@ def test_collision_triangulation_failure_stores_null_mesh(
 
     assert result.collisions == {"gen:a": ["gen:b"]}
     assert result.errors == []
-    assert result.intersection_meshes == {"gen:a__gen:b": None}
+    assert result.operation_meshes == {"gen:a__gen:b": None}
 
 
 def test_collision_off_origin_coplanar_pair_collides() -> None:
@@ -1509,7 +1547,7 @@ def test_collision_auto_sliced_pair_reversed_order_also_resolves() -> None:
     assert result.collisions == {key_foot: [_ref(1)]}
     assert result.errors == []
     inter_key = f"inter:intersection_{key_foot}_{_ref(1)}"
-    assert result.intersection_meshes == {f"{key_foot}__{_ref(1)}": inter_key}
+    assert result.operation_meshes == {f"{key_foot}__{_ref(1)}": inter_key}
     stored = resolve_mesh(context, inter_key)
     assert math.isclose(stored.area, 1.0, rel_tol=1e-9)
     assert stored.bounds[0][2] == stored.bounds[1][2] == 0.0
@@ -1560,7 +1598,298 @@ def test_collision_auto_repeated_run_over_same_pair_allocates_suffix() -> None:
     first = _run(_AUTO, inputs, context)
     second = _run(_AUTO, inputs, context)
 
-    assert first.intersection_meshes == {"gen:a__gen:b": base}
-    assert second.intersection_meshes == {"gen:a__gen:b": f"{base}__1"}
+    assert first.operation_meshes == {"gen:a__gen:b": base}
+    assert second.operation_meshes == {"gen:a__gen:b": f"{base}__1"}
     assert context.geometry_cache is not None
     assert base in context.geometry_cache and f"{base}__1" in context.geometry_cache
+
+
+# --- Boolean operation modes -------------------------------------------------
+#
+# Collision detection is unchanged (intersection-based) in every mode; the
+# chosen operation is computed only after a pair is confirmed colliding. A/B
+# are always the list_a / list_b sides respectively.
+
+
+@pytest.mark.parametrize(
+    ("mode", "op", "expected_volume"),
+    [
+        ("intersection_mesh", "intersection", 4.0),
+        ("difference_a_mesh", "difference_a", 4.0),
+        ("difference_b_mesh", "difference_b", 4.0),
+        ("non_overlapping_mesh", "non_overlapping", 8.0),
+        ("union_mesh", "union", 12.0),
+    ],
+)
+def test_collision_solid_operation_modes(
+    mode: str, op: str, expected_volume: float
+) -> None:
+    context = _context()
+    # A spans x -1..1, B spans x 0..2; overlap is x 0..1 (volume 4).
+    _express_box(context, 1, [0, 0, 0], extents=[2, 2, 2])
+    _express_box(context, 2, [1, 0, 0], extents=[2, 2, 2])
+
+    result = _run(
+        CollisionSettings.model_validate({"mode": mode}),
+        CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]),
+        context,
+    )
+
+    assert result.collisions == {"main:expr:1": ["main:expr:2"]}
+    assert result.errors == []
+    key = f"inter:{op}_main:expr:1_main:expr:2"
+    assert result.operation_meshes == {"main:expr:1__main:expr:2": key}
+    stored = resolve_mesh(context, key)
+    assert math.isclose(stored.volume, expected_volume, rel_tol=1e-6)
+
+
+def test_collision_solid_contained_pair_difference_a_is_null() -> None:
+    context = _context()
+    # A (1 m cube) is fully contained in B (3 m cube).
+    _express_box(context, 1, [0, 0, 0], extents=[1, 1, 1])
+    _express_box(context, 2, [0, 0, 0], extents=[3, 3, 3])
+
+    result = _run(
+        CollisionSettings(mode="difference_a_mesh"),
+        CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]),
+        context,
+    )
+
+    # The pair still collides (detection is intersection-based); only the
+    # empty operation result is stored as null, with no new error.
+    assert result.collisions == {"main:expr:1": ["main:expr:2"]}
+    assert result.errors == []
+    assert result.operation_meshes == {"main:expr:1__main:expr:2": None}
+
+
+def test_collision_solid_contained_pair_non_overlapping_is_non_empty() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0], extents=[1, 1, 1])
+    _express_box(context, 2, [0, 0, 0], extents=[3, 3, 3])
+
+    result = _run(
+        CollisionSettings(mode="non_overlapping_mesh"),
+        CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]),
+        context,
+    )
+
+    assert result.collisions == {"main:expr:1": ["main:expr:2"]}
+    assert result.errors == []
+    key = "inter:non_overlapping_main:expr:1_main:expr:2"
+    assert result.operation_meshes == {"main:expr:1__main:expr:2": key}
+    stored = resolve_mesh(context, key)
+    # B minus A is a 27 - 1 = 26 m3 shell with a cavity.
+    assert math.isclose(stored.volume, 26.0, rel_tol=1e-6)
+
+
+def test_collision_solid_identical_pair_non_overlapping_stores_null() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0], extents=[2, 2, 2])
+    _express_box(context, 2, [0, 0, 0], extents=[2, 2, 2])
+
+    result = _run(
+        CollisionSettings(mode="non_overlapping_mesh"),
+        CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]),
+        context,
+    )
+
+    assert result.collisions == {"main:expr:1": ["main:expr:2"]}
+    assert result.errors == []
+    assert result.operation_meshes == {"main:expr:1__main:expr:2": None}
+
+
+@pytest.mark.parametrize(
+    ("mode", "op", "expected_area"),
+    [
+        ("intersection_mesh", "intersection", 1.0),
+        ("difference_a_mesh", "difference_a", 3.0),
+        ("difference_b_mesh", "difference_b", 3.0),
+        ("non_overlapping_mesh", "non_overlapping", 6.0),
+        ("union_mesh", "union", 7.0),
+    ],
+)
+def test_collision_planar_operation_modes(
+    mode: str, op: str, expected_area: float
+) -> None:
+    context = _context()
+    # A = [0,2]^2, B = [1,3]^2; overlap = [1,2]^2 (area 1).
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    key_b = _square(context, "b", 1.0, 1.0, 2.0)
+
+    result = _run(
+        CollisionSettings.model_validate({"mode": mode}),
+        CollisionInputs(list_a=[key_a], list_b=[key_b]),
+        context,
+    )
+
+    assert result.collisions == {"gen:a": ["gen:b"]}
+    assert result.errors == []
+    key = f"inter:{op}_gen:a_gen:b"
+    assert result.operation_meshes == {"gen:a__gen:b": key}
+    stored = resolve_mesh(context, key)
+    assert math.isclose(stored.area, expected_area, rel_tol=1e-9)
+    assert stored.bounds[0][2] == stored.bounds[1][2] == 0.0
+
+
+def test_collision_planar_contained_pair_difference_a_is_null() -> None:
+    context = _context()
+    # A = [0,2]^2 is fully contained in B = [-1,3]^2.
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    key_b = _square(context, "b", -1.0, -1.0, 4.0)
+
+    result = _run(
+        CollisionSettings(mode="difference_a_mesh"),
+        CollisionInputs(list_a=[key_a], list_b=[key_b]),
+        context,
+    )
+
+    assert result.collisions == {"gen:a": ["gen:b"]}
+    assert result.errors == []
+    assert result.operation_meshes == {"gen:a__gen:b": None}
+
+
+def test_collision_planar_contained_pair_non_overlapping_is_non_empty() -> None:
+    context = _context()
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    key_b = _square(context, "b", -1.0, -1.0, 4.0)
+
+    result = _run(
+        CollisionSettings(mode="non_overlapping_mesh"),
+        CollisionInputs(list_a=[key_a], list_b=[key_b]),
+        context,
+    )
+
+    assert result.collisions == {"gen:a": ["gen:b"]}
+    assert result.errors == []
+    key = "inter:non_overlapping_gen:a_gen:b"
+    assert result.operation_meshes == {"gen:a__gen:b": key}
+    # B minus A is a 4x4 square with a 2x2 hole: area 16 - 4 = 12.
+    assert math.isclose(resolve_mesh(context, key).area, 12.0, rel_tol=1e-9)
+
+
+def test_collision_union_mode_does_not_emit_disjoint_pairs() -> None:
+    context = _context()
+    key_a = _square(context, "a", 0.0, 0.0, 2.0)
+    key_b = _square(context, "b", 10.0, 10.0, 2.0)
+
+    result = _run(
+        CollisionSettings(mode="union_mesh"),
+        CollisionInputs(list_a=[key_a], list_b=[key_b]),
+        context,
+    )
+
+    # Only overlapping pairs produce stored results; a disjoint pair never
+    # collides and its union is not stored.
+    assert result.collisions == {}
+    assert result.errors == []
+    assert result.operation_meshes == {}
+
+
+@pytest.mark.parametrize(
+    ("mode", "op", "expected_area"),
+    [
+        ("intersection_mesh", "intersection", 1.0),
+        ("difference_a_mesh", "difference_a", 3.0),
+        ("difference_b_mesh", "difference_b", None),
+        ("non_overlapping_mesh", "non_overlapping", 3.0),
+        ("union_mesh", "union", 4.0),
+    ],
+)
+def test_collision_slice_operation_modes(
+    mode: str, op: str, expected_area: float | None
+) -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0], extents=[2, 2, 2])  # cross [-1,1]^2
+    key_foot = _square(context, "foot", 0.0, 0.0, 1.0)  # [0,1]^2 inside cross
+
+    result = _run(
+        CollisionSettings.model_validate({"mode": mode}),
+        CollisionInputs(list_a=[_ref(1)], list_b=[key_foot]),
+        context,
+    )
+
+    assert result.collisions == {"main:expr:1": [key_foot]}
+    assert result.errors == []
+    pair_key = f"{_ref(1)}__{key_foot}"
+    if expected_area is None:
+        assert result.operation_meshes == {pair_key: None}
+        return
+    key = f"inter:{op}_{_ref(1)}_{key_foot}"
+    assert result.operation_meshes == {pair_key: key}
+    assert math.isclose(resolve_mesh(context, key).area, expected_area, rel_tol=1e-9)
+
+
+def test_collision_slice_differences_follow_pair_order() -> None:
+    """Slice differences are 2D operations in pair order (A = list_a side)."""
+    context = _context()
+    _express_box(context, 1, [0, 0, 0], extents=[2, 2, 2])  # cross [-1,1]^2
+    key_foot = _square(context, "foot", 0.0, 0.0, 1.0)  # [0,1]^2 inside cross
+
+    # A = volumetric box, B = planar footprint:
+    # difference_a = cross \ footprint (area 3); difference_b = footprint \ cross (empty).
+    result_a = _run(
+        CollisionSettings(mode="difference_a_mesh"),
+        CollisionInputs(list_a=[_ref(1)], list_b=[key_foot]),
+        context,
+    )
+    key = f"inter:difference_a_{_ref(1)}_{key_foot}"
+    assert result_a.operation_meshes == {f"{_ref(1)}__{key_foot}": key}
+    assert math.isclose(resolve_mesh(context, key).area, 3.0, rel_tol=1e-9)
+
+    # Reversed pair: A = planar footprint, B = volumetric box.
+    # difference_a = footprint \ cross (empty), difference_b = cross \ footprint (area 3).
+    result_reversed_a = _run(
+        CollisionSettings(mode="difference_a_mesh"),
+        CollisionInputs(list_a=[key_foot], list_b=[_ref(1)]),
+        context,
+    )
+    assert result_reversed_a.collisions == {key_foot: [_ref(1)]}
+    assert result_reversed_a.operation_meshes == {f"{key_foot}__{_ref(1)}": None}
+
+    result_reversed_b = _run(
+        CollisionSettings(mode="difference_b_mesh"),
+        CollisionInputs(list_a=[key_foot], list_b=[_ref(1)]),
+        context,
+    )
+    key_b = f"inter:difference_b_{key_foot}_{_ref(1)}"
+    assert result_reversed_b.operation_meshes == {f"{key_foot}__{_ref(1)}": key_b}
+    assert math.isclose(resolve_mesh(context, key_b).area, 3.0, rel_tol=1e-9)
+
+
+def test_collision_solid_operation_fcl_fallback_stores_null() -> None:
+    context = _context()
+    soup = _open_triangle_soup(context, "broken")
+    _express_box(context, 2, [0, 0, 0])
+
+    result = _run(
+        CollisionSettings(mode="difference_a_mesh"),
+        CollisionInputs(list_a=[soup], list_b=[_ref(2)]),
+        context,
+    )
+
+    # The solid boolean cannot run on the unrepairable soup; FCL decides the
+    # collision, so the pair is reported with a null operation mesh.
+    assert result.collisions == {"gen:broken": ["main:expr:2"]}
+    assert result.errors == []
+    assert result.operation_meshes == {"gen:broken__main:expr:2": None}
+
+
+def test_collision_difference_mode_allocates_suffix_and_expands() -> None:
+    context = _context()
+    _express_box(context, 1, [0, 0, 0])
+    _express_box(context, 2, [1, 0, 0])
+    base = "inter:difference_a_main:expr:1_main:expr:2"
+    cache_mesh(context, trimesh.creation.box(extents=[0.1, 0.1, 0.1]), key=base)
+
+    result = _run(
+        CollisionSettings(mode="difference_a_mesh"),
+        CollisionInputs(list_a=[_ref(1)], list_b=[_ref(2)]),
+        context,
+    )
+
+    allocated = f"{base}__1"
+    assert result.operation_meshes == {"main:expr:1__main:expr:2": allocated}
+    assert expand_reference(allocated) == [
+        ElementRef("main:expr:1", "main", 1),
+        ElementRef("main:expr:2", "main", 2),
+    ]

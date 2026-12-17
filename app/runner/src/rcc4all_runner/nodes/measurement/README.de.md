@@ -74,7 +74,7 @@ Nur verwendet, wenn **Messungstyp** `distance_to_reference` und **Referenztyp** 
   Modell aufgelöst. `gen:`- und `inter:`-Keys werden aus dem gemeinsamen Geometrie-Cache
   gelesen. Gemischte Listen aus mehreren Modellen sind erlaubt. Eine leere Liste liefert
   null Messungen.
-  - **Dict-Eingabe**: Akzeptiert auch ein Dict (z. B. die `intersection_meshes`-Ausgabe des collision-Nodes). Die Nicht-Null-Werte des Dicts (Schnittmengen-Cache-Schlüssel) werden verwendet.
+  - **Dict-Eingabe**: Akzeptiert auch ein Dict (z. B. die `operation_meshes`-Ausgabe des collision-Nodes). Die Nicht-Null-Werte des Dicts (gespeicherte Operations-Cache-Schlüssel) werden verwendet.
 - **List B** (optional): Zweite Liste von Elementreferenzen (gleiches Format wie List A). Leer = Paare innerhalb von List A (beide Richtungen). Nicht leer = kartesisches Produkt A×B (eine Richtung pro Paar). Ein Dict, dessen Werte alle null sind, wird wie eine leere List B behandelt. **Nur verwendet im Modus `minimaler Abstand zwischen Elementen`; in allen anderen Modi ignoriert.**
 
 ## Ausgaben

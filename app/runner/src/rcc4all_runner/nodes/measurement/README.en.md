@@ -73,7 +73,7 @@ Only used when **Measurement type** is `distance_to_reference` and **Reference t
   `inter:<id>` for helper/intersection geometry). IFC references resolve against the
   model named inside them; `gen:` and `inter:` keys are read from the shared geometry
   cache. Mixed-model lists are allowed. An empty list yields zero measurements.
-  - **Dict input**: Also accepts a dict (e.g., the `intersection_meshes` output from the collision node). The dict's non-null values (intersection mesh cache keys) are used.
+  - **Dict input**: Also accepts a dict (e.g., the `operation_meshes` output from the collision node). The dict's non-null values (stored operation-mesh cache keys) are used.
 - **List B** (optional): Second list of element references (same format as List A). When empty, pairs are formed within List A (both directions). When non-empty, computes cartesian product A×B (one direction per pair). A dict whose values are all null is treated like an empty List B. **Only used in `minimum distance between elements` mode; ignored in all other modes.**
 
 ## Outputs

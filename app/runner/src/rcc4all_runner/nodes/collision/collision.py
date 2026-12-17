@@ -22,9 +22,15 @@ from rcc4all_runner.util.geometry import (
     polygons_from_geometry,
     resolve_mesh,
     resolve_side,
+    safe_volume,
     triangulate_and_lift,
 )
-from rcc4all_runner.util.references import EXPR_KIND, split_expr_key, split_reference
+from rcc4all_runner.util.references import (
+    EXPR_KIND,
+    INTER_OP_PREFIXES,
+    split_expr_key,
+    split_reference,
+)
 
 VOLUME_TOLERANCE = 1e-9
 AGGREGATION_REL_TYPES = ("IfcRelAggregates", "IfcRelNests")
@@ -46,14 +52,28 @@ VOLUMETRIC: Literal["volumetric"] = "volumetric"
 PlaneSignature = tuple[tuple[float, float, float], float]
 
 
+CollisionMode = Literal[
+    "boolean",
+    "intersection_mesh",
+    "difference_a_mesh",
+    "difference_b_mesh",
+    "non_overlapping_mesh",
+    "union_mesh",
+]
+
+
 class CollisionSettings(NodeModel):
-    mode: Literal["boolean", "intersection_mesh"] = Field(
+    mode: CollisionMode = Field(
         default="boolean",
         title="Mode",
         description=(
-            "'boolean' reports which pairs collide without storing intersection geometry. "
-            "'intersection_mesh' additionally stores each collision's intersection mesh in the "
-            "geometry cache under a deterministic key (documented in the README)."
+            "'boolean' reports which pairs collide without storing geometry. Every '*_mesh' "
+            "mode additionally stores the chosen boolean operation's result for each colliding "
+            "pair in the geometry cache under a deterministic key (documented in the README): "
+            "'intersection_mesh' (overlap of A and B), 'difference_a_mesh' (A minus B), "
+            "'difference_b_mesh' (B minus A), 'non_overlapping_mesh' (both elements outside the "
+            "overlap), or 'union_mesh' (A combined with B). A is always the geometry from list A "
+            "and B the geometry from list B."
         ),
     )
 
@@ -110,16 +130,17 @@ class CollisionResult(NodeModel):
         title="Errors",
         description="Pairs whose collision could not be decided (e.g. non-watertight, boolean failure, non-parallel planes, or a failed slice with FCL unavailable).",
     )
-    intersection_meshes: dict[str, str | None] = Field(
+    operation_meshes: dict[str, str | None] = Field(
         default={},
-        title="Intersection Meshes",
+        title="Operation Meshes",
         description=(
-            "Only populated in 'intersection_mesh' mode. Maps a pair key "
-            "'{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh "
-            "was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '__n' "
-            "suffix is appended when the base key is already occupied). A null value signals a "
-            "collision decided without a storable mesh (FCL-decided, or a failed "
-            "triangulation). Empty in 'boolean' mode."
+            "Only populated in a mesh mode. Maps a pair key '{key_a}__{key_b}' to the "
+            "geometry-cache key under which the chosen operation's result was stored: "
+            "'inter:<op>_{key_a}_{key_b}', where <op> is 'intersection', 'difference_a', "
+            "'difference_b', 'non_overlapping', or 'union' for every pipeline (a '__n' suffix "
+            "is appended when the base key is already occupied). A null value signals a "
+            "colliding pair without a storable result (FCL-decided, an empty operation result, "
+            "or a failed triangulation/boolean). Empty in 'boolean' mode."
         ),
     )
 
@@ -202,8 +223,8 @@ def _dedup(keys: list[str]) -> list[str]:
     Per-side deduplication before the pair loop makes the tested pairs the
     cartesian product of the deduplicated sides: duplicate list entries or dict
     values can no longer produce duplicate ordered pairs (which used to crash
-    key allocation in 'intersection_mesh' mode and duplicate the side-B keys
-    inside a collisions group). Reversed pairs remain distinct.
+    key allocation in a mesh mode and duplicate the side-B keys inside a
+    collisions group). Reversed pairs remain distinct.
     """
     seen: set[str] = set()
     unique: list[str] = []
@@ -215,10 +236,10 @@ def _dedup(keys: list[str]) -> list[str]:
     return unique
 
 
-def _allocate_intersection_key(context: ExecutionContext, base: str) -> str:
+def _allocate_operation_key(context: ExecutionContext, base: str) -> str:
     """Return ``base``, or ``base__1``, ``base__2``, ... when the cache holds it.
 
-    A deterministic intersection base key produced earlier in the same workflow
+    A deterministic operation base key produced earlier in the same workflow
     (or by an earlier collision over the same pair) is never silently reused:
     the next free suffix is assigned instead, so ``cache_mesh`` cannot raise on
     duplicate pairs. Suffixes are run-local, order- and cache-dependent handles.
@@ -237,33 +258,147 @@ def _allocate_intersection_key(context: ExecutionContext, base: str) -> str:
     return key
 
 
-def _store_intersection(
+def _operation_for_mode(mode: CollisionMode) -> str | None:
+    """Operation name for a settings mode, or ``None`` in ``boolean`` mode."""
+    if mode == "boolean":
+        return None
+    return mode.removesuffix("_mesh")
+
+
+def _store_operation(
     context: ExecutionContext,
-    settings: CollisionSettings,
+    operation: str | None,
     key_a: str,
     key_b: str,
-    overlap_mesh: trimesh.Trimesh | None,
+    operation_mesh: trimesh.Trimesh | None,
     collisions: dict[str, list[str]],
-    intersection_meshes: dict[str, str | None],
+    operation_meshes: dict[str, str | None],
 ) -> None:
-    """Record one colliding pair and, in 'intersection_mesh' mode, its mesh.
+    """Record one colliding pair and, in a mesh mode, its operation result.
 
-    Both planar pipelines (2D footprint overlap and plane slices) and the solid
-    pipeline's boolean branch share this path, so every stored intersection mesh
-    lives under the same unified key namespace. A null value records a collision
-    decided without a storable mesh.
+    All pipelines share this path, so every stored operation mesh lives under
+    the same unified ``inter:<op>_...`` key namespace. ``operation`` is ``None``
+    in ``boolean`` mode (collision reported, nothing stored). A null value
+    records a collision without a storable result.
     """
     collisions.setdefault(key_a, []).append(key_b)
-    if settings.mode != "intersection_mesh":
+    if operation is None:
         return
-    if overlap_mesh is None:
-        intersection_meshes[f"{key_a}__{key_b}"] = None
+    if operation_mesh is None:
+        operation_meshes[f"{key_a}__{key_b}"] = None
         return
-    inter_key = _allocate_intersection_key(
-        context, f"inter:intersection_{key_a}_{key_b}"
+    base = f"{INTER_OP_PREFIXES[operation]}{key_a}_{key_b}"
+    operation_key = _allocate_operation_key(context, base)
+    cache_mesh(context, operation_mesh, key=operation_key)
+    operation_meshes[f"{key_a}__{key_b}"] = operation_key
+
+
+def _lift_to_frame(
+    geometry: BaseGeometry | None,
+    origin: np.ndarray,
+    basis_u: np.ndarray,
+    basis_v: np.ndarray,
+) -> trimesh.Trimesh | None:
+    """Triangulate a 2D geometry and lift it onto a plane frame."""
+    if geometry is None:
+        return None
+    return triangulate_and_lift(
+        polygons_from_geometry(geometry),
+        origin=origin,
+        basis_u=basis_u,
+        basis_v=basis_v,
     )
-    cache_mesh(context, overlap_mesh, key=inter_key)
-    intersection_meshes[f"{key_a}__{key_b}"] = inter_key
+
+
+def _planar_operation(
+    operation: str, poly_a: BaseGeometry, poly_b: BaseGeometry
+) -> BaseGeometry | None:
+    """Apply a 2D boolean operation in ``(poly_a, poly_b)`` order.
+
+    Returns ``None`` when the operation fails or its result is empty/zero-area.
+    """
+    try:
+        if operation == "intersection":
+            result = poly_a.intersection(poly_b)
+        elif operation == "difference_a":
+            result = poly_a.difference(poly_b)
+        elif operation == "difference_b":
+            result = poly_b.difference(poly_a)
+        elif operation == "non_overlapping":
+            result = poly_a.symmetric_difference(poly_b)
+        elif operation == "union":
+            result = poly_a.union(poly_b)
+        else:
+            return None
+    except Exception:
+        return None
+    if result.is_empty or result.area <= 0.0:
+        return None
+    return result
+
+
+def _is_positive_solid(mesh: trimesh.Trimesh | None) -> bool:
+    """True when ``mesh`` has faces and positive volume (quiet empty meshes)."""
+    return (
+        mesh is not None
+        and len(mesh.faces) > 0
+        and safe_volume(mesh) > VOLUME_TOLERANCE
+    )
+
+
+def _run_solid_boolean(
+    operation: Literal["intersection", "difference", "union"],
+    operands: list[trimesh.Trimesh],
+) -> trimesh.Trimesh | None:
+    """Run one trimesh manifold boolean on solids; None on failure/empty."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            if operation == "intersection":
+                result = trimesh.boolean.intersection(
+                    operands, engine="manifold", check_volume=False
+                )
+            elif operation == "difference":
+                result = trimesh.boolean.difference(
+                    operands, engine="manifold", check_volume=False
+                )
+            else:
+                result = trimesh.boolean.union(
+                    operands, engine="manifold", check_volume=False
+                )
+    except Exception:
+        return None
+    return result if _is_positive_solid(result) else None
+
+
+def _solid_operation(
+    operation: str,
+    repaired_a: trimesh.Trimesh,
+    repaired_b: trimesh.Trimesh,
+) -> trimesh.Trimesh | None:
+    """Compute the chosen solid boolean operation on two repaired meshes.
+
+    A is ``repaired_a`` and B is ``repaired_b``. ``non_overlapping`` is the
+    union of the two differences; an empty difference (contained pair) is
+    skipped, and both empty (geometrically identical meshes) yields None.
+    """
+    if operation == "intersection":
+        return _run_solid_boolean("intersection", [repaired_a, repaired_b])
+    if operation == "difference_a":
+        return _run_solid_boolean("difference", [repaired_a, repaired_b])
+    if operation == "difference_b":
+        return _run_solid_boolean("difference", [repaired_b, repaired_a])
+    if operation == "union":
+        return _run_solid_boolean("union", [repaired_a, repaired_b])
+    if operation == "non_overlapping":
+        difference_a = _run_solid_boolean("difference", [repaired_a, repaired_b])
+        difference_b = _run_solid_boolean("difference", [repaired_b, repaired_a])
+        if difference_a is None:
+            return difference_b
+        if difference_b is None:
+            return difference_a
+        return _run_solid_boolean("union", [difference_a, difference_b])
+    return None
 
 
 @dataclass(frozen=True)
@@ -556,16 +691,21 @@ def _resolve_sliced_pair(
     volumetric_mesh: trimesh.Trimesh,
     planar: _PlanarMesh,
     planar_mesh: trimesh.Trimesh,
-    settings: CollisionSettings,
+    operation: str | None,
+    a_is_planar: bool,
     repair_cache: dict[str, trimesh.Trimesh | None],
     slice_cache: dict[tuple[str, PlaneSignature], _CrossSection],
 ) -> tuple[bool, str | None, trimesh.Trimesh | None]:
     """Resolve one volumetric x planar pair by slicing on the planar plane.
 
-    Returns ``(collided, error, intersection_mesh)``; at most one of
-    collided/error is set. The intersection mesh is the coplanar overlap of the
-    volumetric mesh's cross-section and the planar footprint, triangulated in
-    the planar side's frame (only computed in 'intersection_mesh' mode).
+    Returns ``(collided, error, operation_mesh)``; at most one of
+    collided/error is set. Detection is intersection-based: the pair collides
+    when the volumetric mesh's cross-section and the planar footprint overlap
+    with positive area. Only after that decision is the chosen 2D operation
+    computed (pair-order rule: side A is the key from ``list_a``, which may be
+    the planar or the volumetric side), triangulated in the planar side's frame.
+    Slice differences are therefore 2D operations on the shared plane, not 3D
+    differences.
 
     When the volumetric mesh cannot be repaired watertight or the slice fails,
     the pair mirrors the solid pipeline's layered fallback and FCL decides on
@@ -607,15 +747,26 @@ def _resolve_sliced_pair(
     if overlap.is_empty or overlap.area <= 0.0:
         return False, None, None  # edge-only or point-only contact
 
-    if settings.mode != "intersection_mesh":
+    if operation is None:
         return True, None, None
-    overlap_mesh = triangulate_and_lift(
-        polygons_from_geometry(overlap),
-        origin=planar.origin,
-        basis_u=planar.basis_u,
-        basis_v=planar.basis_v,
+
+    # Pair-order rule: A is the key from list_a (planar or volumetric side).
+    if a_is_planar:
+        poly_a, poly_b = planar.polygon, cross
+    else:
+        poly_a, poly_b = cross, planar.polygon
+    operation_geometry = (
+        overlap
+        if operation == "intersection"
+        else _planar_operation(operation, poly_a, poly_b)
     )
-    return True, None, overlap_mesh
+    operation_mesh = _lift_to_frame(
+        operation_geometry,
+        planar.origin,
+        planar.basis_u,
+        planar.basis_v,
+    )
+    return True, None, operation_mesh
 
 
 @node()
@@ -667,7 +818,8 @@ async def collision(
 
     collisions: dict[str, list[str]] = {}
     errors: list[CollisionError] = []
-    intersection_meshes: dict[str, str | None] = {}
+    operation_meshes: dict[str, str | None] = {}
+    operation = _operation_for_mode(settings.mode)
 
     # Slice machinery caches: watertight repair once per volumetric key,
     # cross-section once per (mesh, plane).
@@ -744,22 +896,27 @@ async def collision(
                     # Point-only or edge-only contact.
                     continue
 
-                overlap_mesh = None
-                if settings.mode == "intersection_mesh":
-                    overlap_mesh = triangulate_and_lift(
-                        polygons_from_geometry(overlap),
-                        origin=info_a.origin,
-                        basis_u=info_a.basis_u,
-                        basis_v=info_a.basis_v,
+                operation_mesh = None
+                if operation is not None:
+                    operation_geometry = (
+                        overlap
+                        if operation == "intersection"
+                        else _planar_operation(operation, info_a.polygon, polygon_b)
                     )
-                _store_intersection(
+                    operation_mesh = _lift_to_frame(
+                        operation_geometry,
+                        info_a.origin,
+                        info_a.basis_u,
+                        info_a.basis_v,
+                    )
+                _store_operation(
                     context,
-                    settings,
+                    operation,
                     key_a,
                     key_b,
-                    overlap_mesh,
+                    operation_mesh,
                     collisions,
-                    intersection_meshes,
+                    operation_meshes,
                 )
                 continue
 
@@ -771,16 +928,19 @@ async def collision(
                 if info_a is not None:
                     planar, planar_mesh = info_a, mesh_a
                     volumetric_key, volumetric_mesh = key_b, mesh_b
+                    a_is_planar = True
                 else:
                     assert info_b is not None  # exactly one side is planar
                     planar, planar_mesh = info_b, mesh_b
                     volumetric_key, volumetric_mesh = key_a, mesh_a
-                collided, slice_error, overlap_mesh = _resolve_sliced_pair(
+                    a_is_planar = False
+                collided, slice_error, operation_mesh = _resolve_sliced_pair(
                     volumetric_key,
                     volumetric_mesh,
                     planar,
                     planar_mesh,
-                    settings,
+                    operation,
+                    a_is_planar,
                     repair_cache,
                     slice_cache,
                 )
@@ -790,14 +950,14 @@ async def collision(
                     )
                     continue
                 if collided:
-                    _store_intersection(
+                    _store_operation(
                         context,
-                        settings,
+                        operation,
                         key_a,
                         key_b,
-                        overlap_mesh,
+                        operation_mesh,
                         collisions,
-                        intersection_meshes,
+                        operation_meshes,
                     )
                 continue
 
@@ -824,14 +984,14 @@ async def collision(
             if boolean_error is not None:
                 fcl_result = fcl_solid_collision(mesh_a, mesh_b)
                 if fcl_result is True:
-                    _store_intersection(
+                    _store_operation(
                         context,
-                        settings,
+                        operation,
                         key_a,
                         key_b,
                         None,
                         collisions,
-                        intersection_meshes,
+                        operation_meshes,
                     )
                 elif fcl_result is None:
                     errors.append(
@@ -839,23 +999,28 @@ async def collision(
                     )
                 continue
 
-            if (
-                result is not None
-                and len(result.faces) > 0
-                and result.volume > VOLUME_TOLERANCE
-            ):
-                _store_intersection(
-                    context,
-                    settings,
-                    key_a,
-                    key_b,
-                    result,
-                    collisions,
-                    intersection_meshes,
+            if not _is_positive_solid(result):
+                continue
+            assert repaired_a is not None and repaired_b is not None
+            operation_mesh = None
+            if operation is not None:
+                operation_mesh = (
+                    result
+                    if operation == "intersection"
+                    else _solid_operation(operation, repaired_a, repaired_b)
                 )
+            _store_operation(
+                context,
+                operation,
+                key_a,
+                key_b,
+                operation_mesh,
+                collisions,
+                operation_meshes,
+            )
 
     return CollisionResult(
         collisions=collisions,
         errors=errors,
-        intersection_meshes=intersection_meshes,
+        operation_meshes=operation_meshes,
     )

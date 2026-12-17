@@ -54,7 +54,7 @@ origin**.
 - **Geometries** (required): A list of fully qualified geometry cache keys
   (`<slug>:expr:<id>` for IFC elements, `gen:<object_id>` for generated geometry,
   `inter:<id>` for helper/intersection geometry). An empty list yields an empty result.
-  - **Dict input**: Also accepts a dict (e.g., the `intersection_meshes` output from the
+  - **Dict input**: Also accepts a dict (e.g., the `operation_meshes` output from the
     collision node). The dict's non-null values (cache keys) are used.
 
 ## Outputs
