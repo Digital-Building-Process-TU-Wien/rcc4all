@@ -2980,6 +2980,24 @@ def _add_space_boundary(
     )
 
 
+class _FakeFillsRelationship:
+    def __init__(self, product: _FakeBoundaryElement) -> None:
+        self.RelatedBuildingElement = product
+
+
+class _FakeFilledOpening(_FakeOpening):
+    """An opening void closed by a window/door product (``IfcRelFillsElement``)."""
+
+    def __init__(
+        self,
+        express_id: int,
+        product: _FakeBoundaryElement,
+        guid: str = "",
+    ) -> None:
+        super().__init__(express_id, guid)
+        self.HasFillings = [_FakeFillsRelationship(product)]
+
+
 def _wand002_space_context() -> ExecutionContext:
     """A Wand-002 context whose host is bounded by space 67424 on the space side."""
     context = _real_world_window_context()
@@ -3016,6 +3034,60 @@ def test_space_selection_returns_the_cap_facing_the_matched_space() -> None:
     assert float(np.ptp(offsets)) < 0.01
     # Half of the both-caps fan count (four triangles per quad fan).
     assert len(faces) == 4
+
+
+def _window_product_boundary_context() -> ExecutionContext:
+    """Wand-002 (94301) whose Fenster-001 opening is closed by a window product.
+
+    The window product carries the opening's ``IfcRelSpaceBoundary`` (space
+    67424); the host wall carries a different one (space 67430). The node must
+    resolve the adjacent space from the filled window, not the host.
+    """
+    context = _context()
+    product = _FakeBoundaryElement(94001)
+    opening = _FakeFilledOpening(64044, product, guid="0rgWKEfYcaDHB7a0Peq74M")
+    host = _FakeHost(94301, [opening])
+    _add_host_mesh(context, host, _wand002_host_mesh())
+    _add_opening(context, opening, _fenster001_cutter_mesh())
+    _add_space_boundary(context, product.id(), 67424, _WAND002_SPACE_TOWARD)
+    _add_space_boundary(context, host.id(), 67430, _WAND002_SPACE_TOWARD)
+    return context
+
+
+def test_space_selection_prefers_the_filled_products_boundary() -> None:
+    """An opening's adjacent space comes from the filled window/door, not the host.
+
+    Regression: the node keyed the ``IfcRelSpaceBoundary`` lookup by the host
+    wall, so a long wall spanning several rooms over-assigned the opening to
+    rooms the window/door itself does not bound. Here the host (Wand-002) is
+    bound to space 67430 while the filled window is bound to space 67424; the
+    opening must resolve to the window's space.
+    """
+    context = _window_product_boundary_context()
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67424)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.opening_count == 1
+    entry = result.openings[0]
+    assert entry.error is None
+    assert entry.adjacent_space_ref == _ref(67424)
+
+    # The host wall's own space must not over-assign the opening.
+    host_only = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67430)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+    assert host_only.openings == []
+    assert host_only.opening_count == 0
 
 
 def test_space_selection_opposite_returns_the_other_cap() -> None:

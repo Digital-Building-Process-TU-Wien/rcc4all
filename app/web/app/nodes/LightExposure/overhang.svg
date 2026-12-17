@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 0 340 330" role="img">
+  <defs>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#e50000"/>
+    </marker>
+  </defs>
+
+  <!-- horizontal overhang slab, extends left past the rays and across the wall -->
+  <rect x="0" y="86" width="298" height="32" fill="#d7d7d7" stroke="#2b2b2b" stroke-width="1.6"/>
+  <!-- vertical black line marking the slab's left end, just past the bottom blue ray -->
+  <line x1="0" y1="86" x2="0" y2="118" stroke="#2b2b2b" stroke-width="1.6"/>
+
+  <!-- vertical wall (crosses the slab, in front) -->
+  <rect x="145" y="0" width="28" height="324" fill="#d7d7d7" stroke="#2b2b2b" stroke-width="1.6"/>
+
+  <!-- window: white band flush in the wall, two vertical frame lines -->
+  <rect x="145" y="168" width="28" height="86" fill="#ffffff" stroke="#2b2b2b" stroke-width="1.6"/>
+  <line x1="154" y1="168" x2="154" y2="254" stroke="#2b2b2b" stroke-width="1.4"/>
+  <line x1="164" y1="168" x2="164" y2="254" stroke="#2b2b2b" stroke-width="1.4"/>
+
+  <!-- sunlight beam between the two parallel blue rays -->
+  <polygon points="9,118 145,254 145,168 96,118" fill="#f7e6ae"/>
+
+  <!-- bottom/left blue ray: from slab underside to the window bottom frame line, stops at the wall -->
+  <line x1="9" y1="118" x2="145" y2="254" stroke="#3b6bd6" stroke-width="2.4"/>
+  <!-- top/right blue ray: from slab underside to the window top frame line, stops at the wall -->
+  <line x1="96" y1="118" x2="145" y2="168" stroke="#3b6bd6" stroke-width="2.4"/>
+
+  <!-- overhang depth d: from the wall line to the bottom blue line's end -->
+  <line x1="9" y1="157" x2="145" y2="157" stroke="#e50000" stroke-width="1.6" marker-start="url(#arrRed)" marker-end="url(#arrRed)"/>
+  <text x="72" y="150" font-size="20.5" font-style="italic" fill="#e50000" font-family="Arial, Helvetica, sans-serif">d</text>
+</svg>

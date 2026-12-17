@@ -93,16 +93,42 @@ class ResolvingFormatter(string.Formatter):
         return target, parts[0]
 
 
+def _text(value: Any) -> str:
+    """Render any typed check value as a plain string (None -> '')."""
+    if value is None:
+        return ""
+    return str(value)
+
+
+def _display_value(value: Any, unit: str = "") -> str:
+    """Render a typed check value into its display string.
+
+    Strings and booleans pass through; numbers are formatted according to the
+    check's unit (percentages are scaled by 100 and suffixed with '%'). This is
+    where the bcf_output node turns the producers' typed values into the
+    human-readable strings used in topic titles/descriptions.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        if unit == "%":
+            return f"{round(float(value) * 100.0, 4):g}%"
+        return f"{float(value):g}"
+    return str(value)
+
+
 def _adaptive_values(check: HarmonizedCheckResult) -> dict[str, str]:
     expectation = _expectation_clause(check)
-    actual_display = check.actual_value if check.actual_value else "missing"
+    actual_display = _display_value(check.actual_value, check.unit) or "missing"
     if check.missing:
         failure_reason = (
             f"value for {check.check_parameter} is missing (expected {expectation})"
         )
     else:
         failure_reason = (
-            f"value for {check.check_parameter} is {check.actual_value} "
+            f"value for {check.check_parameter} is {actual_display} "
             f"(expected {expectation})"
         )
     return {
@@ -120,15 +146,15 @@ def _expectation_clause(check: HarmonizedCheckResult) -> str:
             f"between {bounds}" if condition == "between" else f"not between {bounds}"
         )
     if condition == "contains":
-        return f'contains "{check.expected_value}"'
+        return f'contains "{_text(check.expected_value)}"'
     if condition == "one_of":
-        return f"is one of: {check.expected_value}"
+        return f"is one of: {_text(check.expected_value)}"
     if condition == "is_true":
         return "is true"
     if condition == "is_false":
         return "is false"
     symbol = _CONDITION_SYMBOLS.get(condition, str(condition))
-    return f"{symbol} {check.expected_value}".strip()
+    return f"{symbol} {_display_value(check.expected_value, check.unit)}".strip()
 
 
 def build_namespace(ctx: RenderContext) -> Namespace:
@@ -141,7 +167,8 @@ def build_namespace(ctx: RenderContext) -> Namespace:
         ns.set(placeholder, "")
 
     check = ctx.check
-    actual = check.actual_value
+    actual = _display_value(check.actual_value, check.unit)
+    expected = _display_value(check.expected_value, check.unit)
     field_values: dict[str, Any] = {
         "key": check.key,
         "check_parameter": check.check_parameter,
@@ -149,8 +176,8 @@ def build_namespace(ctx: RenderContext) -> Namespace:
         "value": actual,
         "actual": actual,
         "actual_value": actual,
-        "expected": check.expected_value,
-        "expected_value": check.expected_value,
+        "expected": expected,
+        "expected_value": expected,
         "condition": check.expected_value_condition,
         "expected_value_condition": check.expected_value_condition,
         "expected_min": check.expected_value_min,
