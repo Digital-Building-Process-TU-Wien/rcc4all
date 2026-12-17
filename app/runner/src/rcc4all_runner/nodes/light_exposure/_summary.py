@@ -89,14 +89,14 @@ SHAPE_CHECK_KEY = "room_shape_coefficient"
 SHAPE_CHECK_PARAMETER = "room shape coefficient"
 
 
-def _missing(key: str, parameter: str, unit: str = "") -> HarmonizedCheckResult:
+def missing(key: str, parameter: str, unit: str = "") -> HarmonizedCheckResult:
     return HarmonizedCheckResult(
         key=key, check_parameter=parameter, unit=unit, missing=True, passed=False
     )
 
 
 @dataclass
-class _ShapeData:
+class ShapeData:
     """One room's room shape coefficient (a/c) result."""
 
     check: HarmonizedCheckResult
@@ -109,11 +109,11 @@ class _ShapeData:
         return self.coefficient is not None and not self.check.passed
 
 
-def _shape_data(
+def shape_data(
     settings: LightExposureSettings,
     depth: float | None,
     footprint: BaseGeometry | None,
-) -> _ShapeData:
+) -> ShapeData:
     """The a/c room shape coefficient result, or the disabled/missing empty.
 
     The coefficient is the room depth (``a``) over the maximum vertex-to-vertex
@@ -123,13 +123,13 @@ def _shape_data(
     immeasurable cast passes rather than falsely flagging an irregular shape.
     """
     if not settings.room_shape_coefficient_enabled:
-        return _ShapeData(
-            _missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER), None, None, None
+        return ShapeData(
+            missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER), None, None, None
         )
     max_distance = max_distance_inside_area(footprint)
     if depth is None or max_distance <= 0.0:
-        return _ShapeData(
-            _missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER), None, None, None
+        return ShapeData(
+            missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER), None, None, None
         )
     coefficient = depth / max_distance
     check = HarmonizedCheckResult(
@@ -139,7 +139,7 @@ def _shape_data(
         actual_value=coefficient,
         passed=coefficient >= settings.room_shape_coefficient,
     )
-    return _ShapeData(check, coefficient, max_distance, check.passed)
+    return ShapeData(check, coefficient, max_distance, check.passed)
 
 
 def building_ids(

@@ -427,15 +427,23 @@ async def light_exposure(
                 opening_express_id,
                 f"light-exposure geometry export failed ({type(exc).__name__})",
             )
-        clear_prism = None if connecting else LightExposurePrism(
-            vertical_angle=elevation(plane.normal),
-            length=settings.clear_view_distance,
+        clear_prism = (
+            None
+            if connecting
+            else LightExposurePrism(
+                vertical_angle=elevation(plane.normal),
+                length=settings.clear_view_distance,
+            )
         )
-        light_prism = None if connecting else LightExposurePrism(
-            vertical_angle=elevation(
-                direction_for_angle(plane, settings, best.angle)
-            ),
-            length=settings.light_incidence_distance,
+        light_prism = (
+            None
+            if connecting
+            else LightExposurePrism(
+                vertical_angle=elevation(
+                    direction_for_angle(plane, settings, best.angle)
+                ),
+                length=settings.light_incidence_distance,
+            )
         )
         openings_result.append(
             LightExposureOpening(
@@ -490,7 +498,9 @@ async def light_exposure(
 
     return LightExposureResult(
         summary_space_count=len(output.elements),
-        summary_passed_count=sum(1 for element in output.elements if not element.failed),
+        summary_passed_count=sum(
+            1 for element in output.elements if not element.failed
+        ),
         summary_failed_count=sum(1 for element in output.elements if element.failed),
         summary_planar_passed_count=output.planar_passed,
         summary_planar_failed_count=output.planar_failed,

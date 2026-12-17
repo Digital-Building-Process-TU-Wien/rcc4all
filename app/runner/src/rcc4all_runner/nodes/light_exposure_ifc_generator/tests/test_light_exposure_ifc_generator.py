@@ -532,7 +532,9 @@ def test_real_model_groups_rooms_with_all_parts(
         )
         assert properties[
             "RequiredLightEntryToFloorRatio"
-        ].NominalValue.wrappedValue == (pytest.approx(_expected(space, "light_exposure_ratio")))
+        ].NominalValue.wrappedValue == (
+            pytest.approx(_expected(space, "light_exposure_ratio"))
+        )
         assert properties["SpaceNames"].NominalValue.wrappedValue == "; ".join(
             _names(space)
         )
@@ -545,10 +547,9 @@ def test_real_model_groups_rooms_with_all_parts(
         assert properties["RelevantRoomDepth"].NominalValue.wrappedValue == (
             pytest.approx(_value(space, "room_depth") or 0.0)
         )
-        assert (
-            properties["IsWintergarden"].NominalValue.wrappedValue
-            is _is_wintergarden(space)
-        )
+        assert properties[
+            "IsWintergarden"
+        ].NominalValue.wrappedValue is _is_wintergarden(space)
         assert group_result.is_wintergarden is _is_wintergarden(space)
 
         # The group is referenced in a storey.

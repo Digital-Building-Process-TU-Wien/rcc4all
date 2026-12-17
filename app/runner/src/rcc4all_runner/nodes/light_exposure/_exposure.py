@@ -128,7 +128,10 @@ def xy_footprint(mesh: trimesh.Trimesh) -> BaseGeometry:
     polygons = [
         Polygon(triangle_xy[index])
         for index in range(len(triangle_xy))
-        if len(np.unique(np.round(triangle_xy[index], _FOOTPRINT_COORD_DECIMALS), axis=0)) >= 3
+        if len(
+            np.unique(np.round(triangle_xy[index], _FOOTPRINT_COORD_DECIMALS), axis=0)
+        )
+        >= 3
     ]
     if not polygons:
         return Polygon()
@@ -276,10 +279,13 @@ def _facade_frame(
     origin = plane.origin
     aa = np.array([lateral[0], lateral[1]])
     bb = np.array([n[0], n[1]])
-    off = np.array([
-        -(aa @ origin[:2]),
-        -plane.offset,
-    ], dtype=np.float64)
+    off = np.array(
+        [
+            -(aa @ origin[:2]),
+            -plane.offset,
+        ],
+        dtype=np.float64,
+    )
     return aa, bb, off
 
 

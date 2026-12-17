@@ -21,11 +21,11 @@ import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.bcf_output.harmonized import HarmonizedCheckResult
+from rcc4all_runner.nodes.light_exposure._export_geometry import exposed_mesh
 from rcc4all_runner.nodes.light_exposure._exposure import (
     direction_for_angle,
     prism_for_angle,
 )
-from rcc4all_runner.nodes.light_exposure._export_geometry import exposed_mesh
 from rcc4all_runner.nodes.light_exposure._ladder import LEVEL_EPSILON
 from rcc4all_runner.nodes.light_exposure._models import (
     LightExposureOpening,
@@ -44,10 +44,10 @@ from rcc4all_runner.nodes.light_exposure._summary import (
     SHAPE_CHECK_KEY,
     SHAPE_CHECK_PARAMETER,
     Contribution,
-    _missing,
-    _shape_data,
     deciding_depth,
     elevation,
+    missing,
+    shape_data,
     space_name,
 )
 from rcc4all_runner.nodes.light_exposure._wintergarden import (
@@ -209,11 +209,11 @@ def _invalid_room(
         class_name="IFCSPACE",
         failed=True,
         checks=_room_checks(
-            _missing(CHECK_KEY, CHECK_PARAMETER, "%"),
-            _missing(PLANAR_CHECK_KEY, PLANAR_CHECK_PARAMETER)
+            missing(CHECK_KEY, CHECK_PARAMETER, "%"),
+            missing(PLANAR_CHECK_KEY, PLANAR_CHECK_PARAMETER)
             if settings.planar_clear_view_enabled
             else None,
-            _missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER)
+            missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER)
             if settings.room_shape_coefficient_enabled
             else None,
             floor_area=floor_area,
@@ -324,9 +324,7 @@ def _reauthor_used(
             (contribution.reference, contribution.space_ref)
         )
         if opening is not None:
-            _reauthor_used_exposure(
-                opening, contribution, used_opening.level, build
-            )
+            _reauthor_used_exposure(opening, contribution, used_opening.level, build)
 
 
 def build_elements(build: BuildContext) -> ElementOutput:
@@ -421,7 +419,9 @@ def build_elements(build: BuildContext) -> ElementOutput:
         _mark_used(used_entries, build.openings_by_ref)
         _reauthor_used(used_contribs, check.used, build)
         connected_garden_refs = frozenset(
-            build.tags[(contribution.reference, contribution.space_ref)].paired_garden_ref
+            build.tags[
+                (contribution.reference, contribution.space_ref)
+            ].paired_garden_ref
             for contribution in used_entries
             if contribution.connecting
         )
@@ -436,7 +436,7 @@ def build_elements(build: BuildContext) -> ElementOutput:
                 planar_passed += 1
         depth = deciding_depth(used_entries, room_entries)
         room_failed = not check.passed or outcome.planar_failed
-        shape = _shape_data(settings, depth, room.footprint)
+        shape = shape_data(settings, depth, room.footprint)
         room_failed = room_failed or shape.failed
         elements.append(
             LightExposureSpace(
@@ -500,7 +500,9 @@ def build_elements(build: BuildContext) -> ElementOutput:
         # connecting entries (a normal↔garden link's garden side, or either
         # side of a garden↔garden link) produce no contribution here.
         standard = [c for c in garden_entries if not c.connecting]
-        names = [space_name(build.context, reference) for reference in garden.references]
+        names = [
+            space_name(build.context, reference) for reference in garden.references
+        ]
         for space in garden.spaces:
             if space.footprint is None:
                 build.add_error(space.reference, "space footprint not determinable")
@@ -542,9 +544,7 @@ def build_elements(build: BuildContext) -> ElementOutput:
                 relevel_for_depth(c, settings, combined_depth) for c in standard
             ]
             connected_space_refs = [
-                space.reference
-                for record in connected
-                for space in record.room.spaces
+                space.reference for record in connected for space in record.room.spaces
             ]
             shape_geometry = combined_footprint(
                 [garden, *(record.room for record in connected)]
@@ -611,7 +611,7 @@ def build_elements(build: BuildContext) -> ElementOutput:
             else deciding_depth(used_entries, standard)
         )
         room_failed = not check.passed or outcome.planar_failed
-        shape = _shape_data(settings, room_depth, shape_geometry)
+        shape = shape_data(settings, room_depth, shape_geometry)
         room_failed = room_failed or shape.failed
         elements.append(
             LightExposureSpace(

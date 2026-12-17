@@ -287,7 +287,9 @@ def max_distance_inside_area(footprint: BaseGeometry | None) -> float:
     if len(vertices) < 2:
         return 0.0
     hull = MultiPoint(vertices).convex_hull
-    coords = list(hull.exterior.coords) if isinstance(hull, Polygon) else list(hull.coords)
+    coords = (
+        list(hull.exterior.coords) if isinstance(hull, Polygon) else list(hull.coords)
+    )
     if len(coords) < 2:
         return 0.0
     points = np.asarray(coords, dtype=np.float64)

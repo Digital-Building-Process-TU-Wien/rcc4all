@@ -113,7 +113,9 @@ def write_room_groups(
                 is_wintergarden=bool(_value(space, "is_wintergarden")),
                 member_count=len(members),
                 light_entry_to_floor_ratio=(
-                    _number(space, "light_exposure_ratio") if _checkable(space) else None
+                    _number(space, "light_exposure_ratio")
+                    if _checkable(space)
+                    else None
                 ),
                 required_light_entry_to_floor_ratio=(
                     _expected_number(space, "light_exposure_ratio")

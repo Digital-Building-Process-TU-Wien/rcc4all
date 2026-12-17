@@ -129,9 +129,7 @@ def classify_openings(
             garden_ref = garden[0].adjacent_space_ref
             for entry in normal:
                 tags[(express_id, cast(str, entry.adjacent_space_ref))] = (
-                    WintergardenTag(
-                        connecting=True, paired_garden_ref=garden_ref
-                    )
+                    WintergardenTag(connecting=True, paired_garden_ref=garden_ref)
                 )
             for entry in garden:
                 tags[(express_id, cast(str, entry.adjacent_space_ref))] = (
@@ -158,9 +156,7 @@ def classify_openings(
     return tags
 
 
-def is_wintergarden(
-    room: Room, wintergarden_refs: frozenset[str]
-) -> bool:
+def is_wintergarden(room: Room, wintergarden_refs: frozenset[str]) -> bool:
     """True when any of the room's member spaces is flagged as a wintergarden."""
     return any(ref in wintergarden_refs for ref in room.references)
 
@@ -201,9 +197,7 @@ def connecting_exposure(
     level = level_for(settings, 0.0, depth)
     return OpeningExposure(
         clear_area=plane.area,
-        levels={
-            level: AngleExposure(0.0, plane.area, 0.0, visible=plane.outline)
-        },
+        levels={level: AngleExposure(0.0, plane.area, 0.0, visible=plane.outline)},
         errors=[],
         clear_prism=None,
     )
