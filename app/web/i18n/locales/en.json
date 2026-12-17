@@ -80,6 +80,8 @@
     "modeSelect": "Select",
     "modePan": "Pan",
     "selectionCount": "{count} selected",
+    "connectionSelected": "Connection selected",
+    "deleteConnection": "Delete connection",
     "addToSubworkflow": "Add to subworkflow",
     "extractFailed": "Cannot create subworkflow",
     "extractOutputConflict": "The selection produces more than one outgoing value ({references}). Keep a single output or select fewer nodes.",
