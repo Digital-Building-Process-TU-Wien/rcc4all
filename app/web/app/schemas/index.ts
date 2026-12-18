@@ -644,9 +644,18 @@ export function getRequiredNodeInputs(node: PortNode): string[] {
     return []
 
   const required = NODE_SCHEMA_MAP[nodeName]?.properties?.inputs?.required
-  return Array.isArray(required)
+  const base = Array.isArray(required)
     ? required.filter((entry): entry is string => typeof entry === 'string')
     : []
+
+  // The light_exposure overhang filter is mandatory while the overhang bonus
+  // (the checkbox that raises the required ratio with the overhang) is enabled
+  // — matching the runner's hard validation. It stays optional while disabled.
+  if (nodeName === 'light_exposure' && node.data?.settings?.overhang_bonus_enabled) {
+    return [...new Set([...base, 'overhang_obstacles'])]
+  }
+
+  return base
 }
 
 export function getInputLabel(node: PortNode, inputName: string): string {
@@ -831,7 +840,7 @@ export function getOutputSocketTargets(
   context?: PortResolutionContext,
 ): OutputSocketTarget[] {
   const nodeName = node.data?.nodeName
-  if (!nodeName || nodeName === 'bcf_output' || nodeName === 'light_exposure')
+  if (!nodeName || nodeName === 'bcf_output')
     return []
 
   const outputSchemas = getNodeOutputPorts(node, context)

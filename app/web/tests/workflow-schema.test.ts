@@ -95,6 +95,8 @@ test('arePortsCompatible resolves per-node schemas and rejects missing ports', (
   const node = (nodeName: string) => ({ data: { label: nodeName, nodeName } })
 
   assert.equal(arePortsCompatible(node('bcf_output'), 'elements', node('loi_check'), 'elements'), true)
+  assert.equal(arePortsCompatible(node('bcf_output'), 'elements', node('light_exposure'), 'elements'), true)
+  assert.deepEqual(getOutputSocketTargets(node('light_exposure')), ['bcf'])
   assert.equal(arePortsCompatible(node('bcf_output'), 'elements', node('get_property'), 'elements'), false)
   assert.equal(arePortsCompatible(node('bcf_output'), 'elements', node('get_property'), 'does_not_exist'), false)
   assert.equal(arePortsCompatible(node('bcf_output'), 'does_not_exist', node('loi_check'), 'elements'), false)

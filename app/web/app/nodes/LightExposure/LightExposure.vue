@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { SchemaNodeType } from '~/schemas'
 import InputBindingRow from '~/components/nodes/InputBindingRow.vue'
-import { useScopedNode } from '~/composables/useScopedNode'
 import horizontalAngleSvg from './horizontal-angle.svg'
 import overhangSvg from './overhang.svg'
+import roomDepthSvg from './room-depth.svg'
 import verticalAngleSvg from './vertical-angle.svg'
 
 type LightExposureNode = SchemaNodeType<'light_exposure'>
@@ -12,6 +12,9 @@ type SettingKey = keyof LightExposureSettings
 type NumericSettingKey = {
   [K in SettingKey]: NonNullable<LightExposureSettings[K]> extends number ? K : never
 }[SettingKey]
+type LightExposureResult = NonNullable<LightExposureNode['data']['result']>
+type PerRoom = NonNullable<LightExposureResult['elements']>[number]
+type RoomCheck = NonNullable<PerRoom['checks']>[number]
 
 interface Props {
   node: LightExposureNode
@@ -45,6 +48,8 @@ if (!node.value.data.settings) {
     planar_clear_view_height: 1.2,
     planar_clear_view_distance: 6.0,
     planar_min_passed_windows: 1,
+    room_shape_coefficient_enabled: false,
+    room_shape_coefficient: 0.7,
   }
 }
 else {
@@ -55,6 +60,10 @@ else {
   node.value.data.settings.planar_clear_view_height ??= 1.2
   node.value.data.settings.planar_clear_view_distance ??= 6.0
   node.value.data.settings.planar_min_passed_windows ??= 1
+  // The room shape coefficient check is opt-in (off by default); backfill its
+  // Java-rule default threshold for nodes saved before the feature existed.
+  node.value.data.settings.room_shape_coefficient_enabled ??= false
+  node.value.data.settings.room_shape_coefficient ??= 0.7
 }
 
 interface NumericField {
@@ -93,6 +102,14 @@ const planarFields: NumericField[] = [
   { key: 'planar_min_passed_windows', labelKey: 'node.lightExposure.planarMinWindows', step: 1, min: 1, integer: true },
 ]
 
+const shapeThreshold: NumericField = {
+  key: 'room_shape_coefficient',
+  labelKey: 'node.lightExposure.shapeThreshold',
+  step: 0.01,
+  min: 0,
+  max: 1,
+}
+
 function updateSetting(key: NumericSettingKey, value: string) {
   const parsed = Number.parseFloat(value)
   if (!Number.isNaN(parsed)) {
@@ -123,6 +140,28 @@ function formatPercent(value: number | undefined): string {
     return '–'
   return `${Math.round(value * 10000) / 100}%`
 }
+
+function formatCoefficient(value: number): string {
+  return value.toFixed(2)
+}
+
+function checkFor(room: PerRoom, key: string): RoomCheck | undefined {
+  return room.checks?.find(check => check.key === key)
+}
+
+function actualNumber(room: PerRoom, key: string): number | undefined {
+  const value = checkFor(room, key)?.actual_value
+  return typeof value === 'number' ? value : undefined
+}
+
+function expectedNumber(room: PerRoom, key: string): number | undefined {
+  const value = checkFor(room, key)?.expected_value
+  return typeof value === 'number' ? value : undefined
+}
+
+function passedOf(room: PerRoom, key: string): boolean | undefined {
+  return checkFor(room, key)?.passed
+}
 </script>
 
 <template>
@@ -150,6 +189,17 @@ function formatPercent(value: number | undefined): string {
       />
       <p class="mt-2 text-xs text-slate-400">
         {{ t('node.lightExposure.obstaclesHint') }}
+      </p>
+    </div>
+
+    <div class="flex flex-col">
+      <InputBindingRow
+        :node-id="node.id"
+        input-name="wintergarden_spaces"
+        :label="t('node.lightExposure.wintergardenSpacesInput')"
+      />
+      <p class="mt-2 text-xs text-slate-400">
+        {{ t('node.lightExposure.wintergardenSpacesHint') }}
       </p>
     </div>
 
@@ -388,9 +438,44 @@ function formatPercent(value: number | undefined): string {
         </div>
       </div>
 
-      <p class="text-xs text-slate-400">
-        {{ t('node.lightExposure.ratioFormatHint') }}
-      </p>
+      <div class="flex flex-col gap-3 border border-slate-200 rounded-lg p-3">
+        <div class="flex flex-col gap-1">
+          <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">{{ t('node.lightExposure.shapeSection') }}</label>
+          <UCheckbox
+            v-model="node.data.settings!.room_shape_coefficient_enabled"
+            :label="t('node.lightExposure.shapeEnabled')"
+            :description="t('node.lightExposure.shapeHelp')"
+            size="sm"
+          />
+        </div>
+        <div
+          class="flex flex-col gap-3"
+          :class="{ 'opacity-50 pointer-events-none': !node.data.settings?.room_shape_coefficient_enabled }"
+        >
+          <div class="flex flex-col gap-1">
+            <label class="text-[10px] text-slate-500 font-semibold tracking-tight">{{ t(shapeThreshold.labelKey) }}</label>
+            <input
+              type="number"
+              :step="shapeThreshold.step"
+              :min="shapeThreshold.min"
+              :max="shapeThreshold.max"
+              :value="node.data.settings?.room_shape_coefficient"
+              class="bg-white border border-slate-200 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-blue-500 outline-none text-slate-800 transition-all shadow-sm"
+              @input="(e) => updateSetting('room_shape_coefficient', (e.target as HTMLInputElement).value)"
+            >
+          </div>
+          <div class="flex flex-col items-center gap-1">
+            <img
+              :src="roomDepthSvg"
+              :alt="t('node.lightExposure.roomDepthDiagramAlt')"
+              class="h-48 w-auto rounded border border-slate-200 bg-white"
+            >
+            <p class="text-[10px] text-slate-500 text-center">
+              {{ t('node.lightExposure.shapeDiagramTitle') }}
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="flex flex-col gap-3 border border-slate-200 rounded-lg p-3">
@@ -468,15 +553,21 @@ function formatPercent(value: number | undefined): string {
             {{ t('node.lightExposure.roomSpaces', { count: room.express_ids.length }) }}
           </span>
           <span
-            v-if="room.planar_passed_windows !== undefined && room.planar_passed_windows !== null"
+            v-if="actualNumber(room, 'planar_clear_view') !== undefined"
             class="text-slate-400"
           >
-            {{ t('node.lightExposure.roomPlanarWindows', { passed: room.planar_passed_windows, required: room.planar_required_windows ?? 0 }) }}
+            {{ t('node.lightExposure.roomPlanarWindows', { passed: actualNumber(room, 'planar_clear_view'), required: expectedNumber(room, 'planar_clear_view') ?? 0 }) }}
+          </span>
+          <span
+            v-if="actualNumber(room, 'room_shape_coefficient') !== undefined"
+            :class="passedOf(room, 'room_shape_coefficient') === false ? 'text-red-600' : 'text-slate-400'"
+          >
+            {{ t('node.lightExposure.roomShapeCoefficient', { coefficient: formatCoefficient(actualNumber(room, 'room_shape_coefficient')!) }) }}
           </span>
           <span class="ml-auto font-medium" :class="room.failed ? 'text-red-700' : 'text-green-700'">
-            {{ formatPercent(room.ratio) }}
+            {{ formatPercent(actualNumber(room, 'light_exposure_ratio')) }}
             <span class="text-slate-400 font-normal">
-              {{ t('node.lightExposure.requiredAt', { required: formatPercent(room.required_ratio) }) }}
+              {{ t('node.lightExposure.requiredAt', { required: formatPercent(expectedNumber(room, 'light_exposure_ratio')) }) }}
             </span>
           </span>
         </div>

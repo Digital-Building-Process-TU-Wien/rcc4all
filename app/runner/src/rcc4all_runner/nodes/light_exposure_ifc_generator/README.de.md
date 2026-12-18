@@ -1,5 +1,5 @@
 ---
-title: Tageslichtbelichtung IFC-Generator
+title: Belichtung IFC-Generator
 description: Baut ein eigenständiges IFC4X3-Modell der Tageslichtgeometrie, die der light_exposure-Node berechnet (das Sichtprisma, das Lichtprisma im besten Winkel, die reduzierte belichtete Lichteintrittsfläche und die Sichtbänder der benutzten Öffnungen), mit ZDB-Daten und Gruppen pro Raum, platziert in der Raumstruktur des Quellmodells.
 categories: geometry
 ---
@@ -17,12 +17,18 @@ enthält:
 
 - **ClearViewPrism** — das gerade Sichtprisma, geschrieben als `IfcSpatialZone`
   mit `PredefinedType` `LIGHTING`.
-- **LightIncidencePrism_&lt;Winkel&gt;deg** — das Lichtprisma im besten
-  Schwenkwinkel (dem Winkel, bei dem die gemeldete Belichtung gemessen wurde);
-  der Winkel ist Teil des Elementnamens und des `ObjectType`, und der Teil wird
-  als `IfcSpatialZone` mit `PredefinedType` `LIGHTING` geschrieben.
-- **ExposedArea** — die reduzierte (belichtete) Lichteintrittsfläche im besten
-  Winkel, als offene Flächengruppe, geschrieben als `IfcBuildingElementProxy`.
+- **LightIncidencePrism_&lt;Index&gt;_&lt;Winkel&gt;deg** — das Lichtprisma im
+  gemeldeten Schwenkwinkel (dem Winkel, bei dem die gemeldete Belichtung
+  gemessen wurde: der beste Winkel für eine unbenutzte Öffnung, der benutzte
+  Winkel für eine benutzte); der Winkel ist Teil des Elementnamens und des
+  `ObjectType`, und der Teil wird als `IfcSpatialZone` mit `PredefinedType`
+  `LIGHTING` geschrieben.
+- **ExposedArea** — die reduzierte (belichtete) Lichteintrittsfläche auf der
+  gemeldeten Sollquotenstufe (beste Stufe für eine unbenutzte Öffnung, die vom
+  Raum gutgeschriebene Stufe für eine benutzte), als offene Flächengruppe,
+  geschrieben als `IfcBuildingElementProxy`. Die ExposedArea einer benutzten
+  Öffnung ist daher genau das Polygon, aus dem ihr Sichtband herausgeschnitten
+  wird.
 - **PlanarClearViewSlab** — das Sichtband (die planare Sichtfläche, extrudiert
   um die planare Sichtweite) jeder **benutzten** Öffnung, die die Planar-Prüfung
   als `passed` oder `obstructed` bewertet hat; geschrieben als `IfcSpatialZone`
@@ -60,13 +66,16 @@ Pro Raum schreibt der Node eine **IfcGroup**, benannt nach dem ersten Raum des
 Raums, die alle Lichteintrittsflächen, Prismen und Sichtbänder des Raums
 verknüpft (`IfcRelAssignsToGroup`) und im Stockwerk des Raums referenziert wird
 (`IfcRelReferencedInSpatialStructure`). Ihr `ZDB_LightEntryData`-Set trägt die
-kombinierten Prüfwerte: `LightEntryToFloorRatio` (die kombinierte Ist-Quote),
-`RequiredLightEntryToFloorRatio` (die entscheidende Sollquote), `SpaceNames`
-(`IfcLabel`, die Raumnamen, mit `"; "` verbunden), `RoomArea`,
-`TotalLightEntryArea` (`IfcAreaMeasure`) und `RelevantRoomDepth`
-(`IfcLengthMeasure`, die Raumtiefe der Öffnung, deren Sollquote die Prüfung
-entschieden hat). Räume ohne ermittelbare Grundfläche behalten die Gruppe,
-verlieren aber die Quoten- und Flächen-Properties.
+kombinierten Prüfwerte: `IsWintergarden` (`IfcBoolean`, nur true, wenn der Raum
+wirklich als Wintergarten genutzt wird — ein bewohnbarer Raum hat davor eine
+verbindende Lichteintrittsfläche verwendet; ein Garten, mit dem kein Raum
+verbunden ist, bleibt false), `LightEntryToFloorRatio`
+(die kombinierte Ist-Quote), `RequiredLightEntryToFloorRatio` (die
+entscheidende Sollquote), `SpaceNames` (`IfcLabel`, die Raumnamen, mit `"; "`
+verbunden), `RoomArea`, `TotalLightEntryArea` (`IfcAreaMeasure`) und
+`RelevantRoomDepth` (`IfcLengthMeasure`, die Raumtiefe der Öffnung, deren
+Sollquote die Prüfung entschieden hat). Räume ohne ermittelbare Grundfläche
+behalten die Gruppe, verlieren aber die Quoten- und Flächen-Properties.
 
 ## Funktionsweise
 
@@ -87,3 +96,14 @@ Alle exportierten Property- und Quantity-Werte stammen aus den Ergebnisdaten des
   geschrieben werden.
 - Öffnungen, deren angrenzender Raum zu keinem der gebundenen Räume gehört,
   bleiben ohne Gruppe (ihre Elemente werden trotzdem geschrieben).
+- Verbindende Öffnungen tragen keine Prismen und kein Sichtband —
+  `clear_prism_key`, `light_prism_key` und `planar_prism_key` sind auf beiden
+  Seiten `None`. Eine Verbindung zu einem normalen Raum (ein Wintergarten
+  verbindet einen gewöhnlichen Raum) wird nur auf der **innenseitigen** Seite
+  geschrieben (`paired_garden_ref` gesetzt): ihre `ExposedArea` entspricht der
+  vollen Öffnungsfläche (die Verbindungsgutschrift ist unbehindert). Der
+  gartenseitige Eintrag ist keine Lichteintrittsfläche, daher wird für ihn
+  nichts geschrieben. Eine Verbindung zwischen zwei Wintergärten (ein Fenster
+  zwischen zwei Wintergärten) ist in beide Richtungen vollständig verdeckt:
+  keine der beiden Seiten ist eine Lichteintrittsfläche, daher wird für keine
+  Seite etwas geschrieben.

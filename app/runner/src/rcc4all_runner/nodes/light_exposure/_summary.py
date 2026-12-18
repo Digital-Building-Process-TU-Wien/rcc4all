@@ -15,11 +15,14 @@ import numpy as np
 from shapely.geometry.base import BaseGeometry
 
 from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.nodes.bcf_output.harmonized import HarmonizedCheckResult
 from rcc4all_runner.nodes.light_exposure._exposure import (
     CapPlane,
     Obstacle,
     OpeningExposure,
 )
+from rcc4all_runner.nodes.light_exposure._rooms import max_distance_inside_area
+from rcc4all_runner.nodes.light_exposure._settings import LightExposureSettings
 from rcc4all_runner.util.references import split_expr_key
 
 if TYPE_CHECKING:
@@ -43,6 +46,7 @@ class Contribution:
     obstacles: tuple[Obstacle, ...] = ()
     window_xy: BaseGeometry | None = None  # cap XY footprint (world)
     space_ref: str = ""  # qualified reference of the adjacent space
+    connecting: bool = False  # links an inner room to a wintergarden
 
 
 def elevation(direction: npt.NDArray[np.float64]) -> float:
@@ -79,6 +83,63 @@ def deciding_depth(
     if not contributions:
         return None
     return max(entry.depth for entry in contributions)
+
+
+SHAPE_CHECK_KEY = "room_shape_coefficient"
+SHAPE_CHECK_PARAMETER = "room shape coefficient"
+
+
+def missing(key: str, parameter: str, unit: str = "") -> HarmonizedCheckResult:
+    return HarmonizedCheckResult(
+        key=key, check_parameter=parameter, unit=unit, missing=True, passed=False
+    )
+
+
+@dataclass
+class ShapeData:
+    """One room's room shape coefficient (a/c) result."""
+
+    check: HarmonizedCheckResult
+    coefficient: float | None  # numeric a/c; None while disabled or missing
+    max_distance: float | None  # the c value; None while disabled or unusable
+    passed: bool | None  # None while disabled or missing
+
+    @property
+    def failed(self) -> bool:
+        return self.coefficient is not None and not self.check.passed
+
+
+def shape_data(
+    settings: LightExposureSettings,
+    depth: float | None,
+    footprint: BaseGeometry | None,
+) -> ShapeData:
+    """The a/c room shape coefficient result, or the disabled/missing empty.
+
+    The coefficient is the room depth (``a``) over the maximum vertex-to-vertex
+    distance of the footprint (``c``). When either cannot be measured the check is
+    reported missing (the room already fails on the ratio). The Java rule's
+    ``DEPTH_MISS`` (100 m) fallback cast yields a coefficient of at least 1, so an
+    immeasurable cast passes rather than falsely flagging an irregular shape.
+    """
+    if not settings.room_shape_coefficient_enabled:
+        return ShapeData(
+            missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER), None, None, None
+        )
+    max_distance = max_distance_inside_area(footprint)
+    if depth is None or max_distance <= 0.0:
+        return ShapeData(
+            missing(SHAPE_CHECK_KEY, SHAPE_CHECK_PARAMETER), None, None, None
+        )
+    coefficient = depth / max_distance
+    check = HarmonizedCheckResult(
+        key=SHAPE_CHECK_KEY,
+        check_parameter=SHAPE_CHECK_PARAMETER,
+        expected_value=settings.room_shape_coefficient,
+        actual_value=coefficient,
+        passed=coefficient >= settings.room_shape_coefficient,
+    )
+    return ShapeData(check, coefficient, max_distance, check.passed)
 
 
 def building_ids(
@@ -125,6 +186,8 @@ def _building_id(context: ExecutionContext, slug: str, express_id: int) -> str |
 
 
 __all__ = [
+    "SHAPE_CHECK_KEY",
+    "SHAPE_CHECK_PARAMETER",
     "Contribution",
     "building_ids",
     "deciding_depth",

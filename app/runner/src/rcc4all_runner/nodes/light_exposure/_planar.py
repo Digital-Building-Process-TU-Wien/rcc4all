@@ -276,7 +276,7 @@ def opening_evaluator(
     context: ExecutionContext,
     resolver: FloorResolver,
     spaces: dict[str, SpaceEntry],
-    openings_by_ref: dict[tuple[str, str | None], LightExposureOpening],
+    openings_by_ref: dict[tuple[str, str], LightExposureOpening],
     contributions: Sequence[Contribution],
     add_error: Callable[[str, str], None],
     cache_geometry: Callable[
@@ -294,6 +294,11 @@ def opening_evaluator(
 
     def evaluate(index: int, used_level: float) -> str:
         contribution = contributions[index]
+        if contribution.connecting:
+            # A connecting opening links an inner room to a wintergarden; it is
+            # credited at full cap area with no sight band, so it never counts
+            # toward the planar passed windows (status stays None).
+            return ""
         entry = openings_by_ref[(contribution.reference, contribution.space_ref)]
         space = spaces.get(contribution.space_ref)
         bottom = space.bottom if space is not None else 0.0

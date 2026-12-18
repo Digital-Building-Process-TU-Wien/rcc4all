@@ -85,6 +85,14 @@ export interface LightExposureNodeSchema {
      * Number of openings per room that must provide an unobstructed sight band.
      */
     planar_min_passed_windows?: number
+    /**
+     * Require a room shape coefficient: in rooms with an irregular shape the depth in front of the light entry objects can differ from the actual room depth, so the room is flagged for manual verification when the coefficient falls below the threshold.
+     */
+    room_shape_coefficient_enabled?: boolean
+    /**
+     * Minimum accepted room shape coefficient a/c — the calculated room depth divided by the maximum distance between two vertices of the room footprint (holes removed). The value can vary from 0 to 1; when a equals b the value is 0.707 (square room). Below it a manual verification of the room depth is required.
+     */
+    room_shape_coefficient?: number
   }
   result: {
     /**
@@ -144,13 +152,13 @@ export interface LightExposureNodeSchema {
          */
         check_parameter: string
         /**
-         * Expected value as a string (empty for is_true / is_false and range checks).
+         * Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.
          */
-        expected_value?: string
+        expected_value?: (string | number | boolean | number | null)
         /**
-         * Measured/read value as a string, or empty if the value is missing.
+         * Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.
          */
-        actual_value?: string
+        actual_value?: (string | number | boolean | number | null)
         /**
          * Measurement unit of the compared value, or empty when unknown.
          */
@@ -176,38 +184,6 @@ export interface LightExposureNodeSchema {
          */
         expected_value_max?: string
       }[]
-      /**
-       * Room floor area in m² from the space footprint, or None when not determinable.
-       */
-      floor_area?: (number | null)
-      /**
-       * Sum of the room's opening areas counted towards the check, in m².
-       */
-      exposed_area?: number
-      /**
-       * Exposed area divided by floor area.
-       */
-      ratio?: number
-      /**
-       * The required-ratio level the room's pass/fail was decided at.
-       */
-      required_ratio?: number
-      /**
-       * Names of the room's member spaces (the space's reference string when its name is missing).
-       */
-      space_names?: string[]
-      /**
-       * Maximum room depth in metres among the openings the room's check used, or None when not determinable.
-       */
-      room_depth?: (number | null)
-      /**
-       * Openings with an unobstructed sight band, or None when the check did not run.
-       */
-      planar_passed_windows?: (number | null)
-      /**
-       * Required openings with an unobstructed sight band, or None when not run.
-       */
-      planar_required_windows?: (number | null)
     }[]
     /**
      * Per-opening exposure data (plain reporting, not checks).
@@ -234,19 +210,19 @@ export interface LightExposureNodeSchema {
        */
       surface_area?: (number | null)
       /**
-       * Light-exposed cap area in m² at the best required-ratio level, or None when it could not be computed.
+       * Light-exposed cap area in m² at the reported required-ratio level — the best level for an unused opening, the level its room's check credited for a used one — or None when it could not be computed.
        */
       exposed_area?: (number | null)
       /**
-       * Horizontal sweep angle in degrees whose level achieved the best exposed area (0 = straight on).
+       * Horizontal sweep angle in degrees of the reported exposure: the best level for an unused opening, the used level for a used one (0 = straight on).
        */
       best_angle?: (number | null)
       /**
-       * Largest obstruction distance in metres in the cap plane at the best angle, or 0 when nothing obstructs.
+       * Largest obstruction distance in metres in the cap plane at the reported required-ratio level, or 0 when nothing obstructs.
        */
       overhang_distance?: (number | null)
       /**
-       * Required-ratio level the reported exposure was measured at.
+       * Required-ratio level the reported exposure was measured at: the best level for an unused opening, the level its room's check credited for a used one.
        */
       required_ratio?: (number | null)
       /**
@@ -270,6 +246,14 @@ export interface LightExposureNodeSchema {
        * True when this opening is part of its room's final used set — the openings accumulated until the required ratio was reached (plus planar-escalation additions).
        */
       used_for_check?: boolean
+      /**
+       * True when this opening links a normal room to a wintergarden, or links two wintergardens. A normal↔garden link is credited to the inner room with its full cap area at a single required-ratio level (the standard ratio plus the room-depth extra), no obstruction analysis and no prisms; the garden-side entry is excluded from the garden room's usable contributions. A garden↔garden link is fully obstructed in both directions: neither side is a light entry area. Every side of a connecting opening is flagged True.
+       */
+      connecting?: boolean
+      /**
+       * Qualified reference of the wintergarden this connecting opening links to, set on the inner room's side only. None on the garden-side entry of a normal↔garden link, on both sides of a garden↔garden link (neither is a light entry area), and on standard openings.
+       */
+      paired_garden_ref?: (string | null)
       /**
        * The clear-view prism's direction elevation and extrusion length, or None when unknown.
        */
@@ -301,11 +285,11 @@ export interface LightExposureNodeSchema {
        */
       clear_prism_key?: (string | null)
       /**
-       * Geometry-cache key (`gen:`) of the light-incidence prism at the best sweep angle, or None when it could not be generated.
+       * Geometry-cache key (`gen:`) of the light-incidence prism at the reported sweep angle, or None when it could not be generated.
        */
       light_prism_key?: (string | null)
       /**
-       * Geometry-cache key (`gen:`) of the exposed (reduced) light entry area face set at the best angle, or None when nothing is exposed.
+       * Geometry-cache key (`gen:`) of the exposed (reduced) light entry area face set at the reported required-ratio level, or None when nothing is exposed.
        */
       exposed_geometry_key?: (string | null)
       /**
@@ -409,5 +393,9 @@ export interface LightExposureNodeSchema {
      * Qualified element references (`<slug>:expr:<id>`) of the obstructing elements that raise the required ratio via the overhang ladder (e.g. projecting balconies, slabs, roofs). Bind ifc_element_filter output here. Explicit binding only. Only elements of the same building as the opening's space (unresolvable counts as same) raise the ladder, and a same-building element is taken out of the light-obstruction set entirely (it counts only as overhang, never as a light obstruction).
      */
     overhang_obstacles?: string[]
+    /**
+     * Qualified space references (`<slug>:expr:<id>`) of the spaces that count as wintergardens (glazed anterooms). Bind ifc_element_filter output (spaces) here, e.g. a Name filter for winter gardens. A space (or the room merging it with its neighbours) flagged here is checked deferred against the combined footprint of itself plus the rooms that use a 'connecting' opening — an opening that links an inner room to the garden — or, when no room used such a connecting opening to it, standalone with only its own floor area and standard glazing. The connecting opening is credited to the inner room with its full cap area at the standard ratio plus the room-depth extra measured into that room. Every reference must also be bound to opening_surface's spaces (`space_express_ids`) — a garden missing from that set fails the node hard (`ValueError`, Java's RE.ErrorWintergardens precheck) instead of silently running without it. Unbound (None) disables the feature entirely — behaviour is identical to a run without it.
+     */
+    wintergarden_spaces?: (string[] | null)
   }
 }

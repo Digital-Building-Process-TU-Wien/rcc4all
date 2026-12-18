@@ -22,10 +22,19 @@ area counted towards the room check carry ``UsedForCheck`` = true and are
 styled yellow (an ``IfcSurfaceStyle``); sight slabs whose opening provides
 the planar clear view carry ``ProvidesClearView`` = true and are styled
 yellow as well; the rest keep the default look.
+
+Connecting openings carry no prisms and no sight slab. A normal↔garden link
+(a wintergarden links a normal room to it) writes only the un-obstructed light
+entry area (``ExposedArea``), which equals the full cap area — and only on the
+inner room's side (``paired_garden_ref`` set); the garden-side entry is not a
+light entry area, so nothing is written for it. A garden↔garden link (a window
+between two wintergardens) is fully obstructed in both directions: neither side
+is a light entry area, so nothing is written for either side.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -94,9 +103,10 @@ async def light_exposure_ifc_generator(
     elements: list[LightExposureIfcElementResult] = []
     entities_by_opening: list[dict[PartTag, Any]] = []
     for index, opening in enumerate(inputs.openings):
-        parts = _generate_parts(
+        writer = _OpeningPartWriter(
             context, new_model, storey_maps, body_ctx, opening, index
         )
+        parts = _generate_parts(writer)
         elements.extend(result for result, _ in parts)
         entities_by_opening.append(
             {result.part: entity for result, entity in parts if entity is not None}
@@ -155,71 +165,150 @@ async def light_exposure_ifc_generator(
     )
 
 
+@dataclass(frozen=True)
+class _OpeningPartWriter:
+    """Writes the IFC elements of one opening's light-exposure parts."""
+
+    context: ExecutionContext
+    new_model: Any
+    storey_maps: dict[str, dict[int, Any]]
+    body_ctx: Any
+    opening: LightExposureOpening
+    index: int
+
+    def write_proxy(
+        self,
+        *,
+        part: PartTag,
+        object_type: str,
+        name: str,
+        geometry_key: str | None,
+        angle: float | None = None,
+    ) -> tuple[LightExposureIfcElementResult, Any | None]:
+        """Write one IFC element for a cached mesh, contained in the host's storey.
+
+        Solid parts (``clear_prism`` / ``light_prism`` / ``planar_slab``) are
+        written as an ``IfcSpatialZone`` with ``PredefinedType`` ``LIGHTING``; the
+        light entry area (reduced area) is written as an
+        ``IfcBuildingElementProxy``. Every element carries its
+        ``ZDB_LightEntryData`` property set and its ``ZDB_LightEntryQuantities``
+        quantity set.
+        """
+        opening = self.opening
+        if geometry_key is None:
+            return _error_result(opening, part, f"no geometry for {object_type}"), None
+        try:
+            mesh = resolve_mesh(self.context, geometry_key)
+        except ValueError:
+            return (
+                _error_result(opening, part, f"unresolvable geometry '{geometry_key}'"),
+                None,
+            )
+        vertices = np.asarray(mesh.vertices, dtype=np.float64)
+        faces = np.asarray(mesh.faces, dtype=np.int64)
+        if len(faces) == 0:
+            return _error_result(opening, part, "empty part mesh"), None
+        solid_hole_pairs = polygonal_face_pairs(vertices, faces)
+        if not solid_hole_pairs:
+            return _error_result(
+                opening, part, "no polygon outline derived from part faces"
+            ), None
+
+        shape = build_polygonal_face_set(
+            self.new_model, self.body_ctx, solid_hole_pairs
+        )
+        as_spatial_zone = part in ("clear_prism", "light_prism", "planar_slab")
+        element = _create_entity(
+            self.new_model, shape, name, object_type, as_spatial_zone
+        )
+
+        if part == "exposed_area":
+            attach_area_data(self.new_model, element, opening)
+        elif part == "clear_prism":
+            attach_prism_data(self.new_model, element, opening.clear_prism, 0.0)
+        elif part == "planar_slab":
+            attach_sight_slab_data(self.new_model, element, opening)
+        else:
+            attach_prism_data(
+                self.new_model, element, opening.light_prism, opening.best_angle
+            )
+
+        storey_ref, new_storey = result_storey(
+            self.context, self.storey_maps, opening.host_express_id
+        )
+        if new_storey is not None:
+            self.new_model.createIfcRelContainedInSpatialStructure(
+                ifcopenshell.guid.new(),
+                None,
+                None,
+                None,
+                [element],
+                new_storey,
+            )
+        return (
+            LightExposureIfcElementResult(
+                opening_ref=opening.express_id,
+                part=part,
+                element_guid=str(element.GlobalId),
+                face_count=len(solid_hole_pairs),
+                angle=angle,
+                area=opening.exposed_area if part == "exposed_area" else None,
+                host_ref=opening.host_express_id,
+                storey_ref=storey_ref,
+            ),
+            element,
+        )
+
+
 def _generate_parts(
-    context: ExecutionContext,
-    new_model: Any,
-    storey_maps: dict[str, dict[int, Any]],
-    body_ctx: Any,
-    opening: LightExposureOpening,
-    index: int,
+    writer: _OpeningPartWriter,
 ) -> list[tuple[LightExposureIfcElementResult, Any | None]]:
     """Build the export elements for one opening's light-exposure geometry."""
+    opening = writer.opening
+    index = writer.index
     angle = opening.best_angle
-    light_name = f"LightIncidencePrism_{index}"
-    light_type = (
-        f"LightIncidencePrism_{round(angle, 2)}deg"
-        if angle is not None
-        else "LightIncidencePrism"
-    )
-    parts = [
-        _write_proxy(
-            context,
-            new_model,
-            storey_maps,
-            body_ctx,
-            opening,
-            index,
-            part="clear_prism",
-            object_type="ClearViewPrism",
-            name=f"LightClearViewPrism_{index}",
-            geometry_key=opening.clear_prism_key,
-        ),
-        _write_proxy(
-            context,
-            new_model,
-            storey_maps,
-            body_ctx,
-            opening,
-            index,
-            part="light_prism",
-            object_type=light_type,
-            name=light_name,
-            geometry_key=opening.light_prism_key,
-            angle=angle,
-        ),
-        _write_proxy(
-            context,
-            new_model,
-            storey_maps,
-            body_ctx,
-            opening,
-            index,
+    angle_suffix = f"_{round(angle, 2)}deg" if angle is not None else ""
+    light_name = f"LightIncidencePrism_{index}{angle_suffix}"
+    light_type = f"LightIncidencePrism{angle_suffix}"
+    parts: list[tuple[LightExposureIfcElementResult, Any | None]] = []
+    # A non-light-entry-area connecting entry: a normal↔garden link's garden
+    # side, or either side of a garden↔garden link (fully obstructed in both
+    # directions). Nothing is written — no prisms, no sight slab, no ExposedArea,
+    # no error elements.
+    if opening.connecting and opening.paired_garden_ref is None:
+        return parts
+    # Connecting openings (a wintergarden links an inner room to it) carry no
+    # prisms, so only their (un-obstructed) light entry area is exported.
+    if not opening.connecting:
+        parts.append(
+            writer.write_proxy(
+                part="clear_prism",
+                object_type="ClearViewPrism",
+                name=f"LightClearViewPrism_{index}",
+                geometry_key=opening.clear_prism_key,
+            )
+        )
+        parts.append(
+            writer.write_proxy(
+                part="light_prism",
+                object_type=light_type,
+                name=light_name,
+                geometry_key=opening.light_prism_key,
+                angle=angle,
+            )
+        )
+    parts.append(
+        writer.write_proxy(
             part="exposed_area",
             object_type="ExposedArea",
             name=f"ExposedArea_{index}",
             geometry_key=opening.exposed_geometry_key,
-        ),
-    ]
+        )
+    )
     # Only used openings carry a sight slab (the planar check's used set).
     if opening.used_for_check and opening.planar_prism_key is not None:
         parts.append(
-            _write_proxy(
-                context,
-                new_model,
-                storey_maps,
-                body_ctx,
-                opening,
-                index,
+            writer.write_proxy(
                 part="planar_slab",
                 object_type="PlanarClearViewSlab",
                 name=f"PlanarClearViewSlab_{index}",
@@ -227,88 +316,6 @@ def _generate_parts(
             )
         )
     return parts
-
-
-def _write_proxy(
-    context: ExecutionContext,
-    new_model: Any,
-    storey_maps: dict[str, dict[int, Any]],
-    body_ctx: Any,
-    opening: LightExposureOpening,
-    index: int,
-    *,
-    part: PartTag,
-    object_type: str,
-    name: str,
-    geometry_key: str | None,
-    angle: float | None = None,
-) -> tuple[LightExposureIfcElementResult, Any | None]:
-    """Write one IFC element for a cached mesh, contained in the host's storey.
-
-    Solid parts (``clear_prism`` / ``light_prism`` / ``planar_slab``) are
-    written as an ``IfcSpatialZone`` with ``PredefinedType`` ``LIGHTING``; the
-    light entry area (reduced area) is written as an
-    ``IfcBuildingElementProxy``. Every element carries its
-    ``ZDB_LightEntryData`` property set and its ``ZDB_LightEntryQuantities``
-    quantity set.
-    """
-    if geometry_key is None:
-        return _error_result(opening, part, f"no geometry for {object_type}"), None
-    try:
-        mesh = resolve_mesh(context, geometry_key)
-    except ValueError:
-        return (
-            _error_result(opening, part, f"unresolvable geometry '{geometry_key}'"),
-            None,
-        )
-    vertices = np.asarray(mesh.vertices, dtype=np.float64)
-    faces = np.asarray(mesh.faces, dtype=np.int64)
-    if len(faces) == 0:
-        return _error_result(opening, part, "empty part mesh"), None
-    solid_hole_pairs = polygonal_face_pairs(vertices, faces)
-    if not solid_hole_pairs:
-        return _error_result(
-            opening, part, "no polygon outline derived from part faces"
-        ), None
-
-    shape = build_polygonal_face_set(new_model, body_ctx, solid_hole_pairs)
-    as_spatial_zone = part in ("clear_prism", "light_prism", "planar_slab")
-    element = _create_entity(new_model, shape, name, object_type, as_spatial_zone)
-
-    if part == "exposed_area":
-        attach_area_data(new_model, element, opening)
-    elif part == "clear_prism":
-        attach_prism_data(new_model, element, opening.clear_prism, 0.0)
-    elif part == "planar_slab":
-        attach_sight_slab_data(new_model, element, opening)
-    else:
-        attach_prism_data(new_model, element, opening.light_prism, opening.best_angle)
-
-    storey_ref, new_storey = result_storey(
-        context, storey_maps, opening.host_express_id
-    )
-    if new_storey is not None:
-        new_model.createIfcRelContainedInSpatialStructure(
-            ifcopenshell.guid.new(),
-            None,
-            None,
-            None,
-            [element],
-            new_storey,
-        )
-    return (
-        LightExposureIfcElementResult(
-            opening_ref=opening.express_id,
-            part=part,
-            element_guid=str(element.GlobalId),
-            face_count=len(solid_hole_pairs),
-            angle=angle,
-            area=opening.exposed_area if part == "exposed_area" else None,
-            host_ref=opening.host_express_id,
-            storey_ref=storey_ref,
-        ),
-        element,
-    )
 
 
 def _create_entity(

@@ -96,16 +96,32 @@ def check_room(
         entries = _contributions_at(contributions, level)
         if not all(any(entry[0] == index for entry in entries) for index in forced):
             continue  # a forced opening cannot contribute at this level
-        ordered = sorted(entries, key=lambda entry: (entry[1], -entry[2]))
+        # Java re-sorts the merged pool by (requiredRatio, -area); we add the
+        # connecting flag as the primary key so a wintergarden-connecting
+        # opening is used only after every standard opening at the same and
+        # lower levels (deliberate stricter deviation: the garden check must
+        # only run when the habitable room actually falls back on a connecting
+        # window).
+        ordered = sorted(
+            entries,
+            key=lambda entry: (
+                contributions[entry[0]].connecting,
+                entry[1],
+                -entry[2],
+            ),
+        )
         prefix: list[UsedOpening] = []
         prefix_indices: set[int] = set()
         exposed = 0.0
+        threshold = 0.0
         passed = False
         for index, entry_level, area in ordered:
             prefix.append(UsedOpening(index=index, level=entry_level))
             prefix_indices.add(index)
             exposed += area
-            threshold = entry_level
+            # Connecting openings are sorted last, so a lower level can follow a
+            # higher standard one; the threshold must stay the prefix maximum.
+            threshold = max(threshold, entry_level)
             if (
                 forced <= prefix_indices
                 and exposed >= threshold * floor_area - RATIO_EPSILON
@@ -115,7 +131,7 @@ def check_room(
         if passed:
             return RoomCheck(
                 passed=True,
-                level=prefix[-1].level,
+                level=threshold,
                 exposed_area=exposed,
                 ratio=exposed / floor_area,
                 used=tuple(prefix),
@@ -154,13 +170,16 @@ def room_outcome(
     floor_area: float,
     planar_required: int,
     planar_evaluate: Callable[[int, float], str] | None,
+    escalation_exclude: frozenset[int] = frozenset(),
 ) -> RoomOutcome:
     """Run the ratio check and escalate until the planar requirement holds.
 
     ``planar_evaluate(index, used_level)`` returns the opening's planar clear
     view status; each opening is evaluated at most once (statuses are sticky
     across rounds). ``planar_required <= 0`` or a missing evaluator disables
-    the planar part (round 0 only).
+    the planar part (round 0 only). ``escalation_exclude`` are contribution
+    indices that never join the escalation candidates (connect openings: they
+    cannot pass the planar sight band).
     """
     check = check_room(contributions, floor_area)
     if planar_required <= 0 or planar_evaluate is None:
@@ -177,7 +196,7 @@ def room_outcome(
         return sum(1 for status in statuses.values() if status == "passed")
 
     evaluate(check)
-    excluded: set[int] = set()
+    excluded: set[int] = set(escalation_exclude)
     while passed_count() < planar_required:
         used_indices = {used.index for used in check.used}
         candidates = [

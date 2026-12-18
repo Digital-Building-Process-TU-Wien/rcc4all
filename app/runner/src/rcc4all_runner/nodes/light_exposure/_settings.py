@@ -176,6 +176,27 @@ class LightExposureSettings(NodeModel):
             "Number of openings per room that must provide an unobstructed sight band."
         ),
     )
+    room_shape_coefficient_enabled: bool = Field(
+        default=False,
+        title="Use room shape coefficient",
+        description=(
+            "Require a room shape coefficient: in rooms with an irregular shape the "
+            "depth in front of the light entry objects can differ from the actual "
+            "room depth, so the room is flagged for manual verification when the "
+            "coefficient falls below the threshold."
+        ),
+    )
+    room_shape_coefficient: float = Field(
+        default=0.7,
+        title="Room shape coefficient (a/c)",
+        description=(
+            "Minimum accepted room shape coefficient a/c — the calculated room "
+            "depth divided by the maximum distance between two vertices of the "
+            "room footprint (holes removed). The value can vary from 0 to 1; when "
+            "a equals b the value is 0.707 (square room). Below it a manual "
+            "verification of the room depth is required."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod

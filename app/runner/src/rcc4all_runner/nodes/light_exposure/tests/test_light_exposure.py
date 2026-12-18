@@ -48,14 +48,26 @@ from rcc4all_runner.nodes.light_exposure._roomcheck import check_room, room_outc
 from rcc4all_runner.nodes.light_exposure._rooms import (
     DEPTH_MISS,
     Room,
+    max_distance_inside_area,
     merge_rooms,
     room_depth,
 )
 from rcc4all_runner.nodes.light_exposure._summary import (
+    SHAPE_CHECK_KEY,
     Contribution,
     deciding_depth,
     elevation,
+    shape_data,
     space_name,
+)
+from rcc4all_runner.nodes.light_exposure._wintergarden import (
+    check_with_connecting,
+    classify_openings,
+    combined_footprint,
+    connecting_exposure,
+    parse_wintergarden_spaces,
+    relevel_for_depth,
+    unmatched_wintergarden_refs,
 )
 from rcc4all_runner.nodes.light_exposure.light_exposure import (
     LightExposureResult,
@@ -64,12 +76,48 @@ from rcc4all_runner.nodes.light_exposure.light_exposure import (
 from rcc4all_runner.nodes.opening_surface.opening_surface import (
     OpeningSurface,
     OpeningSurfaceInputs,
+    OpeningSurfaceResult,
     OpeningSurfaceSettings,
     opening_surface,
 )
 from rcc4all_runner.util.geometry import build_geometry_cache, cache_mesh, resolve_mesh
 
 # --- helpers ----------------------------------------------------------------------
+
+
+def _check(space: Any, key: str) -> Any | None:
+    """The room's check entry with ``key``, or None."""
+    return next((check for check in space.checks if check.key == key), None)
+
+
+def _value(space: Any, key: str) -> Any | None:
+    """The room's check ``actual_value`` for ``key``, or None."""
+    check = _check(space, key)
+    return check.actual_value if check is not None else None
+
+
+def _expected(space: Any, key: str) -> Any | None:
+    """The room's check ``expected_value`` for ``key``, or None."""
+    check = _check(space, key)
+    return check.expected_value if check is not None else None
+
+
+def _names(space: Any) -> list[str]:
+    """The room's split ``space_names`` value, or an empty list."""
+    value = _value(space, "space_names")
+    return value.split("; ") if isinstance(value, str) and value else []
+
+
+def _passed(space: Any, key: str) -> bool | None:
+    """The room's check ``passed`` for ``key``, or None when no check."""
+    check = _check(space, key)
+    return check.passed if check is not None else None
+
+
+def _connected_refs(space: Any) -> list[str]:
+    """The room's split ``connected_space_refs`` value, or an empty list."""
+    value = _value(space, "connected_space_refs")
+    return value.split("; ") if isinstance(value, str) and value else []
 
 
 def _context(models: dict[str, Any] | None = None) -> ExecutionContext:
@@ -406,7 +454,7 @@ def _horizontal_cap(z: float = 1.0) -> trimesh.Trimesh:
 def test_opening_exposure_no_obstacles_full_area() -> None:
     plane = _plane_of(_horizontal_cap(), [0, 0, 0])
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [], 0.0)
+    exposure = opening_exposure(LightExposureSettings(), plane, [], 0.0, (1.0, 1.0))
 
     assert exposure.clear_area == pytest.approx(4.0)
     assert list(exposure.levels) == [pytest.approx(0.12)]
@@ -422,13 +470,16 @@ def test_opening_exposure_overhang_obstacle_raises_level() -> None:
     # above the window top and projects 4 m past the facade.
     cap, centroid = _tilted_cap([0, -1, 0], 3.0)
     plane = _plane_of(cap, centroid)
+    cap_z_range = (float(cap.bounds[0][2]), float(cap.bounds[1][2]))
     obstacle = Obstacle(
         reference=_ref(50),
         mesh=_box([0, -5, 3.5], [4, 4, 1]),
         counts_as_overhang=True,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, cap_z_range
+    )
 
     # The projected slab is 4 m past bound 2, so one started extra step starts:
     # 0.15 + 0.02 = level 0.17. It sits beyond the 2 m clear-view prism (normal
@@ -450,7 +501,9 @@ def test_opening_exposure_light_dome_skips_overhang_ladder() -> None:
         counts_as_overhang=True,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, (1.0, 1.0)
+    )
 
     # The light dome skips the overhang check, so a slab directly above it leaves
     # the ladder at the base level even though the light prisms still catch it.
@@ -483,7 +536,9 @@ def test_opening_exposure_obstructs_but_not_the_ladder() -> None:
         counts_as_overhang=False,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, (1.0, 1.0)
+    )
 
     assert list(exposure.levels) == [pytest.approx(0.12)]
     best = exposure.levels[0.12]
@@ -501,7 +556,9 @@ def test_opening_exposure_obstacle_beyond_clear_view_keeps_clear_area() -> None:
         counts_as_overhang=True,
     )
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [obstacle], 0.0)
+    exposure = opening_exposure(
+        LightExposureSettings(), plane, [obstacle], 0.0, (1.0, 1.0)
+    )
 
     # Outside the 2 m clear-view prism the straight view stays free; the angled
     # 75 m prisms still see it, so areas drop below the full cap.
@@ -518,7 +575,7 @@ def test_opening_exposure_grazing_light_yields_zero_area() -> None:
     plane = _plane_of(cap, [2, 5, 1])
     settings = LightExposureSettings(vertical_angle=90.0)
 
-    exposure = opening_exposure(settings, plane, [], 0.0)
+    exposure = opening_exposure(settings, plane, [], 0.0, (0.0, 2.0))
 
     assert list(exposure.levels) == [pytest.approx(0.12)]
     assert exposure.levels[0.12] == AngleExposure(
@@ -529,7 +586,7 @@ def test_opening_exposure_grazing_light_yields_zero_area() -> None:
 def test_opening_exposure_room_depth_extra_raises_level() -> None:
     plane = _plane_of(_horizontal_cap(), [0, 0, 0])
 
-    exposure = opening_exposure(LightExposureSettings(), plane, [], 6.0)
+    exposure = opening_exposure(LightExposureSettings(), plane, [], 6.0, (1.0, 1.0))
 
     assert list(exposure.levels) == [pytest.approx(0.13)]
     assert exposure.levels[0.13].visible_area == pytest.approx(4.0)
@@ -565,7 +622,7 @@ def test_room_depth_tilted_cap_max_over_outline_edges() -> None:
     assert room_depth(plane, tilted, room, None) == pytest.approx(1.0)
 
 
-def test_room_depth_missing_footprint_contributes_nothing() -> None:
+def test_room_depthmissing_footprint_contributes_nothing() -> None:
     cap = trimesh.Trimesh(
         vertices=[[0, 0, 0], [2, 0, 0], [2, 0, 2], [0, 0, 2]],
         faces=[[0, 1, 2], [0, 2, 3]],
@@ -578,7 +635,7 @@ def test_room_depth_missing_footprint_contributes_nothing() -> None:
     assert room_depth(plane, cap, incomplete, centroid) == 0.0
 
 
-def test_room_depth_casts_missing_the_room_report_miss_distance() -> None:
+def test_room_depth_castsmissing_the_room_report_miss_distance() -> None:
     cap = trimesh.Trimesh(
         vertices=[[0, 0, 0], [2, 0, 0], [2, 0, 2], [0, 0, 2]],
         faces=[[0, 1, 2], [0, 2, 3]],
@@ -589,6 +646,128 @@ def test_room_depth_casts_missing_the_room_report_miss_distance() -> None:
     far_away = _room(Polygon([(10, 10), (12, 10), (12, 12), (10, 12)]), 4.0)
 
     assert room_depth(plane, cap, far_away, centroid) == DEPTH_MISS
+
+
+# --- room shape coefficient (a/c) --------------------------------------------------
+
+
+def test_max_distance_inside_area_square_is_diagonal() -> None:
+    square = Polygon([(0, 0), (10, 0), (10, 10), (0, 10)])
+
+    assert max_distance_inside_area(square) == pytest.approx(math.hypot(10, 10))
+
+
+def test_max_distance_inside_area_ignores_holes() -> None:
+    # A doughnut's outer ring is widest; the interior hole is dropped.
+    doughnut = Polygon(
+        [(0, 0), (20, 0), (20, 20), (0, 20)],
+        holes=[[(5, 5), (15, 5), (15, 15), (5, 15)]],
+    )
+
+    assert max_distance_inside_area(doughnut) == pytest.approx(math.hypot(20, 20))
+
+
+def test_max_distance_inside_area_multi_polygon_takes_widest_vertex() -> None:
+    two = MultiPolygon(
+        [
+            Polygon([(0, 0), (3, 0), (3, 4), (0, 4)]),
+            Polygon([(20, 20), (40, 20), (40, 20.5), (20, 20.5)]),
+        ]
+    )
+
+    # All exterior-ring vertices are combined before the hull, so the widest
+    # span can run between the two polygons, not only within one of them.
+    assert max_distance_inside_area(two) == pytest.approx(math.hypot(40 - 0, 20.5 - 0))
+
+
+def test_max_distance_inside_area_collinear_uses_endpoints() -> None:
+    line_like = Polygon([(0, 0), (10, 0), (10, 0.001), (0, 0.001)])
+
+    assert max_distance_inside_area(line_like) == pytest.approx(10.0)
+
+
+def test_max_distance_inside_area_empty_or_degenerate_is_zero() -> None:
+    assert max_distance_inside_area(None) == 0.0
+    assert max_distance_inside_area(Polygon()) == 0.0
+    assert max_distance_inside_area(Polygon([(0, 0), (0, 0), (0, 0)])) == 0.0
+
+
+def testshape_data_disabled_reports_nothing() -> None:
+    data = shape_data(
+        LightExposureSettings(), 5.0, Polygon([(0, 0), (4, 0), (4, 4), (0, 4)])
+    )
+
+    assert data.coefficient is None
+    assert data.passed is None
+    assert data.max_distance is None
+    assert data.failed is False
+
+
+def testshape_data_square_room_reference_ratio() -> None:
+    # Windows on one side of a 10 m square: a = 10 (depth), c = 14.14 (diagonal).
+    settings = LightExposureSettings(
+        room_shape_coefficient_enabled=True, room_shape_coefficient=0.7
+    )
+    data = shape_data(settings, 10.0, Polygon([(0, 0), (10, 0), (10, 10), (0, 10)]))
+
+    assert data.coefficient == pytest.approx(10 / math.hypot(10, 10))
+    assert data.max_distance == pytest.approx(math.hypot(10, 10))
+    assert data.passed is True
+    assert data.failed is False
+    assert data.check.key == SHAPE_CHECK_KEY
+    assert data.check.check_parameter == "room shape coefficient"
+
+
+def testshape_data_fails_below_threshold() -> None:
+    settings = LightExposureSettings(
+        room_shape_coefficient_enabled=True, room_shape_coefficient=0.8
+    )
+    data = shape_data(settings, 10.0, Polygon([(0, 0), (10, 0), (10, 10), (0, 10)]))
+
+    assert data.coefficient == pytest.approx(0.7071, abs=0.001)
+    assert data.passed is False
+    assert data.failed is True
+    assert data.check.passed is False
+
+
+def testshape_datamissing_when_depth_unmeasurable() -> None:
+    settings = LightExposureSettings(room_shape_coefficient_enabled=True)
+    data = shape_data(settings, None, Polygon([(0, 0), (4, 0), (4, 4), (0, 4)]))
+
+    assert data.coefficient is None
+    assert data.passed is None
+    assert data.failed is False
+    assert data.check.missing is True
+
+
+def testshape_datamissing_when_footprint_degenerate() -> None:
+    settings = LightExposureSettings(room_shape_coefficient_enabled=True)
+    data = shape_data(settings, 5.0, Polygon([(0, 0), (0, 0), (0, 0)]))
+
+    assert data.coefficient is None
+    assert data.passed is None
+    assert data.failed is False
+    assert data.check.missing is True
+
+
+def testshape_data_combined_garden_footprint_uses_union() -> None:
+    """A wintergarden combined check uses the union of the rooms' footprints."""
+    settings = LightExposureSettings(
+        room_shape_coefficient_enabled=True, room_shape_coefficient=0.5
+    )
+    garden = _room(Polygon([(0, 0), (4, 0), (4, 4), (0, 4)]), 16.0)
+    connected = _room(Polygon([(4, 0), (8, 0), (8, 4), (4, 4)]), 16.0)
+
+    combined = combined_footprint([garden, connected])
+    # Two edge-adjacent 4 m squares union into one 8x4 rectangle.
+    assert combined is not None
+    assert combined.area == pytest.approx(32.0)
+    assert max_distance_inside_area(combined) == pytest.approx(math.hypot(8, 4))
+
+    data = shape_data(settings, 4.0, combined)
+    assert data.coefficient == pytest.approx(4.0 / math.hypot(8, 4))
+    assert data.passed is False
+    assert data.failed is True
 
 
 # --- room merging ------------------------------------------------------------------
@@ -1440,16 +1619,63 @@ def test_node_disabled_bonus_groups_skip_validation() -> None:
     assert result.summary_space_count == 0
 
 
+def test_node_requires_overhang_filter_when_bonus_enabled() -> None:
+    """The overhang filter is mandatory while the overhang bonus is enabled.
+
+    An enabled bonus with no ``overhang_obstacles`` bound is a configuration
+    error (the ladder can only rise from the bound overhang obstacles) rather
+    than a silent no-op; disabling the bonus lifts the requirement.
+    """
+    context = _context()
+    space_ref = _cache_box(context, 200, [0, 0, 1.5], [8, 4, 3])
+    cache_mesh(context, _horizontal_cap(z=3.0), object_id="win")
+    inputs = LightExposureInputs(
+        openings=[_opening(1, "gen:win", space_ref, selected="back")],
+        obstacles=[],
+    )
+
+    with pytest.raises(ValueError, match="overhang_obstacles"):
+        _run(LightExposureSettings(), inputs, context)
+
+    # Disabling the bonus lifts the requirement and the check runs normally.
+    result = _run(LightExposureSettings(overhang_bonus_enabled=False), inputs, context)
+    assert result.summary_space_count == 1
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.5])
+def test_node_rejects_invalid_room_shape_coefficient(value: float) -> None:
+    """An enabled shape coefficient must sit within [0, 1]."""
+    settings = LightExposureSettings(
+        room_shape_coefficient_enabled=True, room_shape_coefficient=value
+    )
+
+    with pytest.raises(ValueError):
+        _run(settings, LightExposureInputs(openings=[], obstacles=[]), _context())
+
+
+def test_node_disabled_room_shape_coefficient_skips_validation() -> None:
+    """The shape coefficient is unchecked while the check is disabled."""
+    settings = LightExposureSettings(
+        overhang_bonus_enabled=False,
+        room_shape_coefficient_enabled=False,
+        room_shape_coefficient=5.0,
+    )
+
+    result = _run(settings, LightExposureInputs(openings=[], obstacles=[]), _context())
+
+    assert result.summary_space_count == 0
+
+
 def test_node_requires_adjacent_space_ref() -> None:
     inputs = LightExposureInputs(openings=[_opening(1, "gen:win", None)], obstacles=[])
 
     with pytest.raises(ValueError, match="adjacent_space_ref"):
-        _run(LightExposureSettings(), inputs, _context())
+        _run(LightExposureSettings(overhang_bonus_enabled=False), inputs, _context())
 
 
 def test_node_empty_openings_report_zero_counts() -> None:
     result = _run(
-        LightExposureSettings(),
+        LightExposureSettings(overhang_bonus_enabled=False),
         LightExposureInputs(openings=[], obstacles=[]),
         _context(),
     )
@@ -1472,7 +1698,9 @@ def test_node_error_openings_are_reported_and_skipped() -> None:
         obstacles=[],
     )
 
-    result = _run(LightExposureSettings(), inputs, _context())
+    result = _run(
+        LightExposureSettings(overhang_bonus_enabled=False), inputs, _context()
+    )
 
     assert [entry.reference for entry in result.errors] == [_ref(1), _ref(2)]
     assert result.errors[0].error == "retrieval failed"
@@ -1480,14 +1708,14 @@ def test_node_error_openings_are_reported_and_skipped() -> None:
     assert result.elements == []
 
 
-def test_node_missing_cap_geometry_reports_error() -> None:
+def test_nodemissing_cap_geometry_reports_error() -> None:
     context = _context()
     space_ref = _cache_box(context, 200, [0, 0, 1.5], [8, 5, 3])
     inputs = LightExposureInputs(
         openings=[_opening(1, "gen:gone", space_ref)], obstacles=[]
     )
 
-    result = _run(LightExposureSettings(), inputs, context)
+    result = _run(LightExposureSettings(overhang_bonus_enabled=False), inputs, context)
 
     assert [entry.error for entry in result.errors] == [
         "cap geometry not found in the cache"
@@ -1495,14 +1723,14 @@ def test_node_missing_cap_geometry_reports_error() -> None:
     assert result.elements == []
 
 
-def test_node_unresolvable_space_fails_room_with_missing_check() -> None:
+def test_node_unresolvable_space_fails_room_withmissing_check() -> None:
     context = _context()
     cache_mesh(context, _horizontal_cap(z=1.0), object_id="win")
     inputs = LightExposureInputs(
         openings=[_opening(1, "gen:win", _ref(555))], obstacles=[]
     )
 
-    result = _run(LightExposureSettings(), inputs, context)
+    result = _run(LightExposureSettings(overhang_bonus_enabled=False), inputs, context)
 
     assert result.summary_space_count == 1
     assert result.summary_failed_count == 1
@@ -1534,7 +1762,11 @@ def test_node_room_passes_when_ratio_reached() -> None:
     )
 
     result = _run(
-        LightExposureSettings(planar_clear_view_enabled=False), inputs, context
+        LightExposureSettings(
+            planar_clear_view_enabled=False, overhang_bonus_enabled=False
+        ),
+        inputs,
+        context,
     )
 
     assert result.summary_space_count == 1
@@ -1544,18 +1776,18 @@ def test_node_room_passes_when_ratio_reached() -> None:
     assert result.summary_planar_failed_count == 0
     element = result.elements[0]
     assert element.failed is False
-    assert element.floor_area == pytest.approx(32.0)
-    assert element.exposed_area == pytest.approx(4.0)
-    assert element.ratio == pytest.approx(0.125)
-    assert element.required_ratio == pytest.approx(0.12)
-    assert len(element.checks) == 1
-    assert element.planar_passed_windows is None
-    check = element.checks[0]
-    assert check.key == "light_exposure_ratio"
+    assert _value(element, "floor_area") == pytest.approx(32.0)
+    assert _value(element, "exposed_area") == pytest.approx(4.0)
+    assert _value(element, "light_exposure_ratio") == pytest.approx(0.125)
+    assert _expected(element, "light_exposure_ratio") == pytest.approx(0.12)
+    check = _check(element, "light_exposure_ratio")
+    assert check is not None
     assert check.passed is True
-    assert check.expected_value == "12%"
-    assert check.actual_value == "12.5%"
+    assert check.expected_value == pytest.approx(0.12)
+    assert check.actual_value == pytest.approx(0.125)
     assert check.unit == "%"
+    assert _check(element, "planar_clear_view") is None
+    assert _check(element, "room_shape_coefficient") is None
     # The single opening's area carried the pass.
     assert result.openings[0].used_for_check is True
     assert result.openings[0].planar_clear_view is None
@@ -1587,7 +1819,11 @@ def test_node_shared_opening_caps_get_distinct_export_keys() -> None:
     )
 
     result = _run(
-        LightExposureSettings(planar_clear_view_enabled=False), inputs, context
+        LightExposureSettings(
+            planar_clear_view_enabled=False, overhang_bonus_enabled=False
+        ),
+        inputs,
+        context,
     )
 
     # No export soft errors (the pre-fix collision raised ValueError).
@@ -1618,7 +1854,7 @@ def test_node_room_fails_when_ratio_missed() -> None:
         obstacles=[],
     )
 
-    result = _run(LightExposureSettings(), inputs, context)
+    result = _run(LightExposureSettings(overhang_bonus_enabled=False), inputs, context)
 
     assert result.summary_failed_count == 1
     assert result.failed_space_express_ids == [space_ref]
@@ -1626,22 +1862,24 @@ def test_node_room_fails_when_ratio_missed() -> None:
     assert result.summary_planar_failed_count == 1
     element = result.elements[0]
     assert element.failed is True
-    assert element.floor_area == pytest.approx(100.0)
-    assert element.exposed_area == pytest.approx(4.0)
-    assert element.ratio == pytest.approx(0.04)
-    assert element.required_ratio == pytest.approx(0.12)
-    check = element.checks[0]
+    assert _value(element, "floor_area") == pytest.approx(100.0)
+    assert _value(element, "exposed_area") == pytest.approx(4.0)
+    assert _value(element, "light_exposure_ratio") == pytest.approx(0.04)
+    assert _expected(element, "light_exposure_ratio") == pytest.approx(0.12)
+    check = _check(element, "light_exposure_ratio")
+    assert check is not None
     assert check.passed is False
-    assert check.expected_value == "12%"
-    assert check.actual_value == "4%"
+    assert check.expected_value == pytest.approx(0.12)
+    assert check.actual_value == pytest.approx(0.04)
     # The planar check runs alongside and fails on the horizontal cap.
-    assert element.planar_passed_windows == 0
-    assert element.planar_required_windows == 1
-    planar = element.checks[1]
+    assert _value(element, "planar_clear_view") == 0
+    assert _expected(element, "planar_clear_view") == 1
+    planar = _check(element, "planar_clear_view")
+    assert planar is not None
     assert planar.key == "planar_clear_view"
     assert planar.passed is False
-    assert planar.expected_value == "1"
-    assert planar.actual_value == "0"
+    assert planar.expected_value == 1
+    assert planar.actual_value == 0
     # The opening still counted towards the failed room's reported level.
     assert result.openings[0].used_for_check is True
     # A horizontal cap cannot provide a sight band at the sight height.
@@ -1689,10 +1927,12 @@ def test_node_used_flags_follow_the_deciding_level() -> None:
     # The room decides at 0.12 on cap A's area alone (4/28 ≈ 14%): cap A
     # counted, cap B — full area, but only at level 0.17 — did not.
     assert result.elements[0].failed is False
-    assert result.elements[0].required_ratio == pytest.approx(0.12)
-    assert result.elements[0].exposed_area == pytest.approx(4.0)
-    assert len(result.elements[0].checks) == 1
-    assert result.elements[0].planar_passed_windows is None
+    assert _expected(result.elements[0], "light_exposure_ratio") == pytest.approx(0.12)
+    assert _value(result.elements[0], "exposed_area") == pytest.approx(4.0)
+    assert _check(result.elements[0], "light_exposure_ratio") is not None
+    assert _check(result.elements[0], "planar_clear_view") is None
+    assert _check(result.elements[0], "room_shape_coefficient") is None
+    assert _check(result.elements[0], "space_names") is not None
     assert by_ref["main:expr:1"].used_for_check is True
     assert by_ref["main:expr:2"].used_for_check is False
     assert by_ref["main:expr:1"].planar_clear_view is None
@@ -1732,13 +1972,18 @@ def test_node_overhang_raises_required_ratio() -> None:
     assert opening.planar_clear_view == "passed"
     element = result.elements[0]
     assert element.failed is True
-    assert element.required_ratio == pytest.approx(0.17)
-    assert element.checks[0].expected_value == "17%"
-    assert element.planar_passed_windows == 1
-    assert element.checks[1].key == "planar_clear_view"
-    assert element.checks[1].passed is True
-    assert element.checks[1].expected_value == "1"
-    assert element.checks[1].actual_value == "1"
+    assert _expected(element, "light_exposure_ratio") == pytest.approx(0.17)
+    ratio = _check(element, "light_exposure_ratio")
+    assert ratio is not None
+    assert ratio.expected_value == pytest.approx(0.17)
+    assert _value(element, "planar_clear_view") == 1
+    assert _expected(element, "planar_clear_view") == 1
+    planar = _check(element, "planar_clear_view")
+    assert planar is not None
+    assert planar.key == "planar_clear_view"
+    assert planar.passed is True
+    assert planar.expected_value == 1
+    assert planar.actual_value == 1
     assert result.summary_planar_failed_count == 0
 
 
@@ -1791,7 +2036,11 @@ def test_node_non_watertight_obstacle_is_reported_and_skipped() -> None:
     )
 
     result = _run(
-        LightExposureSettings(planar_clear_view_enabled=False), inputs, context
+        LightExposureSettings(
+            planar_clear_view_enabled=False, overhang_bonus_enabled=False
+        ),
+        inputs,
+        context,
     )
 
     assert [entry.reference for entry in result.errors] == ["gen:bad"]
@@ -1816,22 +2065,30 @@ def test_node_vertical_cap_with_vertical_light_fails_at_zero_exposure() -> None:
         openings=[_opening(1, "gen:win", space_ref)], obstacles=[]
     )
 
-    result = _run(LightExposureSettings(vertical_angle=90.0), inputs, context)
+    result = _run(
+        LightExposureSettings(vertical_angle=90.0, overhang_bonus_enabled=False),
+        inputs,
+        context,
+    )
 
     assert result.summary_failed_count == 1
     assert result.openings[0].exposed_area == pytest.approx(0.0)
     element = result.elements[0]
-    assert element.ratio == pytest.approx(0.0)
-    assert element.checks[0].actual_value == "0%"
-    assert element.checks[0].expected_value == "12%"
+    assert _value(element, "light_exposure_ratio") == pytest.approx(0.0)
+    ratio = _check(element, "light_exposure_ratio")
+    assert ratio is not None
+    assert ratio.actual_value == pytest.approx(0.0)
+    assert _expected(element, "light_exposure_ratio") == pytest.approx(0.12)
     # Zero exposure: the opening never joins a used set, so the planar
     # check reports 0 of 1 windows without a per-opening status.
     assert result.openings[0].planar_clear_view is None
-    assert element.planar_passed_windows == 0
-    assert element.checks[1].key == "planar_clear_view"
-    assert element.checks[1].expected_value == "1"
-    assert element.checks[1].actual_value == "0"
-    assert element.checks[1].passed is False
+    assert _value(element, "planar_clear_view") == 0
+    planar = _check(element, "planar_clear_view")
+    assert planar is not None
+    assert planar.key == "planar_clear_view"
+    assert planar.expected_value == 1
+    assert planar.actual_value == 0
+    assert planar.passed is False
     assert result.summary_planar_failed_count == 1
 
 
@@ -1844,7 +2101,7 @@ def test_node_vertical_window_passes_both_checks_by_default() -> None:
         openings=[_opening(1, "gen:win", space_ref)], obstacles=[]
     )
 
-    result = _run(LightExposureSettings(), inputs, context)
+    result = _run(LightExposureSettings(overhang_bonus_enabled=False), inputs, context)
 
     assert result.errors == []
     assert result.summary_space_count == 1
@@ -1854,24 +2111,100 @@ def test_node_vertical_window_passes_both_checks_by_default() -> None:
     assert result.summary_planar_failed_count == 0
     element = result.elements[0]
     assert element.failed is False
-    assert element.floor_area == pytest.approx(32.0)
-    assert element.exposed_area == pytest.approx(4.0)
-    assert element.ratio == pytest.approx(0.125)
-    assert element.required_ratio == pytest.approx(0.12)
-    assert element.planar_passed_windows == 1
-    assert element.planar_required_windows == 1
-    ratio, planar = element.checks
+    assert _value(element, "floor_area") == pytest.approx(32.0)
+    assert _value(element, "exposed_area") == pytest.approx(4.0)
+    assert _value(element, "light_exposure_ratio") == pytest.approx(0.125)
+    assert _expected(element, "light_exposure_ratio") == pytest.approx(0.12)
+    assert _value(element, "planar_clear_view") == 1
+    assert _expected(element, "planar_clear_view") == 1
+    ratio = _check(element, "light_exposure_ratio")
+    assert ratio is not None
     assert ratio.key == "light_exposure_ratio"
     assert ratio.passed is True
+    planar = _check(element, "planar_clear_view")
+    assert planar is not None
     assert planar.key == "planar_clear_view"
     assert planar.check_parameter == "planar clear view windows"
-    assert planar.expected_value == "1"
-    assert planar.actual_value == "1"
+    assert planar.expected_value == 1
+    assert planar.actual_value == 1
     assert planar.passed is True
     opening = result.openings[0]
     assert opening.used_for_check is True
     assert opening.planar_clear_view == "passed"
     assert opening.planar_prism_key is not None
+
+
+def _square_shape_run(threshold: float, *, enabled: bool) -> LightExposureResult:
+    """A 4 m square room with a 2x2 window on the south wall (a/c ≈ 0.707)."""
+    settings = LightExposureSettings(
+        planar_clear_view_enabled=False,
+        overhang_bonus_enabled=False,
+        room_depth_increase_enabled=False,
+        required_ratio=0.1,
+        room_shape_coefficient_enabled=enabled,
+        room_shape_coefficient=threshold,
+    )
+    context = _context()
+    # Square footprint x∈[-2,2], y∈[0,4]: south wall at y = 0, depth 4, c = 5.657.
+    space_ref = _cache_box(context, 200, [0, 2, 1.5], [4, 4, 3])
+    cache_mesh(context, _vertical_window_cap(), object_id="win")
+    inputs = LightExposureInputs(
+        openings=[_opening(1, "gen:win", space_ref)], obstacles=[]
+    )
+    return _run(settings, inputs, context)
+
+
+def test_node_square_room_shape_coefficient_fails_below_threshold() -> None:
+    """a/c ≈ 0.707 for a square room; a 0.8 threshold flags it irregular."""
+    result = _square_shape_run(0.8, enabled=True)
+    element = result.elements[0]
+
+    assert result.summary_passed_count == 0
+    assert result.summary_failed_count == 1
+    assert element.failed is True
+    assert _value(element, "room_shape_coefficient") == pytest.approx(0.707, abs=0.01)
+    assert _value(element, "max_room_distance") == pytest.approx(math.hypot(4, 4))
+    # Consistent: coefficient = depth / c.
+    coefficient = _value(element, "room_shape_coefficient")
+    max_distance = _value(element, "max_room_distance")
+    assert coefficient is not None
+    assert max_distance is not None
+    assert coefficient * max_distance == pytest.approx(
+        _value(element, "room_depth") or 0.0
+    )
+    assert _passed(element, "room_shape_coefficient") is False
+    shape = _check(element, SHAPE_CHECK_KEY)
+    assert shape is not None
+    assert shape.key == SHAPE_CHECK_KEY
+    assert shape.passed is False
+
+
+def test_node_square_room_shape_coefficient_passes_with_low_threshold() -> None:
+    """a/c ≈ 0.707 clears a 0.5 threshold, so the room passes."""
+    result = _square_shape_run(0.5, enabled=True)
+    element = result.elements[0]
+
+    assert result.summary_passed_count == 1
+    assert result.summary_failed_count == 0
+    assert element.failed is False
+    assert _value(element, "room_shape_coefficient") == pytest.approx(0.707, abs=0.01)
+    assert _passed(element, "room_shape_coefficient") is True
+    shape = _check(element, SHAPE_CHECK_KEY)
+    assert shape is not None
+    assert shape.key == SHAPE_CHECK_KEY
+    assert shape.passed is True
+
+
+def test_node_room_shape_coefficient_off_is_not_reported() -> None:
+    """The three shape fields stay None while the feature is disabled."""
+    result = _square_shape_run(0.7, enabled=False)
+    element = result.elements[0]
+
+    assert _value(element, "room_shape_coefficient") is None
+    assert _passed(element, "room_shape_coefficient") is None
+    assert _value(element, "max_room_distance") is None
+    assert element.failed is False
+    assert all(check.key != SHAPE_CHECK_KEY for check in element.checks)
 
 
 def test_node_planar_obstruction_beyond_the_clear_view_fails_the_room() -> None:
@@ -1909,12 +2242,16 @@ def test_node_planar_obstruction_beyond_the_clear_view_fails_the_room() -> None:
     assert result.summary_planar_failed_count == 1
     element = result.elements[0]
     assert element.failed is True
-    assert element.ratio == pytest.approx(0.125)
-    assert element.checks[0].passed is True
-    assert element.checks[1].key == "planar_clear_view"
-    assert element.checks[1].passed is False
-    assert element.checks[1].expected_value == "1"
-    assert element.checks[1].actual_value == "0"
+    assert _value(element, "light_exposure_ratio") == pytest.approx(0.125)
+    ratio = _check(element, "light_exposure_ratio")
+    assert ratio is not None
+    assert ratio.passed is True
+    planar = _check(element, "planar_clear_view")
+    assert planar is not None
+    assert planar.key == "planar_clear_view"
+    assert planar.passed is False
+    assert planar.expected_value == 1
+    assert planar.actual_value == 0
 
 
 def test_node_planar_escalation_adds_a_clear_window() -> None:
@@ -1973,13 +2310,16 @@ def test_node_planar_escalation_adds_a_clear_window() -> None:
     assert result.summary_planar_passed_count == 1
     element = result.elements[0]
     assert element.failed is False
-    assert element.exposed_area == pytest.approx(3.5)
-    assert element.ratio == pytest.approx(0.175)
-    assert element.required_ratio == pytest.approx(0.12)
-    assert element.planar_passed_windows == 1
-    assert element.checks[1].passed is True
-    assert element.checks[1].expected_value == "1"
-    assert element.checks[1].actual_value == "1"
+    assert _value(element, "exposed_area") == pytest.approx(3.5)
+    assert _value(element, "light_exposure_ratio") == pytest.approx(0.175)
+    assert _expected(element, "light_exposure_ratio") == pytest.approx(0.12)
+    assert _value(element, "planar_clear_view") == 1
+    assert _expected(element, "planar_clear_view") == 1
+    planar = _check(element, "planar_clear_view")
+    assert planar is not None
+    assert planar.passed is True
+    assert planar.expected_value == 1
+    assert planar.actual_value == 1
 
 
 def test_node_column_in_front_obstructs_planar_clear_view() -> None:
@@ -2014,7 +2354,7 @@ def test_node_column_in_front_obstructs_planar_clear_view() -> None:
         obstacles=[_ref(50)],
     )
 
-    result = _run(LightExposureSettings(), inputs, context)
+    result = _run(LightExposureSettings(overhang_bonus_enabled=False), inputs, context)
 
     assert result.errors == []
     assert result.openings[0].planar_clear_view == "obstructed"
@@ -2034,6 +2374,7 @@ class _RealPipeline:
 
     context: ExecutionContext
     result: LightExposureResult
+    surfaces: OpeningSurfaceResult | None = None
 
 
 @pytest.fixture(scope="module")
@@ -2080,7 +2421,7 @@ def real_pipeline() -> _RealPipeline:
             context,
         )
     )
-    return _RealPipeline(context=context, result=result)
+    return _RealPipeline(context=context, result=result, surfaces=surfaces)
 
 
 @pytest.fixture(scope="module")
@@ -2091,8 +2432,9 @@ def real_result(real_pipeline: _RealPipeline) -> LightExposureResult:
 def test_real_model_checks_both_rooms_and_they_pass(
     real_result: LightExposureResult,
 ) -> None:
-    # Opening 2555 carries no filled product and no opening-void space
-    # boundary, so it is reported (instead of resolving via the host wall).
+    # The wall-fallback-free opening_surface leaves the unfilled opening 2555
+    # (no filled product, no opening-void boundary) unresolved, so it is
+    # reported instead of resolved via the host wall.
     assert {error.reference for error in real_result.errors} == {"main:expr:2555"}
     assert {error.error for error in real_result.errors} == {
         "no adjacent space bounds this opening"
@@ -2104,21 +2446,30 @@ def test_real_model_checks_both_rooms_and_they_pass(
     assert real_result.summary_planar_failed_count == 0
     assert real_result.failed_space_express_ids == []
     assert len(real_result.passed_space_express_ids) == 2
-    floors = sorted(element.floor_area or 0.0 for element in real_result.elements)
+    floors = sorted(
+        _value(element, "floor_area") or 0.0 for element in real_result.elements
+    )
     assert floors == pytest.approx([48.53, 56.4], abs=0.05)
     for element in real_result.elements:
-        ratio, planar = element.checks
         assert element.failed is False
+        ratio = _check(element, "light_exposure_ratio")
+        assert ratio is not None
         assert ratio.key == "light_exposure_ratio"
         assert ratio.unit == "%"
         assert ratio.passed is True
+        planar = _check(element, "planar_clear_view")
+        assert planar is not None
         assert planar.key == "planar_clear_view"
         assert planar.passed is True
-        assert planar.expected_value == "1"
+        assert planar.expected_value == 1
         # Both rooms clear the sight band requirement (each passes ≥ 1 window).
         assert int(planar.actual_value) >= 1
-        assert element.exposed_area > 0.0
-        assert element.ratio + 1e-9 >= element.required_ratio
+        exposed_area = _value(element, "exposed_area")
+        assert exposed_area is not None and exposed_area > 0.0
+        ratio_value = _value(element, "light_exposure_ratio")
+        expected_ratio = _expected(element, "light_exposure_ratio")
+        assert ratio_value is not None and expected_ratio is not None
+        assert ratio_value + 1e-9 >= expected_ratio
 
 
 def test_real_model_reports_exposure_per_opening(
@@ -2156,9 +2507,13 @@ def test_real_model_opening_exposure_reference_values(
     - Opening 1432 (Fenster-004, Wand-017): the canopy slab Decke-004 is a
       same-building overhang element bound to both lists, so the exclusive
       rule demotes it to overhang-only — it casts no shadow and the full
-      2.25 m² cap stays exposed. The wall piece Wand-015 still ends 2.06 m
-      in front of the facade (beyond the 2.0 m clear view) and blocks the
-      6 m planar sight band (see the planar status test).
+      2.25 m² cap stays exposed at its *best* level. Measured as the
+      element's own outermost facade-normal reach the canopy reads the single
+      constant 4.28 m, so the level ladder collapses to [0.14, 0.21] and the
+      opening is no longer used by its room. The reported exposure is the
+      best-level 2.25 m² at angle +14°. The wall piece Wand-015 still ends
+      2.06 m in front of the facade (beyond the 2.0 m clear view) and blocks
+      the 6 m planar sight band (see the planar status test).
     - Opening 2069 (Fenster-005, Wand-013): nothing reaches its 2 m clear
       view, so the full cap area stays exposed.
     """
@@ -2169,6 +2524,8 @@ def test_real_model_opening_exposure_reference_values(
     assert split.best_angle == pytest.approx(0.0)
     canopy = by_ref["main:expr:1432"]
     assert canopy.surface_area == pytest.approx(2.25, abs=0.01)
+    # 1432 is not used by its room (its canopy now reads the single outermost
+    # reach, collapsing the ladder), so the reported exposure is the best level.
     assert canopy.exposed_area == pytest.approx(2.25, abs=0.01)
     assert canopy.best_angle == pytest.approx(14.0)
     clear = by_ref["main:expr:2069"]
@@ -2183,10 +2540,8 @@ def test_real_model_caches_export_geometry(
     """The prisms and exposed areas are cached and keyed per opening."""
     context = real_pipeline.context
     result = real_pipeline.result
+    # The unfilled opening 2555 has no adjacent space (no wall fallback).
     assert {error.reference for error in result.errors} == {"main:expr:2555"}
-    assert {error.error for error in result.errors} == {
-        "no adjacent space bounds this opening"
-    }
     for opening in result.openings:
         exposed = opening.exposed_area or 0.0
         # Both prisms are always exported.
@@ -2216,27 +2571,31 @@ def test_real_model_caches_export_geometry(
             for component in slab.split(only_watertight=False):
                 assert component.volume > 1e-6
 
-    # 1432's exposed geometry carries a ~1 µm wide hairline fragment next to
-    # the real area (an intersection leftover at a shadow boundary): its slab
-    # must be exactly the one solid of the real band polygon.
+    # 1442 (a used canopy window) slices exactly one solid band polygon: no
+    # hairline shadow-boundary fragment survives into the extruded slab.
     by_ref = {opening.express_id: opening for opening in result.openings}
-    slab_key = by_ref["main:expr:1432"].planar_prism_key
+    slab_key = by_ref["main:expr:1442"].planar_prism_key
     assert slab_key is not None
-    slab_1432 = resolve_mesh(context, slab_key)
-    assert slab_1432.body_count == 1
+    slab_1442 = resolve_mesh(context, slab_key)
+    assert slab_1442.body_count == 1
 
 
 def test_real_model_room_ratios_match_reference_run(
     real_result: LightExposureResult,
 ) -> None:
-    ratios = sorted(element.ratio for element in real_result.elements)
-    exposed = sorted(element.exposed_area for element in real_result.elements)
+    ratios = sorted(
+        cast(float, _value(element, "light_exposure_ratio"))
+        for element in real_result.elements
+    )
+    exposed = sorted(
+        cast(float, _value(element, "exposed_area")) for element in real_result.elements
+    )
 
-    # Room 1160 decides at 0.14 (no escalation) and room 2258 at 0.15; the
-    # overhang footprint method raises some windows' levels, shifting both the
-    # deciding level and the ratio sum.
-    assert ratios == pytest.approx([0.18975, 0.22492], abs=1e-3)
-    assert exposed == pytest.approx([10.702, 10.916], abs=0.02)
+    # Room 1160 decides at 0.19 (1442's single outermost reach 3.92 m) and room
+    # 2258 at 0.15; the overhang outermost-reach method raises the deciding
+    # level of room 1160, shifting both the deciding level and the ratio sum.
+    assert ratios == pytest.approx([0.18975, 0.26767], abs=1e-3)
+    assert exposed == pytest.approx([10.702, 12.991], abs=0.02)
 
 
 def test_real_model_opening_levels_and_prism_data(
@@ -2287,8 +2646,12 @@ def test_real_model_opening_levels_and_prism_data(
 
     # Level cardinality: one entry per distinct overhang level of the opening.
     assert len(by_ref["main:expr:679"].levels) == 1  # no overhang: base level only
-    assert len(by_ref["main:expr:1432"].levels) == 4  # canopy reaches through 4 steps
-    assert len(by_ref["main:expr:1853"].levels) == 4
+    assert (
+        len(by_ref["main:expr:1432"].levels) == 2
+    )  # canopy: base + single outer reach
+    assert (
+        len(by_ref["main:expr:1853"].levels) == 2
+    )  # canopy: base + single outer reach
     assert len(by_ref["main:expr:691"].levels) == 1  # no overhang on the roof window
 
 
@@ -2301,8 +2664,8 @@ def test_real_model_rooms_carry_names_and_deciding_depth(
     room2 = by_room["main:expr:2258"]
 
     # Space names are the IfcSpace Names, never raw references.
-    assert room1.space_names == ["A.1.1.W04.01"]
-    assert room2.space_names == ["A.1.1.W04.01"]
+    assert _names(room1) == ["A.1.1.W04.01"]
+    assert _names(room2) == ["A.1.1.W04.01"]
 
     # Deciding depth: the deepest used opening — every kept opening genuinely
     # bounds the room, so the room depth is the maximum used depth, not merely
@@ -2314,15 +2677,15 @@ def test_real_model_rooms_carry_names_and_deciding_depth(
             if opening.adjacent_space_ref in room.express_ids and opening.used_for_check
         ]
         assert deciding
-        assert room.room_depth == pytest.approx(max(deciding), abs=1e-6)
+        assert _value(room, "room_depth") == pytest.approx(max(deciding), abs=1e-6)
 
-    # Room 1's deepest used opening (1432, depth 6.2255) carries the deciding
+    # Room 1's deepest used opening (1442, depth 6.2255) carries the deciding
     # level; room 2's deepest (2651, the larger roof window, depth 7.553) does.
     # On this model the deepest used opening coincides with the last-added one.
-    assert room1.required_ratio == pytest.approx(0.14, abs=1e-6)
-    assert room1.room_depth == pytest.approx(6.2255, abs=0.01)
-    assert room2.required_ratio == pytest.approx(0.15, abs=1e-6)
-    assert room2.room_depth == pytest.approx(7.5531, abs=0.01)
+    assert _expected(room1, "light_exposure_ratio") == pytest.approx(0.19, abs=1e-6)
+    assert _value(room1, "room_depth") == pytest.approx(6.2255, abs=0.01)
+    assert _expected(room2, "light_exposure_ratio") == pytest.approx(0.15, abs=1e-6)
+    assert _value(room2, "room_depth") == pytest.approx(7.5531, abs=0.01)
 
 
 def test_real_model_used_flags_follow_the_deciding_level(
@@ -2340,11 +2703,11 @@ def test_real_model_used_flags_follow_the_deciding_level(
         for room_ref, element in by_room.items()
     }
 
-    # Room 1160 decides at 0.14 on 1432's clear band alone; the other six
+    # Room 1160 decides at 0.19 on 1442's clear band alone; the other six
     # openings join at their own levels (no planar escalation is needed at the
     # deciding level, so the used set stays at those six).
     assert used["main:expr:1160"] == [
-        "1432",
+        "1442",
         "667",
         "691",
         "679",
@@ -2364,7 +2727,7 @@ def test_real_model_planar_statuses(real_result: LightExposureResult) -> None:
     # Vertical windows with a free sight band at the 1.2 m sight height. 1871's
     # band threads around the column Stütze-005: its strip is already missing
     # from the exposed geometry the band is sliced from.
-    assert by_ref["main:expr:1432"].planar_clear_view == "passed"
+    assert by_ref["main:expr:1442"].planar_clear_view == "passed"
     assert by_ref["main:expr:1853"].planar_clear_view == "passed"
     assert by_ref["main:expr:1871"].planar_clear_view == "passed"
     # Windows whose sight band is blocked within the 6 m sight slab: the wall
@@ -2378,7 +2741,7 @@ def test_real_model_planar_statuses(real_result: LightExposureResult) -> None:
     for ref in ("2620", "2648", "2651"):
         assert by_ref[f"main:expr:{ref}"].planar_clear_view == "unsuitable"
     # Openings outside every used set were never evaluated.
-    for ref in ("1442", "2247", "2041", "2636"):
+    for ref in ("1432", "2247", "2041", "2636"):
         assert by_ref[f"main:expr:{ref}"].planar_clear_view is None
     # Sight slabs exist exactly for the openings with a sight band.
     for opening in real_result.openings:
@@ -2436,27 +2799,25 @@ def window_classification_pipeline() -> _RealPipeline:
             context,
         )
     )
-    return _RealPipeline(context=context, result=result)
+    return _RealPipeline(context=context, result=result, surfaces=surfaces)
 
 
 def test_window_classification_overhang_footprint_reference(
     window_classification_pipeline: _RealPipeline,
 ) -> None:
-    """Overhang ladder matches the Java plan-view footprint-union reference.
+    """Overhang ladder matches the outermost-reach reference.
 
     The two ground-truth windows sit under the concave slab Decke-002 (the
-    overhang element). The triangle-union footprint (never a convex hull) gives
-    the reference reach; the tie-break keeps the largest prism by area.
+    overhang element). The triangle-union footprint (never a convex hull) plus
+    the element's own outermost facade-normal reach gives the reference
+    extents; the two forward wings at 1.6 m and 3.56 m raise distinct levels.
     """
     result = window_classification_pipeline.result
-    # Openings 7595 / 8321 carry no filled product and no opening-void space
-    # boundary, so they are reported (instead of resolving via the host wall).
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
     assert {error.reference for error in result.errors} == {
         "main:expr:7595",
         "main:expr:8321",
-    }
-    assert {error.error for error in result.errors} == {
-        "no adjacent space bounds this opening"
     }
     by_ref = {opening.express_id: opening for opening in result.openings}
 
@@ -2502,9 +2863,7 @@ def test_window_classification_room_depth_is_max_used_and_clips_hairline(
     by_ref = {opening.express_id: opening for opening in result.openings}
 
     room = next(
-        element
-        for element in result.elements
-        if element.space_names == ["A.1.1.W03.01"]
+        element for element in result.elements if _names(element) == ["A.1.1.W03.01"]
     )
     used_depths = [
         opening.room_depth
@@ -2514,19 +2873,17 @@ def test_window_classification_room_depth_is_max_used_and_clips_hairline(
         and opening.room_depth is not None
     ]
     assert used_depths
-    assert room.room_depth == pytest.approx(max(used_depths), abs=1e-9)
-    assert room.room_depth == pytest.approx(7.796, abs=0.01)
+    assert _value(room, "room_depth") == pytest.approx(max(used_depths), abs=1e-9)
+    assert _value(room, "room_depth") == pytest.approx(7.796, abs=0.01)
 
     hairline = by_ref["main:expr:3554"]
     assert hairline.used_for_check is False
     assert hairline.exposed_area == 0.0
 
     w02_07 = next(
-        element
-        for element in result.elements
-        if element.space_names == ["A.1.1.W02.07"]
+        element for element in result.elements if _names(element) == ["A.1.1.W02.07"]
     )
-    assert w02_07.room_depth == pytest.approx(3.53, abs=0.01)
+    assert _value(w02_07, "room_depth") == pytest.approx(3.53, abs=0.01)
     for opening in result.openings:
         if opening.used_for_check and opening.adjacent_space_ref in w02_07.express_ids:
             assert opening.room_depth is None or opening.room_depth < 99.0
@@ -2546,14 +2903,11 @@ def test_window_classification_shared_opening_sides_are_attributed_separately(
     each side keeps its own slab.
     """
     result = window_classification_pipeline.result
-    # Openings 7595 / 8321 carry no filled product and no opening-void space
-    # boundary, so they are reported (instead of resolving via the host wall).
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
     assert {error.reference for error in result.errors} == {
         "main:expr:7595",
         "main:expr:8321",
-    }
-    assert {error.error for error in result.errors} == {
-        "no adjacent space bounds this opening"
     }
 
     # Every sight slab must carry its own adjacent space in its export key —
@@ -2647,3 +3001,617 @@ def test_sub_model_other_w02_spaces_stay_separate(
     assert [8061] in room_ids
     assert [7986] in room_ids
     assert len(rooms) == 3
+
+
+# --- wintergarden (glazed anteroom) ---------------------------------------------
+
+
+def _wg_contribution(
+    express_id: int,
+    levels: dict[float, float],
+    depth: float = 5.0,
+    space_ref: str = "",
+    connecting: bool = False,
+) -> Contribution:
+    """A contribution with the fields the wintergarden room check needs."""
+    return Contribution(
+        reference=_ref(express_id),
+        exposure=_exposure(levels),
+        depth=depth,
+        best_level=min(levels),
+        space_ref=space_ref,
+        connecting=connecting,
+    )
+
+
+def test_wintergarden_parse_unbound_is_empty() -> None:
+    assert parse_wintergarden_spaces(None) == frozenset()
+    assert parse_wintergarden_spaces([]) == frozenset()
+    assert parse_wintergarden_spaces([_ref(20), _ref(30)]) == frozenset(
+        {_ref(20), _ref(30)}
+    )
+    with pytest.raises(ValueError, match="IFC space references"):
+        parse_wintergarden_spaces(["main:not-expr:20"])
+    with pytest.raises(ValueError, match="IFC space references"):
+        parse_wintergarden_spaces(["20"])
+
+
+def test_wintergarden_classify_pairs_garden_and_normal() -> None:
+    refs = frozenset({_ref(20)})
+    usable = [
+        _opening(100, None, _ref(20)),  # garden side
+        _opening(100, None, _ref(30)),  # normal side
+        _opening(101, None, _ref(20)),  # garden only (single side)
+        _opening(102, None, _ref(40)),  # normal↔normal
+        _opening(102, None, _ref(50)),
+    ]
+    tags = classify_openings(usable, refs)
+
+    # The garden↔normal pair is connecting on both sides; the normal side is
+    # paired back to the garden, the garden side is credited but not paired.
+    assert tags[(_ref(100), _ref(30))].connecting is True
+    assert tags[(_ref(100), _ref(30))].paired_garden_ref == _ref(20)
+    assert tags[(_ref(100), _ref(20))].connecting is True
+    assert tags[(_ref(100), _ref(20))].paired_garden_ref is None
+    # Garden-only, normal↔normal and broken pairs stay standard.
+    assert tags[(_ref(101), _ref(20))].connecting is False
+    assert tags[(_ref(102), _ref(40))].connecting is False
+    assert tags[(_ref(102), _ref(50))].connecting is False
+
+
+def test_wintergarden_classify_garden_garden_is_obstructed() -> None:
+    refs = frozenset({_ref(20), _ref(21)})
+    usable = [
+        _opening(103, None, _ref(20)),
+        _opening(103, None, _ref(21)),
+    ]
+    tags = classify_openings(usable, refs)
+    # A window between two wintergardens is fully obstructed in both directions:
+    # every side is connecting and not paired back (not a light entry area).
+    assert tags[(_ref(103), _ref(20))].connecting is True
+    assert tags[(_ref(103), _ref(20))].paired_garden_ref is None
+    assert tags[(_ref(103), _ref(21))].connecting is True
+    assert tags[(_ref(103), _ref(21))].paired_garden_ref is None
+
+
+def test_wintergarden_classify_single_garden_side_stays_standard() -> None:
+    refs = frozenset({_ref(20), _ref(21)})
+    # A garden's exterior glazing has a single side (no second adjacent space):
+    # it must keep the standard obstruction analysis, not be nuked as a link.
+    usable = [_opening(104, None, _ref(20))]
+    tags = classify_openings(usable, refs)
+    assert tags[(_ref(104), _ref(20))].connecting is False
+    assert tags[(_ref(104), _ref(20))].paired_garden_ref is None
+
+
+def test_wintergarden_connecting_exposure_credits_full_cap() -> None:
+    settings = LightExposureSettings()
+    cap, centroid = _tilted_cap([0.0, 0.0, 1.0], offset=3.0)
+    plane = _plane_of(cap, centroid)
+
+    exposure = connecting_exposure(settings, plane, depth=6.0)
+
+    assert exposure.clear_area == pytest.approx(plane.area)
+    assert len(exposure.levels) == 1
+    level, entry = next(iter(exposure.levels.items()))
+    assert level == pytest.approx(level_for(settings, 0.0, 6.0))
+    assert entry.visible_area == pytest.approx(plane.area)
+    assert entry.angle == pytest.approx(0.0)
+    assert exposure.clear_prism is None
+    assert exposure.errors == []
+
+
+def test_wintergarden_two_attempt_base_passes_not_connected() -> None:
+    standard = [_wg_contribution(1, {0.12: 5.0}, depth=5.0, space_ref=_ref(30))]
+    all_contribs = [
+        *standard,
+        _wg_contribution(
+            2, {0.17: 100.0}, depth=5.0, space_ref=_ref(30), connecting=True
+        ),
+    ]
+    outcome, connected, used = check_with_connecting(
+        standard, all_contribs, 10.0, 0, None, None
+    )
+    assert connected is False
+    assert used is standard
+    assert outcome.check.passed is True
+
+
+def test_wintergarden_two_attempt_connecting_rescues() -> None:
+    standard = [_wg_contribution(1, {0.12: 1.0}, depth=5.0, space_ref=_ref(30))]
+    all_contribs = [
+        *standard,
+        _wg_contribution(
+            2, {0.17: 1000.0}, depth=5.0, space_ref=_ref(30), connecting=True
+        ),
+    ]
+    outcome, connected, used = check_with_connecting(
+        standard, all_contribs, 30.0, 0, None, None
+    )
+    assert connected is True
+    assert used is all_contribs
+    assert outcome.check.passed is True
+    assert outcome.check.level == pytest.approx(0.17)
+    assert any(all_contribs[entry.index].connecting for entry in outcome.check.used)
+
+
+def test_wintergarden_two_attempt_connecting_used_even_when_room_fails() -> None:
+    standard = [_wg_contribution(1, {0.12: 1.0}, depth=5.0, space_ref=_ref(30))]
+    all_contribs = [
+        *standard,
+        _wg_contribution(
+            2, {0.12: 1.0}, depth=5.0, space_ref=_ref(30), connecting=True
+        ),
+    ]
+    outcome, connected, _ = check_with_connecting(
+        standard, all_contribs, 1000.0, 0, None, None
+    )
+    assert connected is True
+    assert outcome.check.passed is False
+    assert any(all_contribs[entry.index].connecting for entry in outcome.check.used)
+
+
+def test_wintergarden_two_attempt_no_connecting_never_connected() -> None:
+    standard = [_wg_contribution(1, {0.12: 1.0}, depth=5.0, space_ref=_ref(30))]
+    _, connected, used = check_with_connecting(standard, standard, 30.0, 0, None, None)
+    assert connected is False
+    assert used is standard
+
+
+def test_wintergarden_relevel_for_combined_depth() -> None:
+    settings = LightExposureSettings()
+    contribution = _wg_contribution(
+        1, {0.12: 5.0, 0.16: 4.0}, depth=4.0, space_ref=_ref(20)
+    )
+    # There is a separate build to test the shift against the combined depth.
+    releveled = relevel_for_depth(contribution, settings, 9.0)
+
+    delta = room_depth_extra(settings, 9.0) - room_depth_extra(settings, 4.0)
+    assert releveled.exposure is not contribution.exposure
+    assert set(releveled.exposure.levels) == {0.12 + delta, 0.16 + delta}
+    assert releveled.best_level == pytest.approx(0.12 + delta)
+    assert releveled.depth == pytest.approx(4.0)
+
+
+def test_wintergarden_unmatched_refs_detectmissing_garden_space() -> None:
+    refs = frozenset({_ref(20), _ref(30), _ref(99)})
+    usable = [_opening(100, None, _ref(20)), _opening(100, None, _ref(30))]
+    # A wintergarden must also be bound to opening_surface's spaces, visible as
+    # an opening's adjacent space. 20 and 30 are; 99 is not.
+    assert unmatched_wintergarden_refs(refs, usable) == [_ref(99)]
+    # Every bound garden that is an adjacent space is matched.
+    assert unmatched_wintergarden_refs(frozenset({_ref(20)}), usable) == []
+
+
+@pytest.fixture(scope="module")
+def wintergarden_pipeline() -> _RealPipeline:
+    """A light_exposure run with a real space flagged as the wintergarden.
+
+    The model has no dedicated wintergarden space, so the interior room
+    A.1.1.W02.07 (express id 7986) stands in: it shares interior openings with
+    W02.04, W02.05 and W02.06, turning those openings into connecting openings.
+
+    The pipeline builds its own surfaces rather than reusing the
+    ``window_classification_pipeline`` ones: a prior ``light_exposure`` run
+    derives geometry from the opening meshes in place, so re-opening the same
+    surface objects a second time drives the exporter against already-consumed
+    geometry and fails. A fresh opening_surface pass is deterministic.
+    """
+    model = ifcopenshell.open(str(_WINDOW_CLASSIFICATION_MODEL))
+    context = ExecutionContext(
+        ifc_model=cast(Any, model),
+        node_outputs={},
+        geometry_cache=build_geometry_cache(model),
+    )
+    hosts = [
+        f"main:expr:{entity.id()}"
+        for entity_type in ("IfcWall", "IfcSlab", "IfcRoof", "IfcColumn")
+        for entity in model.by_type(entity_type)
+    ]
+    overhang = [
+        f"main:expr:{entity.id()}"
+        for entity_type in ("IfcSlab", "IfcRoof")
+        for entity in model.by_type(entity_type)
+    ]
+    spaces = [f"main:expr:{entity.id()}" for entity in model.by_type("IfcSpace")]
+    surfaces = asyncio.run(
+        opening_surface(
+            OpeningSurfaceSettings(output_type="caps", space_surface="opposite"),
+            OpeningSurfaceInputs(express_ids=hosts, space_express_ids=spaces),
+            context,
+        )
+    )
+    result = asyncio.run(
+        light_exposure(
+            LightExposureSettings(),
+            LightExposureInputs(
+                openings=surfaces.openings,
+                obstacles=hosts,
+                overhang_obstacles=overhang,
+                wintergarden_spaces=[_ref(7986)],
+            ),
+            context,
+        )
+    )
+    return _RealPipeline(context=context, result=result, surfaces=surfaces)
+
+
+def test_wintergarden_integration_connects_and_combines(
+    wintergarden_pipeline: _RealPipeline,
+) -> None:
+    """Binding a real space as a wintergarden connects and defers its check."""
+    result = wintergarden_pipeline.result
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
+
+    # The garden (W02.07) element is deferred and combined with its connected
+    # room(s); it still fails because the combined footprint vastly exceeds its
+    # own glazing. The combined depth raises the required ratio.
+    garden = next(
+        element for element in result.elements if _names(element) == ["A.1.1.W02.07"]
+    )
+    assert garden.failed is True
+    assert _value(garden, "is_wintergarden") is True
+    assert _value(garden, "floor_area") == pytest.approx(145.84, abs=0.05)
+    # Combined depth comes from the connecting opening (max pairwise sum of the
+    # inner-room-side and garden-side casts), not the garden's standalone depth.
+    assert _value(garden, "room_depth") == pytest.approx(12.59, abs=0.02)
+    connected = {
+        space_name(wintergarden_pipeline.context, r) for r in _connected_refs(garden)
+    }
+    assert {
+        "A.1.1.W02.01",
+        "A.1.1.W02.02",
+        "A.1.1.W02.03",
+        "A.1.1.W02.05",
+        "A.1.1.W02.04",
+    } <= connected
+    # The combined-depth deviation: the required ratio is raised well above the
+    # garden's standalone required ratio (0.12 base + its own depth extra).
+    assert (
+        cast(float, _expected(garden, "light_exposure_ratio")) > 0.12 + 0.04
+    )  # at combined depth it climbs higher
+
+    # A connecting opening is credited to its inner room at full cap area and a
+    # single level, straight on, with no planar sight band.
+    connecting = [
+        opening
+        for opening in result.openings
+        if opening.connecting
+        and opening.used_for_check
+        and opening.adjacent_space_ref is not None
+        and space_name(wintergarden_pipeline.context, opening.adjacent_space_ref)
+        == "A.1.1.W02.04"
+    ]
+    assert len(connecting) == 1
+    opening = connecting[0]
+    assert opening.exposed_area == pytest.approx(3.00004, abs=0.02)
+    assert opening.best_angle == pytest.approx(0.0, abs=1e-9)
+    assert opening.planar_clear_view is None
+    assert opening.planar_prism_key is None
+    assert opening.clear_prism_key is None
+    assert opening.light_prism_key is None
+    # The credit applies to the inner room's side, which records the garden.
+    assert opening.paired_garden_ref == garden.express_ids[0]
+
+    # Every connecting opening (both sides) carries no prism data. The
+    # garden-side entry is not a light entry area (no exposure, excluded from
+    # every check); the inner-room side records the garden it links to.
+    for opening in result.openings:
+        if not opening.connecting:
+            continue
+        assert opening.planar_clear_view is None
+        assert opening.clear_prism_key is None
+        assert opening.light_prism_key is None
+        if opening.paired_garden_ref is None:
+            assert opening.exposed_area is None
+            assert opening.required_ratio is None
+            assert opening.best_angle is None
+            assert opening.overhang_distance is None
+            assert opening.levels == []
+            assert opening.exposed_geometry_key is None
+            assert opening.used_for_check is False
+        else:
+            assert opening.paired_garden_ref == garden.express_ids[0]
+
+
+@pytest.fixture(scope="module")
+def two_wintergardens_pipeline() -> _RealPipeline:
+    """A light_exposure run with two adjacent real spaces as wintergardens.
+
+    Same model and binding as ``wintergarden_pipeline``, but both A.1.1.W02.07
+    (express id 7986) and A.1.1.W02.06 (express id 8061) are flagged: the
+    window between them (express id 7881) becomes a garden↔garden link, which
+    must be fully obstructed in both directions. A fresh opening_surface pass
+    is used (the same consumed-geometry trap applies).
+    """
+    model = ifcopenshell.open(str(_WINDOW_CLASSIFICATION_MODEL))
+    context = ExecutionContext(
+        ifc_model=cast(Any, model),
+        node_outputs={},
+        geometry_cache=build_geometry_cache(model),
+    )
+    hosts = [
+        f"main:expr:{entity.id()}"
+        for entity_type in ("IfcWall", "IfcSlab", "IfcRoof", "IfcColumn")
+        for entity in model.by_type(entity_type)
+    ]
+    overhang = [
+        f"main:expr:{entity.id()}"
+        for entity_type in ("IfcSlab", "IfcRoof")
+        for entity in model.by_type(entity_type)
+    ]
+    spaces = [f"main:expr:{entity.id()}" for entity in model.by_type("IfcSpace")]
+    surfaces = asyncio.run(
+        opening_surface(
+            OpeningSurfaceSettings(output_type="caps", space_surface="opposite"),
+            OpeningSurfaceInputs(express_ids=hosts, space_express_ids=spaces),
+            context,
+        )
+    )
+    result = asyncio.run(
+        light_exposure(
+            LightExposureSettings(),
+            LightExposureInputs(
+                openings=surfaces.openings,
+                obstacles=hosts,
+                overhang_obstacles=overhang,
+                wintergarden_spaces=[_ref(7986), _ref(8061)],
+            ),
+            context,
+        )
+    )
+    return _RealPipeline(context=context, result=result, surfaces=surfaces)
+
+
+def test_wintergarden_garden_pair_fully_obstructed(
+    two_wintergardens_pipeline: _RealPipeline,
+) -> None:
+    """A window between two wintergardens is fully obstructed in both directions."""
+    result = two_wintergardens_pipeline.result
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
+
+    # W02.07 is connected via the W02.01 suite's used connecting openings
+    # (#2377/#2394) and is deferred + combined; neither garden counts the shared
+    # garden↔garden window.
+    garden_07 = next(
+        element for element in result.elements if _names(element) == ["A.1.1.W02.07"]
+    )
+    assert _value(garden_07, "floor_area") == pytest.approx(145.84, abs=0.05)
+    assert _value(garden_07, "exposed_area") == pytest.approx(9.000, abs=0.02)
+
+    # W02.06 has no connected room: the suite stops before the connecting opening
+    # to it (#3394), so no habitable room used a connecting window. It is still
+    # checked, but standalone — its own floor area, its own deciding depth, no
+    # combined area or depth — and it passes on its own exterior glazing. The
+    # garden↔garden window with W02.07 does not count for it.
+    garden_06 = next(
+        element for element in result.elements if _names(element) == ["A.1.1.W02.06"]
+    )
+    assert garden_06.failed is False
+    assert _connected_refs(garden_06) == []
+    assert _value(garden_06, "room_depth") != pytest.approx(12.59, abs=0.02)
+
+    # The shared window (express_id 7881) has two side-entries (W02.07 and
+    # W02.06): both are connecting and neither is a light entry area — no
+    # exposure, no levels, no geometry, not used in any check.
+    shared = [
+        opening for opening in result.openings if opening.express_id == _ref(7881)
+    ]
+    assert len(shared) == 2
+    for opening in shared:
+        assert opening.adjacent_space_ref is not None
+        assert opening.connecting is True
+        assert opening.paired_garden_ref is None
+        assert opening.exposed_area is None
+        assert opening.required_ratio is None
+        assert opening.best_angle is None
+        assert opening.overhang_distance is None
+        assert opening.levels == []
+        assert opening.exposed_geometry_key is None
+        assert opening.used_for_check is False
+    adjacent = set()
+    for opening in shared:
+        assert opening.adjacent_space_ref is not None
+        adjacent.add(
+            space_name(two_wintergardens_pipeline.context, opening.adjacent_space_ref)
+        )
+    assert adjacent == {"A.1.1.W02.06", "A.1.1.W02.07"}
+
+    # The gardens' own exterior glazing stays standard with real exposure; only
+    # the garden↔garden link and the normal↔garden links are connecting.
+    for opening in result.openings:
+        if not opening.connecting:
+            continue
+        assert opening.adjacent_space_ref is not None
+        adj = space_name(two_wintergardens_pipeline.context, opening.adjacent_space_ref)
+        if opening.exposed_area is None:
+            # Not a light entry area: either a garden side of a normal↔garden
+            # link or either side of the garden↔garden window.
+            assert opening.levels == []
+            assert opening.exposed_geometry_key is None
+            assert opening.used_for_check is False
+        else:
+            # The inner room's side of a normal↔garden link.
+            assert adj not in ("A.1.1.W02.06", "A.1.1.W02.07")
+
+
+def test_wintergarden_unconnected_garden_checked_standalone(
+    two_wintergardens_pipeline: _RealPipeline,
+) -> None:
+    """A garden no habitable room connected to is still checked, standalone.
+
+    When nothing falls back on a connecting window to the garden it uses only its
+    own quantities — its own floor area, its own standard glazing (no re-base onto
+    a combined depth) and its own deciding depth. No combined area or combined
+    depth is applied and ``connected_space_refs`` stays empty.
+    """
+    result = two_wintergardens_pipeline.result
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
+
+    garden_06 = next(
+        element for element in result.elements if _names(element) == ["A.1.1.W02.06"]
+    )
+    # Its own floor area, not a combined footprint.
+    assert _value(garden_06, "floor_area") == pytest.approx(38.64, abs=0.05)
+    # Own exterior glazing only; the garden↔garden window contributes nothing.
+    assert _value(garden_06, "exposed_area") == pytest.approx(6.0, abs=0.02)
+    assert _value(garden_06, "light_exposure_ratio") == pytest.approx(
+        6.0 / 38.64, abs=0.002
+    )
+    # The required ratio stays at the base level: no combined-depth raise.
+    assert _expected(garden_06, "light_exposure_ratio") == pytest.approx(0.12, abs=1e-9)
+    # Its own deciding depth, not the combined 12.59 m.
+    assert _value(garden_06, "room_depth") == pytest.approx(4.53, abs=0.02)
+    # No connected room, so no combined volume is reported.
+    assert _connected_refs(garden_06) == []
+    assert _value(garden_06, "is_wintergarden") is False
+    assert garden_06.failed is False
+
+
+def test_roomcheck_connecting_openings_are_used_last() -> None:
+    """Connecting (wintergarden) openings join the walk after standard ones.
+
+    At the same level the connecting flag is the primary sort key: a large
+    connecting opening is not used ahead of a smaller standard one, so the
+    garden check only runs when the habitable room actually falls back on a
+    connecting window.
+    """
+    contributions = [
+        _wg_contribution(1, {0.12: 2.0}, depth=5.0, space_ref=_ref(30)),
+        _wg_contribution(
+            2, {0.12: 10.0}, depth=5.0, space_ref=_ref(30), connecting=True
+        ),
+    ]
+    # floor 25, threshold 0.12 * 25 = 3.0: standard #1 (2.0) alone is short, so
+    # it is taken first and the connecting opening is then needed.
+    check = check_room(contributions, floor_area=25.0)
+    assert check.passed is True
+    assert [used.index for used in check.used] == [0, 1]
+    assert check.exposed_area == pytest.approx(12.0)
+    assert check.level == pytest.approx(0.12)
+
+
+def test_roomcheck_threshold_does_not_drop_after_connecting_opening() -> None:
+    """A lower-level connecting opening must not lower the prefix threshold.
+
+    Standard openings sort before connecting ones even when their level is
+    higher; the required threshold stays the highest level in the prefix.
+    """
+    contributions = [
+        _wg_contribution(1, {0.15: 10.0}, depth=5.0, space_ref=_ref(30)),
+        _wg_contribution(
+            2, {0.12: 3.0}, depth=5.0, space_ref=_ref(30), connecting=True
+        ),
+    ]
+
+    check = check_room(contributions, floor_area=100.0)
+
+    assert check.passed is False
+    assert check.level == pytest.approx(0.15)
+    assert check.exposed_area == pytest.approx(13.0)
+    assert [(used.index, used.level) for used in check.used] == [
+        (0, 0.15),
+        (1, 0.12),
+    ]
+
+
+def test_wintergarden_combined_depth_is_max_pairwise_sum() -> None:
+    """Combined depth for a garden is the deepest connecting pair.
+
+    It is the max over the *used* connecting openings of (inner-room-side cast
+    depth + garden-side cast depth); connections pairing to a *different*
+    garden are ignored.
+    """
+    from rcc4all_runner.nodes.light_exposure._models import LightExposureOpening
+    from rcc4all_runner.nodes.light_exposure._wintergarden import (
+        WintergardenTag,
+        combined_depth_from_connections,
+    )
+
+    tags = {
+        (_ref(5), _ref(30)): WintergardenTag(
+            connecting=True, paired_garden_ref=_ref(20)
+        ),
+        (_ref(6), _ref(30)): WintergardenTag(
+            connecting=True, paired_garden_ref=_ref(20)
+        ),
+        (_ref(7), _ref(31)): WintergardenTag(
+            connecting=True, paired_garden_ref=_ref(25)
+        ),
+    }
+    openings = {
+        (_ref(5), _ref(20)): LightExposureOpening(
+            express_id=_ref(5), adjacent_space_ref=_ref(20), room_depth=3.53
+        ),
+        (_ref(6), _ref(20)): LightExposureOpening(
+            express_id=_ref(6), adjacent_space_ref=_ref(20), room_depth=4.0
+        ),
+    }
+    # (reference, inner-space ref, inner-side depth): #5 → combos, #6 → longest,
+    # #7 points at a different garden so it is skipped.
+    connections = [
+        (_ref(5), _ref(30), 7.0),
+        (_ref(6), _ref(30), 9.0),
+        (_ref(7), _ref(31), 11.0),
+    ]
+    # max(7.0 + 3.53, 9.0 + 4.0) = 13.0; the other-garden link is skipped.
+    assert combined_depth_from_connections(
+        frozenset({_ref(20)}), tags, openings, connections
+    ) == pytest.approx(13.0)
+
+
+def test_wintergardenmissing_space_fails_hard() -> None:
+    """A wintergarden bound only in light_exposure fails the node hard.
+
+    Java's RE.ErrorWintergardens precheck refuses to run when a garden is not
+    among the opening_surface-bound spaces; the node turns that into a
+    ``ValueError`` instead of silently producing inert results.
+    """
+    context = _context()
+    space_ref = _cache_box(context, 200, [0, 0, 1.5], [8, 4, 3])
+    cache_mesh(context, _horizontal_cap(z=3.0), object_id="win")
+    inputs = LightExposureInputs(
+        openings=[_opening(1, "gen:win", space_ref, selected="back")],
+        obstacles=[],
+        wintergarden_spaces=[_ref(999)],  # not an opening's adjacent space
+    )
+    with pytest.raises(ValueError, match="adjacent space"):
+        _run(
+            LightExposureSettings(
+                planar_clear_view_enabled=False, overhang_bonus_enabled=False
+            ),
+            inputs,
+            context,
+        )
+
+
+def test_wintergardenmissing_space_fails_hard_with_no_openings() -> None:
+    context = _context()
+    inputs = LightExposureInputs(
+        openings=[],
+        obstacles=[],
+        wintergarden_spaces=[_ref(999)],
+    )
+    with pytest.raises(ValueError, match="adjacent space"):
+        _run(
+            LightExposureSettings(
+                planar_clear_view_enabled=False, overhang_bonus_enabled=False
+            ),
+            inputs,
+            context,
+        )

@@ -11,6 +11,16 @@ clear view check (OIB 3.9.1.1 at a specific height) runs per room: sight
 bands sliced from the used openings' exposed areas are extruded outward and
 tested for obstructions, escalating to unused openings while the room falls
 short of the required number of unobstructed windows.
+
+A trade ``wintergarden_spaces`` input flags glazed anterooms: an opening
+between an inner room and a garden is a connecting opening credited to the
+inner room with its full cap area (standard ratio + room-depth extra), and
+the garden is checked deferred against the combined footprint of itself plus
+the rooms that used such an opening (see ``_wintergarden``). Only the inner
+room's side is a light entry area — the garden-side entry carries no exposure
+and no geometry, and is excluded from every check. A window between two
+wintergardens is fully obstructed in both directions: neither side is a light
+entry area, so neither is usable and nothing is exported for it.
 """
 
 from __future__ import annotations
@@ -21,7 +31,7 @@ import numpy as np
 import trimesh
 
 from rcc4all_runner.nodes.base import ExecutionContext, node
-from rcc4all_runner.nodes.bcf_output.harmonized import HarmonizedCheckResult
+from rcc4all_runner.nodes.light_exposure._elements import BuildContext, build_elements
 from rcc4all_runner.nodes.light_exposure._export_geometry import exposed_mesh
 from rcc4all_runner.nodes.light_exposure._exposure import (
     ExposureError,
@@ -39,14 +49,8 @@ from rcc4all_runner.nodes.light_exposure._models import (
     LightExposurePrism,
     LightExposureResult,
     LightExposureSettings,
-    LightExposureSpace,
 )
-from rcc4all_runner.nodes.light_exposure._planar import (
-    FloorResolver,
-    opening_evaluator,
-    window_outline,
-)
-from rcc4all_runner.nodes.light_exposure._roomcheck import room_outcome
+from rcc4all_runner.nodes.light_exposure._planar import FloorResolver, window_outline
 from rcc4all_runner.nodes.light_exposure._rooms import (
     Room,
     SpaceEntry,
@@ -56,9 +60,13 @@ from rcc4all_runner.nodes.light_exposure._rooms import (
 from rcc4all_runner.nodes.light_exposure._summary import (
     Contribution,
     building_ids,
-    deciding_depth,
     elevation,
-    space_name,
+)
+from rcc4all_runner.nodes.light_exposure._wintergarden import (
+    classify_openings,
+    connecting_exposure,
+    parse_wintergarden_spaces,
+    unmatched_wintergarden_refs,
 )
 from rcc4all_runner.util.geometry import (
     cache_mesh,
@@ -66,11 +74,6 @@ from rcc4all_runner.util.geometry import (
     resolve_mesh,
     resolve_side,
 )
-
-CHECK_KEY = "light_exposure_ratio"
-CHECK_PARAMETER = "light exposure area ratio"
-PLANAR_CHECK_KEY = "planar_clear_view"
-PLANAR_CHECK_PARAMETER = "planar clear view windows"
 
 
 def _validate_settings(settings: LightExposureSettings) -> None:
@@ -129,11 +132,10 @@ def _validate_settings(settings: LightExposureSettings) -> None:
             raise ValueError("planar_clear_view_height must not be negative.")
         if settings.planar_min_passed_windows < 1:
             raise ValueError("planar_min_passed_windows must be at least 1.")
-
-
-def _ratio_text(value: float) -> str:
-    """Format a ratio as a percentage, e.g. 12.5%."""
-    return f"{round(value * 100.0, 4):g}%"
+    if settings.room_shape_coefficient_enabled and not (
+        0.0 <= settings.room_shape_coefficient <= 1.0
+    ):
+        raise ValueError("room_shape_coefficient must be within [0, 1].")
 
 
 def _cache_geometry(
@@ -159,6 +161,18 @@ async def light_exposure(
     """Check the light exposure of opening surfaces per space."""
     _validate_settings(settings)
 
+    # The overhang filter is mandatory while the overhang bonus is enabled: the
+    # ladder can only rise from the bound overhang obstacles, so an enabled
+    # bonus with no overhang filter is a configuration error (like the other
+    # required inputs), not a silent no-op.
+    if settings.overhang_bonus_enabled and not inputs.overhang_obstacles:
+        raise ValueError(
+            "light_exposure requires overhang_obstacles to be bound when "
+            "overhang_bonus_enabled is enabled."
+        )
+
+    wintergarden_refs = parse_wintergarden_spaces(inputs.wintergarden_spaces)
+
     errors: list[LightExposureError] = []
     seen_errors: set[tuple[str, str]] = set()
 
@@ -166,11 +180,6 @@ async def light_exposure(
         if (reference, error) not in seen_errors:
             seen_errors.add((reference, error))
             errors.append(LightExposureError(reference=reference, error=error))
-
-    if not inputs.openings:
-        return LightExposureResult(
-            summary_space_count=0, summary_passed_count=0, summary_failed_count=0
-        )
 
     for opening in inputs.openings:
         # A failure entry (an opening_surface error, e.g. a cap failure or an
@@ -181,6 +190,23 @@ async def light_exposure(
                 "light_exposure requires openings from an opening_surface run with "
                 "bound spaces: an entry has no adjacent_space_ref."
             )
+
+    unmatched = unmatched_wintergarden_refs(wintergarden_refs, inputs.openings)
+    if unmatched:
+        # A wintergarden space bound here must also be bound to the
+        # opening_surface node's spaces (Java's RE.ErrorWintergardens precheck),
+        # else it has no connecting opening and the feature silently does
+        # nothing — a hard failure is clearer than inert and misleading results.
+        raise ValueError(
+            "light_exposure requires every wintergarden_spaces entry to be "
+            "bound to opening_surface's spaces (space_express_ids), but "
+            f"{len(unmatched)} are not an opening's adjacent space: {unmatched}."
+        )
+
+    if not inputs.openings:
+        return LightExposureResult(
+            summary_space_count=0, summary_passed_count=0, summary_failed_count=0
+        )
 
     usable = [
         opening
@@ -293,6 +319,8 @@ async def light_exposure(
                 )
         return list(nearby.values())
 
+    tags = classify_openings(usable, wintergarden_refs)
+
     openings_result: list[LightExposureOpening] = []
     contributions: dict[str, list[Contribution]] = {}
     for index, opening in enumerate(usable):
@@ -315,8 +343,53 @@ async def light_exposure(
             add_error(opening.express_id, "adjacent space not part of a room")
             continue
         depth = room_depth(plane, cap, room, centroid)
-        obstacles = nearby_obstacles(cap, opening.host_express_id)
-        exposure = opening_exposure(settings, plane, obstacles, depth)
+        tag = tags.get((opening.express_id, space_ref))
+        connecting = tag is not None and tag.connecting
+        paired_garden_ref = (
+            tag.paired_garden_ref if tag is not None and connecting else None
+        )
+        if connecting and paired_garden_ref is None:
+            # Not a light entry area: the garden-side entry of a normal↔garden
+            # connecting opening, or either side of a window between two
+            # wintergardens (both fully obstructed in both directions). It stays
+            # in the inventory but carries no exposure and no geometry, and is
+            # never part of any check (each check filters to its standard or
+            # inner-room-side contributions).
+            openings_result.append(
+                LightExposureOpening(
+                    express_id=opening.express_id,
+                    host_express_id=opening.host_express_id,
+                    geometry_key=geometry_key,
+                    adjacent_space_ref=space_ref,
+                    surface_area=plane.area,
+                    exposed_area=None,
+                    best_angle=None,
+                    overhang_distance=None,
+                    required_ratio=None,
+                    room_depth=depth,
+                    levels=[],
+                    connecting=True,
+                    paired_garden_ref=None,
+                    clear_prism=None,
+                    light_prism=None,
+                    clear_prism_key=None,
+                    light_prism_key=None,
+                    exposed_geometry_key=None,
+                )
+            )
+            continue
+        if connecting:
+            exposure = connecting_exposure(settings, plane, depth)
+            obstacles: list[Obstacle] = []
+        else:
+            obstacles = nearby_obstacles(cap, opening.host_express_id)
+            exposure = opening_exposure(
+                settings,
+                plane,
+                obstacles,
+                depth,
+                (float(cap.bounds[0][2]), float(cap.bounds[1][2])),
+            )
         for reference, error in exposure.errors:
             add_error(reference, error)
         best_level, best = min(
@@ -332,6 +405,7 @@ async def light_exposure(
                 obstacles=tuple(obstacles),
                 window_xy=window_outline(cap),
                 space_ref=space_ref,
+                connecting=connecting,
             )
         )
         opening_express_id = opening.express_id
@@ -341,16 +415,17 @@ async def light_exposure(
         try:
             # The index disambiguates shared openings (one cap per adjacent
             # space) whose express id alone would collide in the cache.
-            clear_prism_key = _cache_geometry(
-                context,
-                exposure.clear_prism,
-                f"light_exposure_{opening_express_id}_{index}_clear_prism",
-            )
-            light_prism_key = _cache_geometry(
-                context,
-                prism_for_angle(plane, settings, best.angle),
-                f"light_exposure_{opening_express_id}_{index}_light_prism",
-            )
+            if not connecting:
+                clear_prism_key = _cache_geometry(
+                    context,
+                    exposure.clear_prism,
+                    f"light_exposure_{opening_express_id}_{index}_clear_prism",
+                )
+                light_prism_key = _cache_geometry(
+                    context,
+                    prism_for_angle(plane, settings, best.angle),
+                    f"light_exposure_{opening_express_id}_{index}_light_prism",
+                )
             exposed_geometry_key = _cache_geometry(
                 context,
                 exposed_mesh(plane, best.visible),
@@ -361,6 +436,24 @@ async def light_exposure(
                 opening_express_id,
                 f"light-exposure geometry export failed ({type(exc).__name__})",
             )
+        clear_prism = (
+            None
+            if connecting
+            else LightExposurePrism(
+                vertical_angle=elevation(plane.normal),
+                length=settings.clear_view_distance,
+            )
+        )
+        light_prism = (
+            None
+            if connecting
+            else LightExposurePrism(
+                vertical_angle=elevation(
+                    direction_for_angle(plane, settings, best.angle)
+                ),
+                length=settings.light_incidence_distance,
+            )
+        )
         openings_result.append(
             LightExposureOpening(
                 express_id=opening.express_id,
@@ -379,165 +472,50 @@ async def light_exposure(
                     )
                     for level, angle_data in sorted(exposure.levels.items())
                 ],
-                clear_prism=LightExposurePrism(
-                    vertical_angle=elevation(plane.normal),
-                    length=settings.clear_view_distance,
-                ),
-                light_prism=LightExposurePrism(
-                    vertical_angle=elevation(
-                        direction_for_angle(plane, settings, best.angle)
-                    ),
-                    length=settings.light_incidence_distance,
-                ),
+                connecting=connecting,
+                paired_garden_ref=paired_garden_ref,
+                clear_prism=clear_prism,
+                light_prism=light_prism,
                 clear_prism_key=clear_prism_key,
                 light_prism_key=light_prism_key,
                 exposed_geometry_key=exposed_geometry_key,
             )
         )
 
-    # Room checks: greedy used-set accumulation with planar escalation,
-    # harmonized output per room.
-    openings_by_ref = {
-        (entry.express_id, entry.adjacent_space_ref): entry for entry in openings_result
-    }
+    # Room checks (two-attempt connecting logic, deferred combined garden pass)
+    # and harmonized per-room elements: see `_elements.build_elements`.
     floor_resolver = FloorResolver(context)
-    elements: list[LightExposureSpace] = []
-    passed_ids: list[str] = []
-    failed_ids: list[str] = []
-    planar_passed_rooms = 0
-    planar_failed_rooms = 0
-    for room in rooms:
-        room_entries = [
-            contribution
-            for reference in room.references
-            for contribution in contributions.get(reference, [])
-        ]
-        if not room_entries:
-            continue
-        names = [space_name(context, reference) for reference in room.references]
-        for space in room.spaces:
-            if space.footprint is None:
-                add_error(space.reference, "space footprint not determinable")
-
-        def _missing(key: str, parameter: str, unit: str = "") -> HarmonizedCheckResult:
-            return HarmonizedCheckResult(
-                key=key,
-                check_parameter=parameter,
-                unit=unit,
-                missing=True,
-                passed=False,
-            )
-
-        missing_checks = [_missing(CHECK_KEY, CHECK_PARAMETER, "%")]
-        if settings.planar_clear_view_enabled:
-            missing_checks.append(_missing(PLANAR_CHECK_KEY, PLANAR_CHECK_PARAMETER))
-        if not room.complete or room.floor_area <= 0.0:
-            if settings.planar_clear_view_enabled:
-                planar_failed_rooms += 1
-            elements.append(
-                LightExposureSpace(
-                    express_ids=room.references,
-                    class_name="IFCSPACE",
-                    failed=True,
-                    checks=missing_checks,
-                    floor_area=room.floor_area,
-                    space_names=names,
-                    room_depth=deciding_depth([], room_entries),
-                )
-            )
-            failed_ids.extend(room.references)
-            continue
-
-        evaluate = (
-            opening_evaluator(
-                settings,
-                context,
-                floor_resolver,
-                spaces,
-                openings_by_ref,
-                room_entries,
-                add_error,
-                _cache_geometry,
-            )
-            if settings.planar_clear_view_enabled
-            else None
+    openings_by_ref = {
+        (entry.express_id, cast(str, entry.adjacent_space_ref)): entry
+        for entry in openings_result
+    }
+    output = build_elements(
+        BuildContext(
+            settings=settings,
+            context=context,
+            rooms=rooms,
+            contributions=contributions,
+            spaces=spaces,
+            openings_by_ref=openings_by_ref,
+            tags=tags,
+            floor_resolver=floor_resolver,
+            add_error=add_error,
+            cache_geometry=_cache_geometry,
+            wintergarden_refs=wintergarden_refs,
         )
-        outcome = room_outcome(
-            room_entries,
-            room.floor_area,
-            planar_required=(
-                settings.planar_min_passed_windows
-                if settings.planar_clear_view_enabled
-                else 0
-            ),
-            planar_evaluate=evaluate,
-        )
-        check = outcome.check
-        used_entries = [room_entries[used.index] for used in check.used]
-        for contribution in used_entries:
-            openings_by_ref[
-                (contribution.reference, contribution.space_ref)
-            ].used_for_check = True
-        checks = [
-            HarmonizedCheckResult(
-                key=CHECK_KEY,
-                check_parameter=CHECK_PARAMETER,
-                expected_value=_ratio_text(check.level),
-                actual_value=_ratio_text(check.ratio),
-                unit="%",
-                passed=check.passed,
-            )
-        ]
-        if settings.planar_clear_view_enabled:
-            checks.append(
-                HarmonizedCheckResult(
-                    key=PLANAR_CHECK_KEY,
-                    check_parameter=PLANAR_CHECK_PARAMETER,
-                    expected_value=str(outcome.planar_required),
-                    actual_value=str(outcome.planar_passed),
-                    passed=not outcome.planar_failed,
-                )
-            )
-            if outcome.planar_failed:
-                planar_failed_rooms += 1
-            else:
-                planar_passed_rooms += 1
-        room_failed = not check.passed or outcome.planar_failed
-        elements.append(
-            LightExposureSpace(
-                express_ids=room.references,
-                class_name="IFCSPACE",
-                failed=room_failed,
-                checks=checks,
-                floor_area=room.floor_area,
-                exposed_area=check.exposed_area,
-                ratio=check.ratio,
-                required_ratio=check.level,
-                space_names=names,
-                room_depth=deciding_depth(used_entries, room_entries),
-                planar_passed_windows=(
-                    outcome.planar_passed
-                    if settings.planar_clear_view_enabled
-                    else None
-                ),
-                planar_required_windows=(
-                    outcome.planar_required
-                    if settings.planar_clear_view_enabled
-                    else None
-                ),
-            )
-        )
-        (passed_ids if not room_failed else failed_ids).extend(room.references)
+    )
 
     return LightExposureResult(
-        summary_space_count=len(elements),
-        summary_passed_count=sum(1 for element in elements if not element.failed),
-        summary_failed_count=sum(1 for element in elements if element.failed),
-        summary_planar_passed_count=planar_passed_rooms,
-        summary_planar_failed_count=planar_failed_rooms,
-        passed_space_express_ids=passed_ids,
-        failed_space_express_ids=failed_ids,
-        elements=elements,
+        summary_space_count=len(output.elements),
+        summary_passed_count=sum(
+            1 for element in output.elements if not element.failed
+        ),
+        summary_failed_count=sum(1 for element in output.elements if element.failed),
+        summary_planar_passed_count=output.planar_passed,
+        summary_planar_failed_count=output.planar_failed,
+        passed_space_express_ids=output.passed_ids,
+        failed_space_express_ids=output.failed_ids,
+        elements=output.elements,
         openings=openings_result,
         errors=errors,
     )
