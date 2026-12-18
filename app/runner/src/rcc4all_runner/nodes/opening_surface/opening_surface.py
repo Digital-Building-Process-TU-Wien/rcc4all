@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+from shapely.geometry.base import BaseGeometry
 
 from rcc4all_runner.nodes.base import ExecutionContext, node
 from rcc4all_runner.nodes.opening_surface._caps import _cap_info
@@ -35,6 +36,7 @@ from rcc4all_runner.util.references import expr_key, iter_resolved_elements
 from rcc4all_runner.util.spaces import (
     bound_space_ids_by_slug,
     build_space_boundary_map,
+    opening_space_boundaries,
 )
 
 __all__ = [
@@ -46,28 +48,14 @@ __all__ = [
 ]
 
 
-def _opening_boundaries(
-    boundary_map: dict[int, list[tuple[Any, np.ndarray]]],
-    opening_entity: Any,
-    host: Any,
-) -> list[tuple[Any, np.ndarray]]:
-    """The adjacent-space boundaries of one opening (window/door first).
-
-    The model records opening ``IfcRelSpaceBoundary`` entries against the filled
-    window/door product (``IfcRelFillsElement``), not the host wall, so a wall
-    spanning several rooms must not over-assign an opening to rooms the
-    window/door itself does not bound (e.g. a door in a long interior wall).
-    Prefer the filled product's boundaries, then the opening void's own, then
-    the host wall's as the fallback.
-    """
+def _filled_products(opening_entity: Any) -> list[Any]:
+    """The window/door products closing an opening (``IfcRelFillsElement``)."""
+    products: list[Any] = []
     for fills in getattr(opening_entity, "HasFillings", ()) or ():
         product = getattr(fills, "RelatedBuildingElement", None)
-        if product is None:
-            continue
-        product_bounds = boundary_map.get(product.id())
-        if product_bounds:
-            return product_bounds
-    return boundary_map.get(opening_entity.id()) or boundary_map.get(host.id(), [])
+        if product is not None:
+            products.append(product)
+    return products
 
 
 @node()
@@ -89,6 +77,10 @@ async def opening_surface(
         else {}
     )
     boundary_maps: dict[str, dict[int, list[tuple[Any, np.ndarray]]]] = {}
+    # Per-run memo of the adjacent spaces' plan footprints ((slug, space id)
+    # -> footprint, None when the space has no cached mesh): several openings
+    # of one space project it only once.
+    space_footprint_cache: dict[tuple[str, int], BaseGeometry | None] = {}
 
     for element, model in iter_resolved_elements(
         inputs.express_ids, context, node="opening_surface"
@@ -116,7 +108,11 @@ async def opening_surface(
                 entity=opening_entity,
             )
             boundaries = (
-                _opening_boundaries(boundary_maps[element.slug], opening_entity, host)
+                opening_space_boundaries(
+                    boundary_maps[element.slug],
+                    opening_entity,
+                    _filled_products(opening_entity),
+                )
                 if space_ids is not None
                 else []
             )
@@ -127,6 +123,7 @@ async def opening_surface(
                 space_ids=space_ids,
                 space_surface=settings.space_surface,
                 boundaries=boundaries,
+                footprint_cache=space_footprint_cache,
             )
             openings.extend(entries)
 
@@ -149,6 +146,7 @@ def _opening_surface(
     space_ids: set[int] | None = None,
     space_surface: SpaceSurface = "facing_space",
     boundaries: list[tuple[Any, np.ndarray]] | None = None,
+    footprint_cache: dict[tuple[str, int], BaseGeometry | None] | None = None,
 ) -> list[OpeningSurface]:
     """The opening geometry of one opening; an empty list skips it.
 
@@ -173,11 +171,14 @@ def _opening_surface(
     With ``space_ids`` bound (space selection active) the caps output carries
     only the selected cap: the one facing the matched adjacent space, or the
     opposite one per ``space_surface``. The adjacent space comes from the
-    opening's boundaries (the filled window/door first, then the opening void,
-    then the host wall); an opening whose boundaries match no given space is
-    skipped (empty list), and spaces on both sides yield one entry per side,
-    each carrying the cap selected against its own matched space. Space
-    selection with another output type is a configuration error.
+    opening's boundaries (the filled window/door first, then the opening void;
+    the host wall is never consulted). An opening whose product and opening
+    void carry a boundary but whose boundaries match no given space is skipped
+    (empty list); an opening with no boundary on product or opening void is
+    reported with ``"no adjacent space bounds this opening"``. Spaces on both
+    sides yield one entry per side, each carrying the cap selected against its
+    own matched space. Space selection with another output type is a
+    configuration error.
     """
     if space_ids is not None and output_type != "caps":
         return [
@@ -219,6 +220,7 @@ def _opening_surface(
             space_ids,
             space_surface,
             boundaries or [],
+            footprint_cache,
         )
 
     if output_type == "ring":

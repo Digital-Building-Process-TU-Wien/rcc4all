@@ -6,6 +6,7 @@ import math
 from typing import Any, cast
 
 import ifcopenshell
+import ifcopenshell.geom
 import numpy as np
 import pytest
 import trimesh
@@ -63,11 +64,14 @@ from rcc4all_runner.nodes.opening_surface.opening_surface import (
     opening_surface,
 )
 from rcc4all_runner.util.geometry import (
+    GEOMETRY_LIBRARY,
     build_geometry_cache,
     cache_mesh,
     is_watertight_solid,
+    reshape_flat,
     resolve_mesh,
 )
+from rcc4all_runner.util.references import expr_key
 
 _REAL_MODEL = MODELS_ROOT / "specific" / "Testmodell-LightExposureSmall.ifc"
 
@@ -2999,9 +3003,10 @@ class _FakeFilledOpening(_FakeOpening):
 
 
 def _wand002_space_context() -> ExecutionContext:
-    """A Wand-002 context whose host is bounded by space 67424 on the space side."""
+    """A Wand-002 context whose Fenster-001 opening void carries space 67424 on
+    the space side (the opening-void / filled-product source, not the host)."""
     context = _real_world_window_context()
-    _add_space_boundary(context, 94301, 67424, _WAND002_SPACE_TOWARD)
+    _add_space_boundary(context, 64044, 67424, _WAND002_SPACE_TOWARD)
     return context
 
 
@@ -3134,6 +3139,27 @@ def test_space_selection_skips_openings_without_adjacent_space() -> None:
     assert result.geometry_keys == []
 
 
+def test_space_selection_without_opening_boundary_reports_error() -> None:
+    """An opening whose filled product and opening void carry no space boundary
+    is reported as an error instead of falling back to the host wall (and
+    instead of the pre-wall-fallback silent skip)."""
+    context = _real_world_window_context()
+
+    result = _run(
+        OpeningSurfaceInputs(
+            express_ids=[_ref(94301)], space_express_ids=[_ref(67424)]
+        ),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+    assert result.opening_count == 1
+    entry = result.openings[0]
+    assert entry.error == "no adjacent space bounds this opening"
+    assert entry.geometry_key is None
+    assert result.geometry_keys == []
+
+
 def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides() -> None:
     """Bound spaces on both sides of the host yield one entry per side.
 
@@ -3144,7 +3170,7 @@ def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides() ->
     context = _wand002_space_context()
     _add_space_boundary(
         context,
-        94301,
+        64044,
         67000,
         (-_WAND002_SPACE_TOWARD[0], -_WAND002_SPACE_TOWARD[1], 0.0),
     )
@@ -3193,7 +3219,7 @@ def test_space_selection_both_sides_opposite_marks_both_entries_back() -> None:
     context = _wand002_space_context()
     _add_space_boundary(
         context,
-        94301,
+        64044,
         67000,
         (-_WAND002_SPACE_TOWARD[0], -_WAND002_SPACE_TOWARD[1], 0.0),
     )
@@ -3277,6 +3303,124 @@ def test_space_selection_keeps_both_caps_without_bound_spaces() -> None:
     assert entry.adjacent_space_ref is None
     caps = resolve_mesh(context, entry.geometry_key or "")
     assert len(caps.faces) == 8
+
+
+# --- geometric side resolution (flipped boundary normals) ------------------------
+
+# Model facts (CustomTestModel v3): opening 37339 (door 37284's void) sits in
+# wall 37282, whose two faces lie at y = -4.129 (south) and y = -3.979 (north).
+# Office 46370 touches the south face, storage room 46419 the north face. The
+# model stores the boundary normals pointing AWAY from the rooms (export
+# anomaly), so the normal vote selects the far cap; with the spaces' meshes
+# cached, the geometric resolver decides from the spaces' plan footprints and
+# selects the cap on the room's side.
+
+_CUSTOM_MODEL_PATH = (
+    MODELS_ROOT / "buildings" / "CustomTestModel-EscapeRouteAnalysis-ZDB-v3.ifc"
+)
+
+# The caps' plane offsets in the tessellated model (measured): the south wall
+# face at y = -4.1288 (office 46370's side), the north face at y = -3.9788
+# (storage room 46419's side).
+_SOUTH_CAP_Y = -4.1288
+_NORTH_CAP_Y = -3.9788
+
+
+def _tessellate_body(model: Any, express_id: int) -> trimesh.Trimesh:
+    settings = ifcopenshell.geom.settings()
+    settings.set("use-world-coords", True)
+    settings.set("weld-vertices", True)
+    settings.set("context_types", ["Body"])  # pyright: ignore[reportArgumentType]
+    # create_shape's stubbed return is a union without .geometry; binding to Any
+    # mirrors the production tessellation (util/geometry.py).
+    shape: Any = ifcopenshell.geom.create_shape(
+        settings, model.by_id(express_id), geometry_library=GEOMETRY_LIBRARY
+    )
+    geometry = shape.geometry
+    return reshape_flat(geometry.verts, geometry.faces)
+
+
+@pytest.fixture(scope="module")
+def side_fix_model() -> Any:
+    return ifcopenshell.open(str(_CUSTOM_MODEL_PATH))
+
+
+@pytest.fixture(scope="module")
+def side_fix_meshes(side_fix_model: Any) -> dict[str, trimesh.Trimesh]:
+    """The wall, opening and both spaces' meshes, tessellated once per module."""
+    return {
+        expr_key("main", express_id): _tessellate_body(side_fix_model, express_id)
+        for express_id in (37282, 37339, 46370, 46419)
+    }
+
+
+@pytest.fixture
+def side_fix_context(
+    side_fix_model: Any, side_fix_meshes: dict[str, trimesh.Trimesh]
+) -> ExecutionContext:
+    """A fresh context per test: the node caches generated geometry keys
+    (``gen:opening_surface_*``) and ``cache_mesh`` rejects a repeated key."""
+    return ExecutionContext(
+        ifc_model=side_fix_model,
+        node_outputs={},
+        geometry_cache=dict(side_fix_meshes),
+    )
+
+
+def _run_caps_side_fix(
+    context: ExecutionContext, space_ref: str
+) -> OpeningSurfaceResult:
+    return _run(
+        OpeningSurfaceInputs(express_ids=[_ref(37282)], space_express_ids=[space_ref]),
+        context,
+        OpeningSurfaceSettings(output_type="caps"),
+    )
+
+
+def _selected_cap_plane_y(context: ExecutionContext, entry: Any) -> float:
+    """The y-offset of the selected cap's referenced vertices.
+
+    ``_select_cap`` subsets faces but keeps the full vertex array, so the
+    mesh's bounding box would span both caps; only the referenced vertices
+    lie on the selected cap's plane.
+    """
+    selected = resolve_mesh(context, entry.geometry_key or "")
+    vertices = np.asarray(selected.vertices)[np.unique(np.asarray(selected.faces))]
+    assert np.ptp(vertices[:, 1]) < 1e-6, "selected cap is not planar in y"
+    return float(vertices[:, 1].mean())
+
+
+def test_caps_geometry_selection_faces_the_matched_space(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """Opening 37339 bound to office 46370: the cap on the room's side (south,
+    y ≈ -4.129) is returned. The boundary normal points away from the room, so
+    the normal vote would return the north cap."""
+    result = _run_caps_side_fix(side_fix_context, _ref(46370))
+
+    entry = next(o for o in result.openings if o.express_id == _ref(37339))
+    assert entry.error is None
+    assert entry.selected_surface == "front"
+    assert entry.adjacent_space_ref == _ref(46370)
+    assert _selected_cap_plane_y(side_fix_context, entry) == pytest.approx(
+        _SOUTH_CAP_Y, abs=1e-3
+    )
+
+
+def test_caps_geometry_selection_mirrors_for_the_other_space(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """The mirror case: storage room 46419 (north side) gets the north cap
+    (y ≈ -3.979); its boundary normal points away too (south)."""
+    result = _run_caps_side_fix(side_fix_context, _ref(46419))
+
+    entry = next(o for o in result.openings if o.express_id == _ref(37339))
+    assert entry.error is None
+    assert entry.selected_surface == "front"
+    assert entry.adjacent_space_ref == _ref(46419)
+    assert _selected_cap_plane_y(side_fix_context, entry) == pytest.approx(
+        _NORTH_CAP_Y, abs=1e-3
+    )
 
 
 # --- review-issue regression guards ----------------------------------------------

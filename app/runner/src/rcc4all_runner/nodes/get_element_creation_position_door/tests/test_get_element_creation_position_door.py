@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import ifcopenshell
 import ifcopenshell.geom
 import numpy as np
 import pytest
 import trimesh
+from pydantic import ValidationError
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creation_position_door import (
@@ -16,15 +18,14 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
     GetElementCreationPositionDoorInputs,
     GetElementCreationPositionDoorResult,
     GetElementCreationPositionDoorSettings,
+    _center_position,  # pyright: ignore[reportPrivateUsage]
     _clip_edge,  # pyright: ignore[reportPrivateUsage]
     _clip_opening_to_wall_polygon,  # pyright: ignore[reportPrivateUsage]
     _collect_descendant_shapes,  # pyright: ignore[reportPrivateUsage]
     _extract_4_corners,  # pyright: ignore[reportPrivateUsage]
     _get_composed_body_mesh,  # pyright: ignore[reportPrivateUsage]
     _get_element_centroid,  # pyright: ignore[reportPrivateUsage]
-    _get_element_thickness_direct,  # pyright: ignore[reportPrivateUsage]
     _get_footprint_points,  # pyright: ignore[reportPrivateUsage]
-    _get_placement_matrix,  # pyright: ignore[reportPrivateUsage]
     _get_rotation_angles,  # pyright: ignore[reportPrivateUsage]
     _get_thickness_info,  # pyright: ignore[reportPrivateUsage]
     _line_intersection_2d,  # pyright: ignore[reportPrivateUsage]
@@ -32,9 +33,22 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
     _sort_polygon_ccw,  # pyright: ignore[reportPrivateUsage]
     get_element_creation_position_door,
 )
-from rcc4all_runner.util.geometry import build_geometry_cache
+from rcc4all_runner.util.geometry import (
+    GEOMETRY_LIBRARY,
+    build_geometry_cache,
+    reshape_flat,
+)
 from rcc4all_runner.util.openings import build_opening_to_wall_map
 from rcc4all_runner.util.references import expr_key
+from rcc4all_runner.util.spaces import (
+    build_space_boundary_map,
+    opening_space_boundaries,
+)
+
+door_node_module = importlib.import_module(
+    "rcc4all_runner.nodes.get_element_creation_position_door."
+    "get_element_creation_position_door"
+)
 
 TEST_DATA_DIR = (
     Path(__file__).resolve().parents[5] / "tests" / "testdata" / "models" / "buildings"
@@ -148,19 +162,25 @@ def test_get_element_creation_position_door_empty_input(
 def test_get_element_creation_position_door_invalid_express_id(
     context: ExecutionContext,
 ) -> None:
-    """Test that invalid express IDs are silently skipped."""
+    """Unknown express IDs are reported as errors, not silently skipped."""
     result = asyncio.run(
         get_element_creation_position_door(
             GetElementCreationPositionDoorSettings(point_index=7),
             GetElementCreationPositionDoorInputs(
-                express_ids=["main:expr:99999", "main:expr:88888"]
+                express_ids=["main:expr:99999999", "main:expr:88888888"]
             ),
             context,
         )
     )
 
-    # Invalid IDs should be skipped, resulting in empty list
-    assert len(result.elements) == 0
+    # No elements, but one error entry per unknown ID
+    assert result.elements == []
+    assert [error.express_id for error in result.errors] == [
+        "main:expr:99999999",
+        "main:expr:88888888",
+    ]
+    assert all(error.error == "element not found" for error in result.errors)
+    assert all(error.element_type is None for error in result.errors)
 
 
 def test_get_element_creation_position_door_mixed_valid_invalid(
@@ -176,8 +196,8 @@ def test_get_element_creation_position_door_mixed_valid_invalid(
             GetElementCreationPositionDoorInputs(
                 express_ids=[
                     f"main:expr:{valid_id}",
-                    "main:expr:99999",
-                    "main:expr:88888",
+                    "main:expr:99999999",
+                    "main:expr:88888888",
                 ]
             ),
             context,
@@ -188,14 +208,77 @@ def test_get_element_creation_position_door_mixed_valid_invalid(
     assert len(result.elements) == 1
     assert result.elements[0].express_id == f"main:expr:{valid_id}"
 
+    # The invalid IDs are reported as errors
+    assert len(result.errors) == 2
+    assert all(error.error == "element not found" for error in result.errors)
+
+
+def test_get_element_creation_position_door_malformed_reference_errors_per_element(
+    context: ExecutionContext,
+) -> None:
+    """A malformed reference is a per-element error entry, not a whole-run abort.
+
+    Previously ``parse_element_refs`` parsed the entire list up front and raised
+    on the first bad reference, failing the whole run. Now each input is parsed
+    on its own, so a bad string is recorded as an error while valid IDs still
+    resolve.
+    """
+    door = context.ifc_model.by_type("IfcDoor")[0]
+    valid_id = door.id()
+
+    result = asyncio.run(
+        get_element_creation_position_door(
+            GetElementCreationPositionDoorSettings(point_index=7),
+            GetElementCreationPositionDoorInputs(
+                express_ids=[
+                    "main:expr:abc",  # malformed ID portion
+                    f"main:expr:{valid_id}",  # valid -> still processed
+                    "gen:12345",  # not an IFC element reference
+                ]
+            ),
+            context,
+        )
+    )
+
+    # The valid element is still processed.
+    assert len(result.elements) == 1
+    assert result.elements[0].express_id == f"main:expr:{valid_id}"
+
+    # Both malformed/non-element inputs become per-element error entries.
+    assert len(result.errors) == 2
+    assert all(error.element_type is None for error in result.errors)
+    for error in result.errors:
+        assert error.error == "invalid element reference"
+    assert [error.express_id for error in result.errors] == [
+        "main:expr:abc",
+        "gen:12345",
+    ]
+
 
 def test_get_element_creation_position_door_not_a_door(
     context: ExecutionContext,
 ) -> None:
-    """Test that unsupported entity types are silently skipped."""
+    """Non-door/wall entities are skipped in side modes (P1-P6) but still
+    yield their centroid in center mode (P7)."""
     space = context.ifc_model.by_type("IfcSpace")[0]
 
-    result = asyncio.run(
+    # Side mode: unsupported entity types are reported as errors
+    result_side = asyncio.run(
+        get_element_creation_position_door(
+            GetElementCreationPositionDoorSettings(point_index=1),
+            GetElementCreationPositionDoorInputs(
+                express_ids=[f"main:expr:{space.id()}"]
+            ),
+            context,
+        )
+    )
+    assert result_side.elements == []
+    assert len(result_side.errors) == 1
+    assert result_side.errors[0].error == "unsupported element type"
+    assert result_side.errors[0].element_type == "IfcSpace"
+
+    # Center mode: any element type yields its centroid
+    result_center = asyncio.run(
         get_element_creation_position_door(
             GetElementCreationPositionDoorSettings(point_index=7),
             GetElementCreationPositionDoorInputs(
@@ -204,9 +287,12 @@ def test_get_element_creation_position_door_not_a_door(
             context,
         )
     )
-
-    # Unsupported entity types should be skipped
-    assert len(result.elements) == 0
+    assert len(result_center.elements) == 1
+    entry = result_center.elements[0]
+    assert entry.element_type == "IfcSpace"
+    centroid = _get_element_centroid(space, model=context.ifc_model)
+    assert centroid is not None
+    assert entry.position == _round_position(centroid)
 
 
 def test_get_element_creation_position_door_all_corners(
@@ -586,38 +672,6 @@ class TestRoundPosition:
         assert result == [-1.235, -3.0, 0.0]
 
 
-class TestGetPlacementMatrix:
-    """Tests for _get_placement_matrix helper function."""
-
-    def test_get_placement_matrix_none_returns_identity(self) -> None:
-        """Test that None placement returns 4x4 identity matrix."""
-        matrix = _get_placement_matrix(None)
-        assert matrix.shape == (4, 4)
-        np.testing.assert_array_almost_equal(matrix, np.eye(4))
-
-    def test_get_placement_matrix_simple_placement(
-        self, context: ExecutionContext
-    ) -> None:
-        """Test matrix extraction from a simple IfcLocalPlacement."""
-        door = context.ifc_model.by_type("IfcDoor")[0]
-        if door.ObjectPlacement:
-            matrix = _get_placement_matrix(door.ObjectPlacement)
-            assert matrix.shape == (4, 4)
-            # Last row should be [0, 0, 0, 1] for homogeneous transform
-            np.testing.assert_array_almost_equal(matrix[3], [0, 0, 0, 1])
-
-    def test_get_placement_matrix_invalid_placement(self) -> None:
-        """Test handling of non-IfcLocalPlacement objects."""
-
-        class MockPlacement:
-            def is_a(self, type_name: str) -> bool:
-                return False
-
-        matrix = _get_placement_matrix(MockPlacement())
-        assert matrix.shape == (4, 4)
-        np.testing.assert_array_almost_equal(matrix, np.eye(4))
-
-
 class TestExtract4Corners:
     """Tests for _extract_4_corners helper function (PCA/OBB-based corner extraction)."""
 
@@ -714,7 +768,7 @@ class TestGetFootprintPoints:
                 [0, 1, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         # Should have all 7 points
         assert len(points) == 7
@@ -732,7 +786,7 @@ class TestGetFootprintPoints:
                 [0, 2, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         p1, p2, p3, p4 = (
             np.array(points[1]),
@@ -755,7 +809,7 @@ class TestGetFootprintPoints:
                 [0, 2, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         p1 = np.array(points[1])
         p2 = np.array(points[2])
@@ -774,7 +828,7 @@ class TestGetFootprintPoints:
                 [0, 2, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        points = _get_footprint_points(vertices, None)
 
         p3 = np.array(points[3])
         p4 = np.array(points[4])
@@ -783,8 +837,8 @@ class TestGetFootprintPoints:
         expected_midpoint = (p3 + p4) / 2
         np.testing.assert_array_almost_equal(p6, expected_midpoint, decimal=5)
 
-    def test_get_footprint_points_less_than_4_vertices_fallback(self) -> None:
-        """Test fallback to centroid only when <4 vertices."""
+    def test_get_footprint_points_less_than_4_vertices_raises(self) -> None:
+        """Fewer than 4 bottom vertices cannot yield footprint points."""
         vertices = np.array(
             [
                 [0, 0, 0],
@@ -792,64 +846,68 @@ class TestGetFootprintPoints:
                 [0.5, 0.5, 0],
             ]
         )
-        points = _get_footprint_points(vertices, None, 0.0)
+        with pytest.raises(ValueError, match="at least 4 bottom vertices"):
+            _get_footprint_points(vertices, None)
 
-        # Should only have P7 (centroid)
-        assert len(points) == 1
-        assert 7 in points
+    def test_get_footprint_points_degenerate_footprint_raises(self) -> None:
+        """A zero-thickness footprint raises the documented ValueError.
 
-
-class TestGetElementThicknessDirect:
-    """Tests for _get_element_thickness_direct helper function."""
-
-    def test_get_element_thickness_direct_rectangular_wall(self) -> None:
-        """Test thickness calculation for rectangular wall."""
+        All four vertices sit on one line parallel to the front axis (the
+        default local +Y), so every vertex projects to the same value: one
+        side would be empty and the front/back argmin/argmax would fail with
+        a raw numpy error. The guard raises instead, and the per-element
+        error handling reports it.
+        """
         vertices = np.array(
             [
-                [0, 0, 0],
-                [5, 0, 0],
-                [5, 0.24, 0],
-                [0, 0.24, 0],
+                [0, 0.5, 0],
+                [1, 0.5, 0],
+                [2, 0.5, 0],
+                [3, 0.5, 0],
             ]
         )
-        thickness = _get_element_thickness_direct(vertices)
-        assert thickness > 0.0
-        assert abs(thickness - 0.24) < 0.01
+        with pytest.raises(ValueError, match="degenerate footprint"):
+            _get_footprint_points(vertices, None)
 
-    def test_get_element_thickness_direct_insufficient_vertices(self) -> None:
-        """Test with <3 vertices returns 0.0."""
-        vertices = np.array(
-            [
-                [0, 0, 0],
-                [1, 0, 0],
-            ]
-        )
-        thickness = _get_element_thickness_direct(vertices)
-        assert thickness == 0.0
 
-    def test_get_element_thickness_direct_rotated_wall(self) -> None:
-        """Test thickness for rotated wall (SVD should find correct axis)."""
-        angle = np.pi / 6
-        rotation = np.array(
-            [
-                [np.cos(angle), -np.sin(angle)],
-                [np.sin(angle), np.cos(angle)],
-            ]
-        )
-        vertices = np.array(
-            [
-                [0, 0],
-                [5, 0],
-                [5, 0.24],
-                [0, 0.24],
-            ]
-        )
-        rotated = (rotation @ vertices.T).T
-        vertices_3d = np.column_stack([rotated, np.zeros(4)])
+class TestThicknessInfoDegenerateWall:
+    """Regression tests for the degenerate-wall guard in _get_thickness_info.
 
-        thickness = _get_element_thickness_direct(vertices_3d)
-        assert thickness > 0.0
-        assert abs(thickness - 0.24) < 0.01
+    A host wall with fewer than 3 bottom vertices used to crash the whole
+    run: the SVD's Vh has no second row for a single vertex, so Vh[1] raised
+    an uncaught IndexError. The guard routes such walls into the documented
+    per-element clip error instead (needs_clipping=True).
+    """
+
+    def test_single_bottom_vertex_routes_to_clipping(self) -> None:
+        """One bottom vertex: previously an IndexError crashed the run."""
+        opening = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.2, 0.0],
+                [0.0, 0.2, 0.0],
+            ]
+        )
+        wall = np.array([[0.5, 0.1, 0.0]])
+        info = _get_thickness_info(opening, wall)
+        assert info.needs_clipping
+        assert info.wall_thickness == 0.0
+
+    def test_two_bottom_vertices_route_to_clipping(self) -> None:
+        """Two bottom vertices: no reliable thickness axis either."""
+        opening = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.2, 0.0],
+                [0.0, 0.2, 0.0],
+            ]
+        )
+        wall = np.array([[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]])
+        info = _get_thickness_info(opening, wall)
+        assert info.needs_clipping
+        assert info.wall_thickness == 0.0
 
 
 class TestLineIntersection2d:
@@ -1044,11 +1102,11 @@ class TestMultilayerWallAggregates:
             ifcopenshell.geom.create_shape(settings, wall)  # pyright: ignore[reportArgumentType]
 
         # _collect_descendant_shapes finds all 4 children
-        children = _collect_descendant_shapes(wall, model, set())
+        children = _collect_descendant_shapes(wall, set())
         assert len(children) == 4
 
         # _get_composed_body_mesh creates a valid composed mesh
-        composed = _get_composed_body_mesh(wall, model)
+        composed = _get_composed_body_mesh(wall)
         assert composed is not None
         assert len(composed.faces) > 0
 
@@ -1065,13 +1123,15 @@ class TestMultilayerWallAggregates:
         model = ifcopenshell.open(str(ifc_path))
         wall = model.by_id(94031)
 
-        # Without model param: should fall back to Axis (line, <4 bottom vertices)
-        result_no_model = _get_element_centroid(
-            wall, return_bottom_vertices=True, model=None
+        # Without model param: the composed-mesh path is skipped, and this
+        # wall has no own Body geometry (its aggregated children carry it),
+        # so every fallback yields nothing. Pinned against the real model.
+        centroid_no_model, bottom_vertices_no_model, min_z_no_model = (
+            _get_element_centroid(wall, return_bottom_vertices=True, model=None)
         )
-        if result_no_model[1] is not None:
-            # Axis geometry gives a line, not a rectangle
-            assert len(result_no_model[1]) < 4  # or exactly 4 from BBox fallback
+        assert centroid_no_model is None
+        assert bottom_vertices_no_model is None
+        assert min_z_no_model is None
 
         # With model param: should get composed geometry from children
         centroid, bottom_vertices, min_z = _get_element_centroid(
@@ -1202,13 +1262,10 @@ def _run_door_node(
     express_ids: list[str],
     space_express_ids: list[str] | None,
     point_index: Literal[1, 2, 3, 4, 5, 6, 7],
-    space_surface: Literal["facing_space", "opposite"] = "facing_space",
 ) -> GetElementCreationPositionDoorResult:
     return asyncio.run(
         get_element_creation_position_door(
-            GetElementCreationPositionDoorSettings(
-                point_index=point_index, space_surface=space_surface
-            ),
+            GetElementCreationPositionDoorSettings(point_index=point_index),
             GetElementCreationPositionDoorInputs(
                 express_ids=express_ids, space_express_ids=space_express_ids
             ),
@@ -1218,15 +1275,15 @@ def _run_door_node(
 
 
 def test_space_selection_faces_matched_space(context: ExecutionContext) -> None:
-    """Bound space 33929 moves P1/P2/P5 to the wall's +X face facing it."""
+    """Bound space 33929 moves P1/P2/P5 to the wall's +X face facing it:
+    P1 is the left corner seen from the door looking toward the space."""
     cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
-        (1, [2.839, -1.029, 0.0]),
-        (2, [2.839, 0.971, 0.0]),
-        (3, [2.537, 0.971, 0.0]),
-        (4, [2.537, -1.029, 0.0]),
+        (1, [2.839, 0.971, 0.0]),
+        (2, [2.839, -1.029, 0.0]),
+        (3, [2.537, -1.029, 0.0]),
+        (4, [2.537, 0.971, 0.0]),
         (5, [2.839, -0.029, 0.0]),
         (6, [2.537, -0.029, 0.0]),
-        (7, [2.688, -0.029, 0.0]),  # centroid stays space-independent
     ]
     for point_index, expected in cases:
         result = _run_door_node(
@@ -1242,30 +1299,26 @@ def test_space_selection_faces_matched_space(context: ExecutionContext) -> None:
         assert entry.rotation.rotation_z == 270.0
 
 
-def test_space_selection_opposite_flips_sides(context: ExecutionContext) -> None:
-    """With 'opposite' the points describe the far side of the matched space."""
-    cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
-        (1, [2.537, -1.029, 0.0]),
-        (2, [2.537, 0.971, 0.0]),
-        (3, [2.839, 0.971, 0.0]),
-        (4, [2.839, -1.029, 0.0]),
-        (5, [2.537, -0.029, 0.0]),
-        (6, [2.839, -0.029, 0.0]),
-    ]
-    for point_index, expected in cases:
-        result = _run_door_node(
-            context,
-            ["main:expr:28699"],
-            ["main:expr:33929"],
-            point_index,
-            space_surface="opposite",
-        )
+def test_center_mode_ignores_bound_space(context: ExecutionContext) -> None:
+    """P7 (center) is independent of the bound space input: one entry, no
+    surface marker, no adjacent-space reference."""
+    result = _run_door_node(context, ["main:expr:28699"], ["main:expr:33929"], 7)
 
-        assert len(result.elements) == 1
-        entry = result.elements[0]
-        assert entry.position == expected
-        assert entry.selected_surface == "back"
-        assert entry.adjacent_space_ref == "main:expr:33929"
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert entry.position == [2.688, -0.029, 0.0]
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
+
+
+def test_space_surface_opposite_is_rejected() -> None:
+    """The removed 'opposite' option (and the whole now-dead space_surface
+    field) fails validation loudly instead of silently returning wrong-side
+    points; re-save the workflow from the editor to migrate it."""
+    with pytest.raises(ValidationError, match="space_surface"):
+        GetElementCreationPositionDoorSettings.model_validate(
+            {"point_index": 1, "space_surface": "opposite"}
+        )
 
 
 def test_space_selection_skips_elements_without_adjacent_space(
@@ -1295,7 +1348,7 @@ def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides(
     assert set(by_space) == {"main:expr:33929", "main:expr:32910"}
 
     facing_33929 = by_space["main:expr:33929"]  # +X side of wall 28175
-    assert facing_33929.position == [2.839, -1.029, 0.0]
+    assert facing_33929.position == [2.839, 0.971, 0.0]
     assert facing_33929.selected_surface == "front"
     assert facing_33929.rotation is not None
     assert facing_33929.rotation.rotation_z == 270.0
@@ -1307,32 +1360,11 @@ def test_space_selection_emits_one_entry_per_side_with_spaces_on_both_sides(
     assert facing_32910.rotation.rotation_z == 270.0
 
 
-def test_space_selection_both_sides_opposite_marks_both_entries_back(
+def test_center_mode_with_spaces_on_both_sides_yields_one_entry(
     context: ExecutionContext,
 ) -> None:
-    """With 'opposite' and spaces on both sides each entry describes the far
-    side of its own space, marked 'back'."""
-    result = _run_door_node(
-        context,
-        ["main:expr:28699"],
-        ["main:expr:33929", "main:expr:32910"],
-        1,
-        space_surface="opposite",
-    )
-
-    assert len(result.elements) == 2
-    by_space = {entry.adjacent_space_ref: entry for entry in result.elements}
-    assert by_space["main:expr:33929"].position == [2.537, -1.029, 0.0]
-    assert by_space["main:expr:33929"].selected_surface == "back"
-    assert by_space["main:expr:32910"].position == [2.839, -1.029, 0.0]
-    assert by_space["main:expr:32910"].selected_surface == "back"
-
-
-def test_space_selection_both_sides_p7_emits_two_identical_entries(
-    context: ExecutionContext,
-) -> None:
-    """P7 (centroid) is side-independent: two entries with the same position,
-    one per matched space."""
+    """P7 (center) ignores the space input entirely: even with spaces on both
+    sides of the host there is exactly one entry, without space references."""
     result = _run_door_node(
         context,
         ["main:expr:28699"],
@@ -1340,14 +1372,24 @@ def test_space_selection_both_sides_p7_emits_two_identical_entries(
         7,
     )
 
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert tuple(entry.position) == (2.688, -0.029, 0.0)
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
+
+
+def test_center_mode_ignores_bound_empty_space_list(
+    context: ExecutionContext,
+) -> None:
+    """A bound but empty space list only filters side points (P1-P6); center
+    mode (P7) ignores the space input and still returns one entry per element."""
+    result = _run_door_node(context, ["main:expr:28699", "main:expr:28175"], [], 7)
+
     assert len(result.elements) == 2
-    assert {tuple(entry.position) for entry in result.elements} == {
-        (2.688, -0.029, 0.0)
-    }
-    assert {entry.adjacent_space_ref for entry in result.elements} == {
-        "main:expr:33929",
-        "main:expr:32910",
-    }
+    for entry in result.elements:
+        assert entry.selected_surface is None
+        assert entry.adjacent_space_ref is None
 
 
 def test_space_selection_wall_branch_faces_matched_space(
@@ -1381,11 +1423,759 @@ def test_space_selection_bound_empty_list_skips_every_element(
 
 
 def test_space_selection_inert_without_bound_spaces(context: ExecutionContext) -> None:
-    """An unbound space input keeps the default (placement-based) side."""
+    """An unbound space input keeps the default (placement-based) side, which
+    for a door follows the door's positive Y-axis (here +X, anti-parallel to
+    the opening's -X axis) rather than the opening's axis."""
     result = _run_door_node(context, ["main:expr:28699"], None, 1)
 
     assert len(result.elements) == 1
     entry = result.elements[0]
-    assert entry.position == [2.537, -1.029, 0.0]
+    assert entry.position == [2.839, 0.971, 0.0]
     assert entry.selected_surface is None
     assert entry.adjacent_space_ref is None
+
+
+def test_footprint_points_are_room_anchored_and_clockwise(
+    context: ExecutionContext,
+) -> None:
+    """P1 is the left corner of the front side for an observer looking along
+    the front direction (toward the bound space), P1-P4 run clockwise, and
+    P1/P2/P5 always sit on the space-facing side while P3/P4/P6 sit on the
+    opposite side — in every space scenario, including the unbound default."""
+    # View direction per emitted side: from the door toward the bound space.
+    # Model facts: space 33929 lies on the +X side of wall 28175, space 32910
+    # on the -X side; the unbound default follows the door's positive Y-axis,
+    # which points toward +X for door 28699 (the opening's -X axis is ignored).
+    views: dict[str | None, tuple[float, float]] = {
+        "main:expr:33929": (1.0, 0.0),
+        "main:expr:32910": (-1.0, 0.0),
+        None: (1.0, 0.0),
+    }
+
+    for space_refs in (
+        None,
+        ["main:expr:33929"],
+        ["main:expr:32910"],
+        ["main:expr:33929", "main:expr:32910"],
+    ):
+        points: dict[str | None, dict[int, list[float]]] = {}
+        for point_index in (1, 2, 3, 4, 5, 6):
+            result = _run_door_node(
+                context, ["main:expr:28699"], space_refs, point_index
+            )
+            assert result.errors == []
+            assert result.elements
+            for entry in result.elements:
+                points.setdefault(entry.adjacent_space_ref, {})[point_index] = (
+                    entry.position
+                )
+
+        expected_sides: set[str | None] = (
+            {None} if space_refs is None else set(space_refs)
+        )
+        assert set(points) == expected_sides
+
+        for space_ref, per_index in points.items():
+            vx, vy = views[space_ref]
+            p = {i: np.array(per_index[i]) for i in range(1, 7)}
+            centroid = np.mean([p[1], p[2], p[3], p[4]], axis=0)
+            view = np.array([vx, vy, 0.0])
+            left = np.array([-vy, vx, 0.0])  # view direction rotated 90° CCW
+
+            # P1 -> P2 -> P3 -> P4 runs clockwise in plan view: the signed
+            # (shoelace) area of the corner ring is negative.
+            ring = [p[1], p[2], p[3], p[4]]
+            signed_area = sum(
+                ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1]
+                for i in range(4)
+            )
+            assert signed_area < 0
+
+            # P1 is the LEFT corner for the observer looking along the view.
+            assert float((p[1] - centroid) @ left) > 0
+
+            # P1/P2/P5 describe the space-facing side, P3/P4/P6 the opposite.
+            for index in (1, 2, 5):
+                assert float((p[index] - centroid) @ view) > 0
+            for index in (3, 4, 6):
+                assert float((p[index] - centroid) @ view) < 0
+
+
+def test_door_axis_parallel_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The default door-placement split only runs when the door's positive Y-axis
+    runs (near-)parallel to the opening's through-wall axis; parallel and
+    anti-parallel are both accepted, a strongly tilted direction is rejected."""
+
+    def _fake_placement_matrix(placement: Any) -> np.ndarray:
+        # placement carries the Y-direction of the element's placement as a tuple.
+        m = np.eye(4)
+        m[0:3, 1] = np.asarray(placement, dtype=np.float64)
+        return m
+
+    monkeypatch.setattr(door_node_module, "get_local_placement", _fake_placement_matrix)
+
+    class _Fake:
+        def __init__(self, vec: tuple[float, float, float]) -> None:
+            self.ObjectPlacement = vec
+
+    # Parallel (same direction)
+    assert door_node_module._door_axis_parallel_to_opening(
+        _Fake((1, 0, 0)), _Fake((1, 0, 0))
+    )
+    # Anti-parallel (180°): abs() accepts it, front/back just flips
+    assert door_node_module._door_axis_parallel_to_opening(
+        _Fake((1, 0, 0)), _Fake((-1, 0, 0))
+    )
+    # Perpendicular (90°): the split would be a guess -> rejected
+    assert not door_node_module._door_axis_parallel_to_opening(
+        _Fake((1, 0, 0)), _Fake((0, 1, 0))
+    )
+    # Degenerate zero vector -> rejected
+    assert not door_node_module._door_axis_parallel_to_opening(
+        _Fake((0, 0, 0)), _Fake((1, 0, 0))
+    )
+
+
+# =============================================================================
+# CENTER MODE (P7) FALLBACKS
+# =============================================================================
+
+
+def test_center_position_door_without_opening_falls_back_to_own_geometry(
+    test_model_with_door: ifcopenshell.file,
+) -> None:
+    """A door without a resolvable opening uses its own footprint centroid
+    instead of being skipped.
+
+    The maps are now built per model (F2), so the "no opening" case is set up
+    for real: the door's ``IfcRelFillsElement`` is stripped from a fresh copy of
+    the file, leaving a door whose own model's door->opening map omits it.
+    """
+    door = test_model_with_door.by_type("IfcDoor")[0]
+    for rel in list(test_model_with_door.by_type("IfcRelFillsElement")):
+        if rel.RelatedBuildingElement == door:
+            test_model_with_door.remove(rel)
+
+    position = _center_position(door, test_model_with_door, "main", None, {})
+
+    assert position == _get_element_centroid(door)
+
+
+def test_center_mode_non_door_element_returns_own_centroid(
+    context: ExecutionContext,
+) -> None:
+    """Center mode returns the centroid of any element type, not just doors
+    and walls."""
+    column = context.ifc_model.by_id(33909)
+    assert column.is_a("IfcColumn")
+
+    result = _run_door_node(context, ["main:expr:33909"], None, 7)
+
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert entry.element_type == "IfcColumn"
+    centroid = _get_element_centroid(column)
+    assert centroid is not None
+    assert entry.position == _round_position(centroid)
+    assert entry.selected_surface is None
+    assert entry.adjacent_space_ref is None
+
+
+def test_center_mode_no_geometry_emits_error(context: ExecutionContext) -> None:
+    """Elements without any tessellatable geometry are reported as errors in
+    center mode (no centroid available)."""
+    # IfcVirtualElement 99276 has no representation and no aggregated children.
+    result = _run_door_node(context, ["main:expr:99276"], None, 7)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "no tessellatable geometry"
+    assert error.element_type == "IfcVirtualElement"
+    assert error.point_index == 7
+
+
+# =============================================================================
+# ERROR REPORTING (no silent skips or fallbacks)
+# =============================================================================
+
+
+def _empty_map(_model: Any) -> dict[int, Any]:
+    """A stand-in for the opening/wall maps without any entries."""
+    return {}
+
+
+def test_side_mode_door_without_opening_emits_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A door without an associated opening is reported as an error in side
+    modes instead of being skipped."""
+    monkeypatch.setattr(door_node_module, "build_door_to_opening_map", _empty_map)
+
+    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "door has no associated opening"
+    assert error.element_type == "IfcDoor"
+    assert error.point_index == 1
+
+
+def test_side_mode_fewer_than_4_bottom_vertices_emits_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An opening without 4 bottom vertices is reported as an error instead of
+    falling back to the centroid."""
+
+    def fake_centroid(source: Any, *args: Any, **kwargs: Any) -> Any:
+        if source.is_a("IfcOpeningElement"):
+            return (
+                [0.0, 0.0, 0.0],
+                np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 0.5, 0.0]]),
+                0.0,
+            )
+        return door_node_module._get_element_centroid(source, *args, **kwargs)
+
+    monkeypatch.setattr(door_node_module, "_get_element_centroid", fake_centroid)
+
+    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "fewer than 4 bottom vertices"
+    assert error.element_type == "IfcDoor"
+
+
+def test_side_mode_door_without_wall_resolves_via_own_boundaries(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An opening without a hosting wall is no longer an error: the door's own
+    space boundaries resolve the side (door-first cascade)."""
+    monkeypatch.setattr(door_node_module, "build_opening_to_wall_map", _empty_map)
+
+    result = _run_door_node(context, ["main:expr:28699"], ["main:expr:33929"], 1)
+
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert entry.position == [2.839, 0.971, 0.0]
+    assert entry.selected_surface == "front"
+    assert entry.adjacent_space_ref == "main:expr:33929"
+    assert result.errors == []
+
+
+def test_side_mode_door_without_any_space_boundary_emits_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In room mode a door whose door, opening and wall chain carries no space
+    boundary at all is reported as an error instead of being silently skipped."""
+
+    def empty_boundary_map(_model: Any) -> dict[int, list[Any]]:
+        return {}
+
+    monkeypatch.setattr(
+        door_node_module, "build_space_boundary_map", empty_boundary_map
+    )
+
+    result = _run_door_node(context, ["main:expr:28699"], ["main:expr:33929"], 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "no adjacent space bounds this door"
+    assert error.element_type == "IfcDoor"
+    assert error.point_index == 1
+
+
+def test_opening_space_boundaries_cascade() -> None:
+    """The door product's boundaries win, then the opening void's; the host
+    wall is never consulted; an empty chain yields []."""
+
+    class _FakeEntity:
+        def __init__(self, express_id: int) -> None:
+            self._id = express_id
+
+        def id(self) -> int:
+            return self._id
+
+    door = _FakeEntity(1)
+    opening = _FakeEntity(2)
+    door_bounds: list[tuple[Any, np.ndarray]] = [("door", np.zeros(3))]
+    opening_bounds: list[tuple[Any, np.ndarray]] = [("opening", np.zeros(3))]
+    wall_bounds: list[tuple[Any, np.ndarray]] = [("wall", np.zeros(3))]
+
+    full_map = {1: door_bounds, 2: opening_bounds, 3: wall_bounds}
+    # The door's own boundaries take precedence.
+    assert opening_space_boundaries(full_map, opening, [door]) is door_bounds
+    # An empty list at door level falls through to the opening.
+    assert (
+        opening_space_boundaries({1: [], 2: opening_bounds}, opening, [door])
+        is opening_bounds
+    )
+    # An empty door list never consults the host wall: an empty chain resolves
+    # to no boundaries even when the wall carries boundaries.
+    assert opening_space_boundaries({3: wall_bounds}, opening, [door]) == []
+    # A missing door product is tolerated: the opening's entries still count.
+    assert opening_space_boundaries({2: opening_bounds}, opening, []) is opening_bounds
+    assert opening_space_boundaries({}, opening, [door]) == []
+
+
+def test_space_selection_door_boundaries_win_over_wall(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The door's own space boundaries take precedence: the host wall is never
+    consulted once the door has boundaries, so a space bound only at the wall
+    is ignored."""
+
+    def door_plus_wall_map(model: Any) -> dict[int, list[Any]]:
+        real = build_space_boundary_map(model)
+        # The door keeps only space 33929; the wall keeps both spaces.
+        door_bounds = [b for b in real[28699] if b[0].id() == 33929]
+        return {28699: door_bounds, 28175: real[28175]}
+
+    monkeypatch.setattr(
+        door_node_module, "build_space_boundary_map", door_plus_wall_map
+    )
+
+    result = _run_door_node(
+        context, ["main:expr:28699"], ["main:expr:33929", "main:expr:32910"], 1
+    )
+
+    # The door's boundaries win: only 33929 matches; the wall-only 32910 is
+    # ignored even though the wall is bounded by it.
+    assert len(result.elements) == 1
+    entry = result.elements[0]
+    assert entry.adjacent_space_ref == "main:expr:33929"
+    assert entry.position == [2.839, 0.971, 0.0]
+    assert result.errors == []
+
+
+def test_space_selection_opening_boundaries_between_door_and_wall(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without door-level boundaries the opening void's boundaries are used."""
+
+    def opening_only_map(model: Any) -> dict[int, list[Any]]:
+        real = build_space_boundary_map(model)
+        # The opening void carries the door's records; door and wall have none.
+        return {28193: real[28699]}
+
+    monkeypatch.setattr(door_node_module, "build_space_boundary_map", opening_only_map)
+
+    result = _run_door_node(
+        context, ["main:expr:28699"], ["main:expr:33929", "main:expr:32910"], 1
+    )
+
+    assert len(result.elements) == 2
+    assert {e.adjacent_space_ref for e in result.elements} == {
+        "main:expr:33929",
+        "main:expr:32910",
+    }
+    assert result.errors == []
+
+
+def test_space_selection_wall_boundary_does_not_fallback_to_wall(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A boundary that only the host wall carries no longer resolves the door:
+    the door and opening void carry no boundary, so the element is reported as
+    an error instead of falling back to the wall."""
+
+    def wall_only_map(model: Any) -> dict[int, list[Any]]:
+        real = build_space_boundary_map(model)
+        # Only the wall carries boundaries; door and opening have none.
+        return {28175: real[28175]}
+
+    monkeypatch.setattr(door_node_module, "build_space_boundary_map", wall_only_map)
+
+    result = _run_door_node(
+        context, ["main:expr:28699"], ["main:expr:33929", "main:expr:32910"], 1
+    )
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "no adjacent space bounds this door"
+    assert error.element_type == "IfcDoor"
+
+
+# =============================================================================
+# DEGENERATE WALL CLIPPING (per-element errors instead of run failures)
+# =============================================================================
+
+
+def _force_needs_clipping(*args: Any, **kwargs: Any) -> Any:
+    """Stand-in for _get_thickness_info that always demands clipping."""
+    return door_node_module.ThicknessInfo(
+        opening_thickness=0.3, wall_thickness=0.2, needs_clipping=True
+    )
+
+
+_THREE_BOTTOM_VERTICES = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 1.0, 0.0]])
+
+
+def _degenerate_clip(*args: Any, **kwargs: Any) -> np.ndarray:
+    """Stand-in for _clip_opening_to_wall_polygon returning 3 vertices."""
+    return _THREE_BOTTOM_VERTICES
+
+
+def test_clip_opening_to_wall_polygon_can_degenerate_to_triangle() -> None:
+    """A wall diamond whose upper-right edge cuts off three corners of the
+    opening square clips the footprint to a single triangle (3 vertices).
+    This is the degeneracy that makes _get_footprint_points raise — the node
+    must report it per element instead of crashing."""
+    wall_bottom = np.array(
+        [
+            [1.05, -0.15, 0.0],
+            [-0.15, 1.05, 0.0],
+            [-1.35, -0.15, 0.0],
+            [-0.15, -1.35, 0.0],
+        ]
+    )
+    opening_bottom = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ]
+    )
+
+    clipped = _clip_opening_to_wall_polygon(opening_bottom, wall_bottom)
+
+    assert len(clipped) == 3
+
+
+def test_side_mode_degenerate_clip_affects_only_affected_door(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Forced degenerate clips turn wall-hosted doors into per-element errors
+    (with the underlying reason) while other doors still resolve."""
+    # Door 28699 fills an opening in wall 28175 (test-model facts above).
+    opening_a = next(
+        rel.RelatingOpeningElement
+        for rel in context.ifc_model.by_type("IfcRelFillsElement")
+        if rel.RelatedBuildingElement is not None
+        and rel.RelatedBuildingElement.id() == 28699
+    )
+    # A second door that also fills an opening, unaffected by the forced clip.
+    door_b = next(
+        rel.RelatedBuildingElement
+        for rel in context.ifc_model.by_type("IfcRelFillsElement")
+        if rel.RelatedBuildingElement is not None
+        and rel.RelatedBuildingElement.id() != 28699
+    )
+
+    # Keep door 28699's host wall; every other opening loses its wall, so
+    # only door 28699 can reach the (forced-degenerate) clip.
+    real_wall_map = build_opening_to_wall_map(context.ifc_model)
+
+    def _fake_build_opening_to_wall_map(_ifc_model: Any) -> dict[int, Any]:
+        return {opening_a.id(): real_wall_map[opening_a.id()]}
+
+    monkeypatch.setattr(
+        door_node_module,
+        "build_opening_to_wall_map",
+        _fake_build_opening_to_wall_map,
+    )
+    monkeypatch.setattr(door_node_module, "_get_thickness_info", _force_needs_clipping)
+    monkeypatch.setattr(
+        door_node_module, "_clip_opening_to_wall_polygon", _degenerate_clip
+    )
+
+    result = _run_door_node(
+        context, ["main:expr:28699", f"main:expr:{door_b.id()}"], None, 1
+    )
+
+    # The wall-hosted door is reported per element with the underlying reason.
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.express_id == "main:expr:28699"
+    assert error.element_type == "IfcDoor"
+    assert error.point_index == 1
+    assert error.error == "footprint points cannot be computed"
+    # The unaffected door still produces its result.
+    assert len(result.elements) == 1
+    assert result.elements[0].express_id == f"main:expr:{door_b.id()}"
+
+
+def test_center_mode_degenerate_clip_emits_per_door_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Center mode (P7) reports a degenerate clip per element instead of
+    failing the run; elements without an opening still resolve."""
+    monkeypatch.setattr(door_node_module, "_get_thickness_info", _force_needs_clipping)
+    monkeypatch.setattr(
+        door_node_module, "_clip_opening_to_wall_polygon", _degenerate_clip
+    )
+
+    # Door 28699 (hosted by wall 28175) hits the degenerate clip; wall 28175
+    # itself has no opening and resolves from its own footprint.
+    result = _run_door_node(context, ["main:expr:28699", "main:expr:28175"], None, 7)
+
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.express_id == "main:expr:28699"
+    assert error.element_type == "IfcDoor"
+    assert error.point_index == 7
+    assert error.error == "footprint points cannot be computed"
+    assert len(result.elements) == 1
+    assert result.elements[0].express_id == "main:expr:28175"
+    assert result.elements[0].element_type == "IfcWall"
+
+
+def test_side_mode_wall_clip_value_error_emits_per_door_error(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host wall whose footprint cannot be clipped (fewer than 4 bottom
+    vertices) is reported per element with the underlying reason."""
+
+    def raising_clip(*args: Any, **kwargs: Any) -> np.ndarray:
+        raise door_node_module._ReasonedError(  # pyright: ignore[reportPrivateUsage]
+            door_node_module._ERROR_WALL_CLIPPING_FAILED,  # pyright: ignore[reportPrivateUsage]
+            "Wall must have at least 4 bottom vertices, got 2",
+        )
+
+    monkeypatch.setattr(door_node_module, "_get_thickness_info", _force_needs_clipping)
+    monkeypatch.setattr(door_node_module, "_clip_opening_to_wall_polygon", raising_clip)
+
+    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.express_id == "main:expr:28699"
+    assert error.error == "wall clipping failed"
+
+
+# =============================================================================
+# GEOMETRIC SIDE RESOLUTION (flipped boundary normals)
+# =============================================================================
+# Model facts (CustomTestModel v3): door 37284 fills opening 37339 in wall
+# 37282, whose two faces lie at y = -4.129 (south) and y = -3.979 (north).
+# Office 46370 touches the opening's SOUTH face; storage room 46419 the NORTH
+# face. The model stores the boundary normals pointing AWAY from the rooms
+# (export anomaly: 18/162 door boundaries), so the normal vote puts the front
+# on the wrong side. With the spaces' meshes in the geometry cache, the
+# geometric resolver (resolve_sides_by_geometry) decides from the spaces' plan
+# footprints instead and corrects the side.
+
+
+def _tessellate_body(model: ifcopenshell.file, express_id: int) -> trimesh.Trimesh:
+    settings = ifcopenshell.geom.settings()
+    settings.set("use-world-coords", True)
+    settings.set("weld-vertices", True)
+    settings.set("context_types", ["Body"])  # pyright: ignore[reportArgumentType]
+    # create_shape's stubbed return is a union without .geometry; binding to Any
+    # mirrors the production helper (see get_element_creation_position_door.py).
+    shape: Any = ifcopenshell.geom.create_shape(
+        settings, model.by_id(express_id), geometry_library=GEOMETRY_LIBRARY
+    )
+    geometry = shape.geometry
+    return reshape_flat(geometry.verts, geometry.faces)
+
+
+@pytest.fixture(scope="module")
+def side_fix_meshes() -> dict[str, trimesh.Trimesh]:
+    """The wall, opening and both spaces' meshes, tessellated once per module."""
+    model = ifcopenshell.open(
+        str(TEST_DATA_DIR / "CustomTestModel-EscapeRouteAnalysis-ZDB-v3.ifc")
+    )
+    return {
+        expr_key("main", express_id): _tessellate_body(model, express_id)
+        for express_id in (37282, 37339, 46370, 46419)
+    }
+
+
+@pytest.fixture
+def side_fix_context(
+    test_model_with_door: ifcopenshell.file,
+    side_fix_meshes: dict[str, trimesh.Trimesh],
+) -> ExecutionContext:
+    return ExecutionContext(
+        ifc_model=test_model_with_door,
+        node_outputs={},
+        geometry_cache=dict(side_fix_meshes),
+    )
+
+
+def test_space_selection_geometry_overrides_flipped_normal_south_space(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """Door 37284 bound to office 46370 (south side): the boundary normal
+    points away from the room, so the normal vote faces north. The geometric
+    resolver decides from the space's footprint and faces south: P1-P4 follow
+    the corner convention (P1 = left corner looking toward the room, P1→P4
+    clockwise from above), P5/P6 the front/back edge midpoints."""
+    cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
+        (1, [0.888, -4.129, 3.4]),
+        (2, [-0.112, -4.129, 3.4]),
+        (3, [-0.112, -3.979, 3.4]),
+        (4, [0.888, -3.979, 3.4]),
+        (5, [0.388, -4.129, 3.4]),
+        (6, [0.388, -3.979, 3.4]),
+    ]
+    for point_index, expected in cases:
+        result = _run_door_node(
+            side_fix_context, ["main:expr:37284"], ["main:expr:46370"], point_index
+        )
+
+        assert len(result.elements) == 1
+        entry = result.elements[0]
+        assert entry.position == expected
+        assert entry.selected_surface == "front"
+        assert entry.adjacent_space_ref == "main:expr:46370"
+        assert entry.rotation is not None
+        assert entry.rotation.rotation_z == 180.0
+
+
+def test_space_selection_geometry_overrides_flipped_normal_north_space(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """The mirror case: storage room 46419 lies on the NORTH side; its
+    boundary normal points away too (south), so the normal vote faces south.
+    The geometric resolver faces north."""
+    cases: list[tuple[Literal[1, 2, 3, 4, 5, 6, 7], list[float]]] = [
+        (1, [-0.112, -3.979, 3.4]),
+        (2, [0.888, -3.979, 3.4]),
+        (3, [0.888, -4.129, 3.4]),
+        (4, [-0.112, -4.129, 3.4]),
+        (5, [0.388, -3.979, 3.4]),
+        (6, [0.388, -4.129, 3.4]),
+    ]
+    for point_index, expected in cases:
+        result = _run_door_node(
+            side_fix_context, ["main:expr:37284"], ["main:expr:46419"], point_index
+        )
+
+        assert len(result.elements) == 1
+        entry = result.elements[0]
+        assert entry.position == expected
+        assert entry.selected_surface == "front"
+        assert entry.adjacent_space_ref == "main:expr:46419"
+        assert entry.rotation is not None
+        assert entry.rotation.rotation_z == 180.0
+
+
+def test_space_selection_two_spaces_opposite_sides_each_emits_an_entry(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """F1 regression: office 46370 (south) and storage 46419 (north) bound
+    together. One inverted boundary normal would previously drop a side before
+    the geometric verdict was consulted (they vote the same sign), or
+    duplicate when both sat on one side. Each resolved side must emit exactly
+    one entry, facing its own matched space, with the two positions on
+    opposite wall faces."""
+    result = _run_door_node(
+        side_fix_context,
+        ["main:expr:37284"],
+        ["main:expr:46370", "main:expr:46419"],
+        1,
+    )
+
+    assert len(result.elements) == 2
+    refs = {entry.adjacent_space_ref for entry in result.elements}
+    assert refs == {"main:expr:46370", "main:expr:46419"}
+    for entry in result.elements:
+        assert entry.selected_surface == "front"
+        assert entry.rotation is not None
+    # One entry on each wall face: south (office, y ≈ -4.129) and north (storage,
+    # y ≈ -3.979).
+    ys = {round(entry.position[1], 3) for entry in result.elements}
+    assert ys == {-4.129, -3.979}
+
+
+def test_secondary_model_door_resolves_its_own_model_maps(
+    test_model_with_door: ifcopenshell.file,
+) -> None:
+    """F2 regression: a door from a secondary model must resolve its opening
+    and host wall in THAT model, not the main one. The maps were built once
+    from ``context.ifc_model`` (main), so a secondary-model door either missed
+    its opening or resolved the wrong (main) entity. Here ``other`` is a copy
+    of the test file with every ``IfcRelFillsElement``/``IfcRelVoidsElement``
+    stripped: door 37284 exists in both models, but only ``main`` still links it
+    to an opening. The node must report the secondary door as having no
+    associated opening, never fall back to the main model's map."""
+    other = ifcopenshell.open(
+        str(TEST_DATA_DIR / "CustomTestModel-EscapeRouteAnalysis-ZDB-v3.ifc")
+    )
+    for rel in other.by_type("IfcRelFillsElement"):
+        other.remove(rel)
+    for rel in other.by_type("IfcRelVoidsElement"):
+        other.remove(rel)
+
+    ctx = ExecutionContext(
+        models={"main": test_model_with_door, "other": other},
+        node_outputs={},
+    )
+
+    # The same door express id is present in both models.
+    main_door = test_model_with_door.by_id(37284)
+    other_door = other.by_id(37284)
+    assert main_door is not None
+    assert other_door is not None
+    assert main_door.is_a("IfcDoor")
+    assert other_door.is_a("IfcDoor")
+
+    # The main-model door still links to its opening, so it resolves.
+    main_result = _run_door_node(ctx, ["main:expr:37284"], None, 1)
+    assert len(main_result.elements) == 1
+
+    # The secondary-model door: its own model has no fills, so no opening.
+    other_result = _run_door_node(ctx, ["other:expr:37284"], None, 1)
+    assert other_result.elements == []
+
+
+def test_space_selection_wall_without_boundaries_stays_silent(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F6.1: a wall with no space boundaries at all stays an intentional
+    silent skip in room-side mode — no result entry and no error entry."""
+
+    def _empty_boundary_map(_model: Any) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(
+        door_node_module, "build_space_boundary_map", _empty_boundary_map
+    )
+
+    result = _run_door_node(context, ["main:expr:28175"], ["main:expr:33929"], 1)
+
+    assert result.elements == []
+    assert result.errors == []
+
+
+@pytest.mark.parametrize(
+    ("express_id", "expected_element_type"),
+    [
+        ("main:expr:28699", "IfcDoor"),
+        ("main:expr:28175", "IfcWall"),
+    ],
+)
+def test_space_selection_non_parallel_space_direction_emits_error(
+    context: ExecutionContext,
+    monkeypatch: pytest.MonkeyPatch,
+    express_id: str,
+    expected_element_type: str,
+) -> None:
+    """F6.2: a resolved room side whose direction is not parallel to the
+    placement's local Y axis is reported as a per-element error instead of a
+    silent skip (door and wall branches share the room-side resolution)."""
+    space = context.ifc_model.by_id(33929)
+
+    def _perpendicular_sides(*args: Any, **kwargs: Any) -> list[tuple[np.ndarray, Any]]:
+        return [(np.array([0.0, 0.0, 1.0]), space)]
+
+    monkeypatch.setattr(
+        door_node_module, "resolve_adjacent_sides", _perpendicular_sides
+    )
+
+    result = _run_door_node(context, [express_id], ["main:expr:33929"], 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "space direction not parallel to opening"
+    assert error.element_type == expected_element_type
+    assert error.point_index == 1

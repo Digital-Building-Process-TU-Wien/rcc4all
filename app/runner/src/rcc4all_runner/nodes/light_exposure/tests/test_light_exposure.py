@@ -2432,7 +2432,13 @@ def real_result(real_pipeline: _RealPipeline) -> LightExposureResult:
 def test_real_model_checks_both_rooms_and_they_pass(
     real_result: LightExposureResult,
 ) -> None:
-    assert real_result.errors == []
+    # The wall-fallback-free opening_surface leaves the unfilled opening 2555
+    # (no filled product, no opening-void boundary) unresolved, so it is
+    # reported instead of resolved via the host wall.
+    assert {error.reference for error in real_result.errors} == {"main:expr:2555"}
+    assert {error.error for error in real_result.errors} == {
+        "no adjacent space bounds this opening"
+    }
     assert real_result.summary_space_count == 2
     assert real_result.summary_passed_count == 2
     assert real_result.summary_failed_count == 0
@@ -2534,7 +2540,8 @@ def test_real_model_caches_export_geometry(
     """The prisms and exposed areas are cached and keyed per opening."""
     context = real_pipeline.context
     result = real_pipeline.result
-    assert result.errors == []
+    # The unfilled opening 2555 has no adjacent space (no wall fallback).
+    assert {error.reference for error in result.errors} == {"main:expr:2555"}
     for opening in result.openings:
         exposed = opening.exposed_area or 0.0
         # Both prisms are always exported.
@@ -2806,7 +2813,12 @@ def test_window_classification_overhang_footprint_reference(
     extents; the two forward wings at 1.6 m and 3.56 m raise distinct levels.
     """
     result = window_classification_pipeline.result
-    assert result.errors == []
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
     by_ref = {opening.express_id: opening for opening in result.openings}
 
     # 1Xqxbw (opening 8088, host Wand-008 8078): the prism reaches 1.6 m past
@@ -2891,7 +2903,12 @@ def test_window_classification_shared_opening_sides_are_attributed_separately(
     each side keeps its own slab.
     """
     result = window_classification_pipeline.result
-    assert result.errors == []
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
 
     # Every sight slab must carry its own adjacent space in its export key —
     # never a shared-opening sibling's space. (Pre-fix, 3394's W02.06 side
@@ -3224,7 +3241,12 @@ def test_wintergarden_integration_connects_and_combines(
 ) -> None:
     """Binding a real space as a wintergarden connects and defers its check."""
     result = wintergarden_pipeline.result
-    assert result.errors == []
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
 
     # The garden (W02.07) element is deferred and combined with its connected
     # room(s); it still fails because the combined footprint vastly exceeds its
@@ -3351,7 +3373,12 @@ def test_wintergarden_garden_pair_fully_obstructed(
 ) -> None:
     """A window between two wintergardens is fully obstructed in both directions."""
     result = two_wintergardens_pipeline.result
-    assert result.errors == []
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
 
     # W02.07 is connected via the W02.01 suite's used connecting openings
     # (#2377/#2394) and is deferred + combined; neither garden counts the shared
@@ -3429,7 +3456,12 @@ def test_wintergarden_unconnected_garden_checked_standalone(
     depth is applied and ``connected_space_refs`` stays empty.
     """
     result = two_wintergardens_pipeline.result
-    assert result.errors == []
+    # The unfilled roof openings 7595 and 8321 have no adjacent space (no wall
+    # fallback), so they are reported as errors.
+    assert {error.reference for error in result.errors} == {
+        "main:expr:7595",
+        "main:expr:8321",
+    }
 
     garden_06 = next(
         element for element in result.elements if _names(element) == ["A.1.1.W02.06"]

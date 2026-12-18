@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 import numpy as np
 import trimesh
+from shapely.geometry.base import BaseGeometry
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.opening_surface._caps import _cap_groups, _CapInfo
@@ -26,12 +27,16 @@ from rcc4all_runner.nodes.opening_surface._models import (
 )
 from rcc4all_runner.nodes.opening_surface._numeric import _face_normals
 from rcc4all_runner.util.references import expr_key
-from rcc4all_runner.util.spaces import resolve_facing_sides
+from rcc4all_runner.util.spaces import (
+    OpeningProbeFrame,
+    resolve_adjacent_sides,
+)
 
 __all__ = [
     "_caps_axis",
     "_caps_mesh",
     "_caps_output",
+    "_caps_probe_frame",
     "_select_cap",
 ]
 
@@ -44,6 +49,7 @@ def _caps_output(
     space_ids: set[int] | None,
     space_surface: SpaceSurface,
     boundaries: list[tuple[Any, np.ndarray]],
+    footprint_cache: dict[tuple[str, int], BaseGeometry | None] | None = None,
 ) -> list[OpeningSurface]:
     """The 'caps' output of one opening; an empty list skips it.
 
@@ -51,6 +57,11 @@ def _caps_output(
     cap faces (``_caps_mesh``). With ``space_ids`` bound, returns one entry per
     matched side, each carrying the cap selected against that side's matched
     space; an opening whose host no given space bounds is skipped (empty list).
+
+    The side each matched space faces comes from the space's own plan footprint
+    when a probe frame is available (:func:`resolve_adjacent_sides`); the
+    boundary normal's vote is the fallback for spaces without a geometric
+    verdict — the boundary normal is not universally reliable.
     """
     caps = resolved.caps
     if caps is None:
@@ -62,10 +73,37 @@ def _caps_output(
         return [_failed(refs, "no cap faces", result_type="caps")]
 
     if space_ids is not None:
+        # No filled product or opening void carries a space boundary: the side
+        # cannot be resolved. Reported as an error (the door node's equivalent
+        # error), distinct from an opening whose boundaries exist but match no
+        # bound space — which is a deliberate silent skip below.
+        if not boundaries:
+            return [
+                _failed(
+                    refs,
+                    "no adjacent space bounds this opening",
+                    result_type="caps",
+                )
+            ]
         axis = _caps_axis(cap_info, caps)
         if axis is None:
             return [_failed(refs, "no planar surfaces", result_type="caps")]
-        sides = resolve_facing_sides(boundaries or [], space_ids, axis)
+        # The probe frame comes from the caps mesh: its centroid is the
+        # opening's mid-thickness centre, and an axis-perpendicular PCA of its
+        # vertices yields the opening's width direction (the more horizontal of
+        # the two in-plane directions). With a frame the space's own plan
+        # footprint decides each side; without one the boundary normal is the
+        # fallback.
+        probe_frame = _caps_probe_frame(caps, axis)
+        sides = resolve_adjacent_sides(
+            context,
+            refs.slug,
+            boundaries,
+            space_ids,
+            axis,
+            probe_frame,
+            footprint_cache,
+        )
         if not sides:
             return []
         # One entry per matched side: with spaces on both sides of the host
@@ -162,6 +200,48 @@ def _caps_axis(cap_info: _CapInfo | None, caps: trimesh.Trimesh) -> np.ndarray |
     if not groups:
         return None
     return normals[groups[0][0]]
+
+
+def _caps_probe_frame(
+    caps: trimesh.Trimesh, axis: np.ndarray
+) -> OpeningProbeFrame | None:
+    """Probe frame for the geometric side resolver, from the caps mesh.
+
+    Returns an :class:`OpeningProbeFrame` or ``None`` when no frame can be
+    derived (degenerate vertices, a vertical axis whose XY probes would
+    collapse, or a directionally degenerate mesh). ``center`` is the caps'
+    vertex centroid — the opening's mid-thickness centre — and ``long_axis``
+    the opening's width direction (an axis-perpendicular PCA of the vertices
+    yields the two in-plane directions, of which the more horizontal one is the
+    width: a door's cap is taller than wide, a window's wider than tall).
+
+    The frame only orients the probe rectangles; the side verdict still comes
+    from the intersection with the space's footprint, so a slightly off frame
+    degrades gracefully.
+    """
+    axis = np.asarray(axis, dtype=np.float64)
+    norm = float(np.linalg.norm(axis))
+    if norm <= 1e-10 or abs(float(axis[2]) / norm) > 1.0 - 1e-9:
+        return None  # degenerate or vertical axis: the XY probes collapse
+    axis = axis / norm
+    vertices = np.asarray(caps.vertices, dtype=np.float64)
+    if len(vertices) < 3:
+        return None
+    center = vertices.mean(axis=0)
+    centered = vertices - center
+    along_axis = centered @ axis
+    in_plane = centered - np.outer(along_axis, axis)
+    _U, _S, Vh = np.linalg.svd(in_plane, full_matrices=False)
+    if Vh.shape[0] < 2 or float(_S[1]) <= 1e-9:
+        return None  # directionally degenerate (e.g. a single flat line)
+    first, second = Vh[0], Vh[1]
+    long_axis = first if abs(float(first[2])) <= abs(float(second[2])) else second
+    along_long = centered @ long_axis
+    half_thickness = float((along_axis.max() - along_axis.min()) / 2.0)
+    half_width = float((along_long.max() - along_long.min()) / 2.0)
+    if half_width <= 1e-9:
+        return None
+    return OpeningProbeFrame(long_axis, center, half_width, half_thickness)
 
 
 def _select_cap(

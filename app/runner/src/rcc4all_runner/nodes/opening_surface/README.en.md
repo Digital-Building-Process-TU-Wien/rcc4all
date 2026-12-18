@@ -78,8 +78,8 @@ curved hosts.
 
 A **bound** **Space express IDs** input activates per-opening cap selection: the
 node reads the opening's `IfcRelSpaceBoundary` records — the boundaries of the
-filled window/door first (`IfcRelFillsElement`), then the opening void, then the
-host wall as the fallback — for the bound spaces and resolves which side they lie
+filled window/door first (`IfcRelFillsElement`), then the opening void; the host
+wall is never consulted — for the bound spaces and resolves which side they lie
 on. An **unbound** input keeps both caps (no selection).
 
 - The cap **facing the matched space** is returned (`selected_surface =
@@ -87,8 +87,11 @@ on. An **unbound** input keeps both caps (no selection).
   (`"back"`).
 - Spaces on **both sides** yield **one entry per side**, each carrying the cap
   selected against its own matched space and that space's reference.
-- Openings whose host is not bounded by any bound space are **skipped**; a bound
-  but **empty** space list matches no host, so every opening is skipped.
+- An opening whose filled product and opening void carry a boundary but that
+  match no bound space is **skipped**; an opening with no boundary on product or
+  opening void is reported with `"no adjacent space bounds this opening"`. A
+  bound but **empty** space list matches no opening, so every opening is
+  skipped.
 - Space selection requires `output_type = "caps"`; with any other output type
   every opening reports `"space selection requires output type 'caps'"`.
 
@@ -130,7 +133,8 @@ measure a positive volume.
 - Openings are collected from the input elements themselves, not from parts of
   decomposed elements.
 - Adjacent-space selection reads the opening's `IfcRelSpaceBoundary` records
-  (the filled window/door first, then the opening void, then the host wall).
-  Openings whose boundaries match no bound space cannot resolve a side; with
-  spaces bound, they are skipped. Only planar boundary surfaces (`IfcPlane`
-  bases) are evaluated.
+  (the filled window/door first, then the opening void; the host wall is never
+  consulted). An opening whose boundaries match no bound space cannot resolve a
+  side; with spaces bound, it is skipped. An opening with no boundary on product
+  or opening void is reported as an error. Only planar boundary surfaces
+  (`IfcPlane` bases) are evaluated.

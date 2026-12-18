@@ -182,7 +182,10 @@ async def light_exposure(
             errors.append(LightExposureError(reference=reference, error=error))
 
     for opening in inputs.openings:
-        if opening.adjacent_space_ref is None:
+        # A failure entry (an opening_surface error, e.g. a cap failure or an
+        # opening with no adjacent space boundary) carries no adjacent space;
+        # it is surfaced via add_error below, not a hard configuration error.
+        if opening.error is None and opening.adjacent_space_ref is None:
             raise ValueError(
                 "light_exposure requires openings from an opening_surface run with "
                 "bound spaces: an entry has no adjacent_space_ref."
