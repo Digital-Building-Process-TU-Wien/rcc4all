@@ -45,7 +45,6 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 | Name | Type | Default | Description |
 |------|------|---------|-------------|
 | `point_index` | `1-7` | `7` | Which footprint point to return: 1-4 = corners (P1 = left corner of the front side as seen looking along the front direction, then clockwise), 5-6 = midpoints, 7 = center point. P1-P6 require at least 4 bottom vertices. Point 7 is independent of the space input: exactly one entry per element. |
-| `space_surface` | `"facing_space"` | `"facing_space"` | Deprecated compatibility field — the points always describe the side facing the matched adjacent space. The former "opposite" option was removed; legacy workflows carrying it fail validation until re-saved from the editor. Inert when the space input is unbound or point_index is 7 (center mode). |
 
 ## Inputs
 
@@ -70,7 +69,7 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 | `point_index` | `int` | Which point was returned (1-7). P1-P6 require at least 4 bottom vertices. |
 | `position` | `list[float]` | World coordinates `[x, y, z]` in meters at bottom elevation (rounded to 3 decimals). |
 | `rotation` | `ElementRotation \| None` | Euler rotation angles (X°, Y°, Z°) in degrees (0-360). None if placement not available. |
-| `selected_surface` | `"front" \| "back" \| None` | Which footprint side the point describes with space selection active: always `front` (the side facing this entry's matched adjacent space); `back` is legacy and no longer emitted. None without space selection. |
+| `selected_surface` | `"front" \| None` | Which footprint side the point describes with space selection active: always `front` (the side facing this entry's matched adjacent space). None without space selection. |
 | `adjacent_space_ref` | `str \| None` | Qualified reference of the matched adjacent space that selected this entry's side. None without space selection. |
 
 ## ElementRotation Structure
@@ -88,7 +87,7 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 | `express_id` | `str` | The qualified element reference (`<slug>:expr:<id>`) that could not be processed. |
 | `element_type` | `str \| None` | IFC entity type when the element could be resolved; None for unknown references. |
 | `point_index` | `int` | The requested footprint point (1-7). |
-| `error` | `str` | Why the element was skipped: `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `no adjacent space bounds this door` (space-side resolution), `door direction not parallel to opening` (default door-placement split), `no tessellatable geometry`, `fewer than 4 bottom vertices` or `no object placement`. Wall-clipping and footprint failures carry the underlying reason, e.g. `footprint points need at least 4 bottom vertices, got 3`. |
+| `error` | `str` | Fixed failure reason: `invalid element reference`, `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `no adjacent space bounds this door` (space-side resolution), `door direction not parallel to opening` (default door-placement split), `space direction not parallel to opening` (room-side resolution), `no tessellatable geometry`, `fewer than 4 bottom vertices`, `no object placement`, `degenerate footprint`, `wall clipping failed`, `footprint points cannot be computed` or `geometry processing failed`. |
 
 ## Example
 
@@ -156,7 +155,8 @@ match no bound space stays an intentional silent skip.
   mode (P7) ignores the space input entirely.
 - The side is only flipped when it is unambiguous: the facing direction must
   run parallel to the opening's local Y axis (the opening direction).
-  Otherwise the element is skipped rather than guessed.
+  Otherwise the element is reported as a per-element error
+  (`space direction not parallel to opening`) rather than guessed.
 
 Typical wiring: an `ifc_element_filter` with
 `IfcDoor` (or `IfcWall`) feeds **Express IDs**, and a second `ifc_element_filter`
@@ -183,7 +183,7 @@ selection is skipped entirely. The steps below describe the side-point path:
 ## Notes
 
 - All express IDs in the input list are processed
-- **Error reporting:** elements that cannot be processed are reported in `errors` (with a reason) and omitted from `elements`: unknown references, unsupported element types (side modes), doors without associated openings, doors with no space boundary at door or opening level (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (boundaries exist but no matching bound space) remains an intentional silent skip. A degenerate wall clip (fewer than 4 resulting bottom vertices) or a host wall that cannot be clipped is reported per element with the underlying reason instead of failing the entire run
+- **Error reporting:** elements that cannot be processed are reported in `errors` (with a fixed reason) and omitted from `elements`: invalid element references (`invalid element reference`), unknown references (`element not found`), unsupported element types (side modes), doors without associated openings, doors with no space boundary at door or opening level (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (boundaries exist but no matching bound space) remains an intentional silent skip, and a wall without any space boundary stays a silent skip in room mode too. A non-parallel resolved room direction is reported as `space direction not parallel to opening`. Degenerate wall clipping is reported per element as `wall clipping failed`, footprint vertex extraction failures as `footprint points cannot be computed` or `degenerate footprint`, and unexpected geometry resolution errors as `geometry processing failed`, instead of failing the entire run
 - **P1-P6:** Require at least 4 bottom vertices
 - **P7:** Available for all elements with geometry (including openings with 3 bottom vertices). A door whose hosting opening degenerates to fewer than 4 bottom vertices during wall-clipping is still a per-element error, even in center mode
 - **Geometry fallback:** If tessellation fails for every context type, P1–P6 are derived from the world-axis-aligned bounding-box rectangle — an approximation for rotated elements; P7 (bbox center) stays correct for centrally symmetric shapes

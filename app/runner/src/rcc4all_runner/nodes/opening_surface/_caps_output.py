@@ -28,8 +28,8 @@ from rcc4all_runner.nodes.opening_surface._models import (
 from rcc4all_runner.nodes.opening_surface._numeric import _face_normals
 from rcc4all_runner.util.references import expr_key
 from rcc4all_runner.util.spaces import (
-    resolve_facing_sides,
-    resolve_sides_by_geometry,
+    OpeningProbeFrame,
+    resolve_adjacent_sides,
 )
 
 __all__ = [
@@ -59,9 +59,9 @@ def _caps_output(
     space; an opening whose host no given space bounds is skipped (empty list).
 
     The side each matched space faces comes from the space's own plan footprint
-    (:func:`resolve_sides_by_geometry`) when it has a geometric verdict; the
-    boundary normal's vote (:func:`resolve_facing_sides`) is the fallback for
-    spaces without one — the boundary normal is not universally reliable.
+    when a probe frame is available (:func:`resolve_adjacent_sides`); the
+    boundary normal's vote is the fallback for spaces without a geometric
+    verdict — the boundary normal is not universally reliable.
     """
     caps = resolved.caps
     if caps is None:
@@ -88,46 +88,31 @@ def _caps_output(
         axis = _caps_axis(cap_info, caps)
         if axis is None:
             return [_failed(refs, "no planar surfaces", result_type="caps")]
-        sides = resolve_facing_sides(boundaries, space_ids, axis)
+        # The probe frame comes from the caps mesh: its centroid is the
+        # opening's mid-thickness centre, and an axis-perpendicular PCA of its
+        # vertices yields the opening's width direction (the more horizontal of
+        # the two in-plane directions). With a frame the space's own plan
+        # footprint decides each side; without one the boundary normal is the
+        # fallback.
+        probe_frame = _caps_probe_frame(caps, axis)
+        sides = resolve_adjacent_sides(
+            context,
+            refs.slug,
+            boundaries,
+            space_ids,
+            axis,
+            probe_frame,
+            footprint_cache,
+        )
         if not sides:
             return []
-        # Geometric side verdicts override the boundary normal's vote per
-        # space; spaces without a verdict (no cached mesh, ambiguous probes)
-        # keep the normal-based side. The probe frame comes from the caps
-        # mesh: its centroid is the opening's mid-thickness centre, and an
-        # axis-perpendicular PCA of its vertices yields the opening's width
-        # direction (the more horizontal of the two in-plane directions).
-        probe_frame = _caps_probe_frame(caps, axis)
-        geometric: dict[int, np.ndarray] = {}
-        if probe_frame is not None:
-            center, long_axis, half_width, half_thickness = probe_frame
-            geometric = resolve_sides_by_geometry(
-                context,
-                refs.slug,
-                boundaries,
-                space_ids,
-                axis,
-                long_axis,
-                center,
-                half_width,
-                half_thickness,
-                footprint_cache,
-            )
         # One entry per matched side: with spaces on both sides of the host
         # each side emits its own entry, carrying the cap selected against
         # that side's matched space. A side whose selection is empty is
         # skipped; if no side yields a cap the opening is reported failed.
         selected_sides: list[OpeningSurface] = []
         used_object_ids: set[str] = set()
-        decided: set[int] = set()
         for direction, space in sides:
-            space_id = space.id()
-            if space_id not in decided and space_id in geometric:
-                # The space's own geometry overrides the boundary normal's
-                # vote. Each space is decided once: a pathological space
-                # bounding both sides keeps its normal-based sides.
-                direction = geometric[space_id]
-                decided.add(space_id)
             selected, side = _select_cap(caps, direction, space_surface)
             if selected is None:
                 continue
@@ -219,21 +204,16 @@ def _caps_axis(cap_info: _CapInfo | None, caps: trimesh.Trimesh) -> np.ndarray |
 
 def _caps_probe_frame(
     caps: trimesh.Trimesh, axis: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, float, float] | None:
+) -> OpeningProbeFrame | None:
     """Probe frame for the geometric side resolver, from the caps mesh.
 
-    Returns ``(center, long_axis, half_width, half_thickness)`` or ``None``
-    when no frame can be derived (degenerate vertices, a vertical axis whose
-    XY probes would collapse, or a directionally degenerate mesh):
-
-    - ``center``: the caps' vertex centroid — the opening's mid-thickness
-      centre (the caps mesh carries both cap faces, symmetric about it);
-    - ``long_axis``: the opening's width direction — an axis-perpendicular PCA
-      of the vertices yields the two in-plane directions, of which the more
-      horizontal one is the width (a door's cap is taller than wide, a
-      window's wider than tall);
-    - ``half_width`` / ``half_thickness``: half the vertex extents along
-      ``long_axis`` and ``axis``.
+    Returns an :class:`OpeningProbeFrame` or ``None`` when no frame can be
+    derived (degenerate vertices, a vertical axis whose XY probes would
+    collapse, or a directionally degenerate mesh). ``center`` is the caps'
+    vertex centroid — the opening's mid-thickness centre — and ``long_axis``
+    the opening's width direction (an axis-perpendicular PCA of the vertices
+    yields the two in-plane directions, of which the more horizontal one is the
+    width: a door's cap is taller than wide, a window's wider than tall).
 
     The frame only orients the probe rectangles; the side verdict still comes
     from the intersection with the space's footprint, so a slightly off frame
@@ -261,7 +241,7 @@ def _caps_probe_frame(
     half_width = float((along_long.max() - along_long.min()) / 2.0)
     if half_width <= 1e-9:
         return None
-    return center, long_axis, half_width, half_thickness
+    return OpeningProbeFrame(long_axis, center, half_width, half_thickness)
 
 
 def _select_cap(

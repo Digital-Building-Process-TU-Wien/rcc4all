@@ -9,13 +9,15 @@ import ifcopenshell
 import numpy as np
 import pytest
 import trimesh
+from ifcopenshell.util.placement import get_local_placement
 from shapely.geometry import Polygon
 
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.util.spaces import (
-    _placement_matrix,  # pyright: ignore[reportPrivateUsage]
+    OpeningProbeFrame,
     bound_space_ids_by_slug,
     build_space_boundary_map,
+    resolve_adjacent_sides,
     resolve_facing_sides,
     resolve_sides_by_geometry,
 )
@@ -86,18 +88,24 @@ class _FakeLocalPlacement:
         self.PlacementRelTo = None
         self.RelativePlacement = _FakeAxis2Placement3D(ratios)
 
-    def is_a(self, name: str) -> bool:
-        return name == "IfcLocalPlacement"
+    def is_a(self, name: str | None = None) -> bool | str:
+        return "IfcLocalPlacement" if name is None else name == "IfcLocalPlacement"
 
 
 class _FakeAxis2Placement3D:
-    def __init__(self, ratios: list[float]) -> None:
+    def __init__(
+        self,
+        ratios: list[float] | None = None,
+        axis_ratios: list[float] | None = None,
+    ) -> None:
         self.Location = _FakePoint([0.0, 0.0, 0.0])
-        self.Axis = _FakeDirection([0.0, 0.0, 1.0])
-        self.RefDirection = _FakeDirection(ratios)
+        # Axis and RefDirection are optional in an IfcAxis2Placement3D; a None
+        # stands for "defaulted by the resolver" (global +Z / local +X).
+        self.Axis = None if axis_ratios is None else _FakeDirection(axis_ratios)
+        self.RefDirection = None if ratios is None else _FakeDirection(ratios)
 
-    def is_a(self, name: str) -> bool:
-        return name == "IfcAxis2Placement3D"
+    def is_a(self, name: str | None = None) -> bool | str:
+        return "IfcAxis2Placement3D" if name is None else name == "IfcAxis2Placement3D"
 
 
 class _FakeAxis2Placement2D:
@@ -107,8 +115,8 @@ class _FakeAxis2Placement2D:
         self.Location = _FakePoint([0.0, 0.0])
         self.RefDirection = None if ratios is None else _FakeDirection(ratios)
 
-    def is_a(self, name: str) -> bool:
-        return name == "IfcAxis2Placement2D"
+    def is_a(self, name: str | None = None) -> bool | str:
+        return "IfcAxis2Placement2D" if name is None else name == "IfcAxis2Placement2D"
 
 
 class _FakeLocalPlacement2D:
@@ -116,8 +124,8 @@ class _FakeLocalPlacement2D:
         self.PlacementRelTo = None
         self.RelativePlacement = _FakeAxis2Placement2D(ratios)
 
-    def is_a(self, name: str) -> bool:
-        return name == "IfcLocalPlacement"
+    def is_a(self, name: str | None = None) -> bool | str:
+        return "IfcLocalPlacement" if name is None else name == "IfcLocalPlacement"
 
 
 class _FakeElement:
@@ -166,13 +174,13 @@ def _boundary(
     )
 
 
-# --- _placement_matrix ----------------------------------------------------------
+# --- local placement matrix -------------------------------------------------
 
 
 def test_placement_matrix_axis2placement3d_rotates_local_x() -> None:
     """An IfcAxis2Placement3D maps local +X onto the given RefDirection."""
     placement = _FakeLocalPlacement([0.0, 1.0, 0.0])
-    matrix = _placement_matrix(placement)
+    matrix = get_local_placement(placement)
     assert matrix.shape == (4, 4)
     np.testing.assert_array_almost_equal(matrix[3], [0, 0, 0, 1])
     # Local +X (1,0,0) should map onto RefDirection (0,1,0): first column = [0, 1, 0].
@@ -188,7 +196,7 @@ def test_placement_matrix_axis2placement2d_is_not_identity() -> None:
     onto +Y while Z stays global.
     """
     placement = _FakeLocalPlacement2D([0.0, 1.0])
-    matrix = _placement_matrix(placement)
+    matrix = get_local_placement(placement)
     assert matrix.shape == (4, 4)
     # Not the identity fallback.
     assert not np.allclose(matrix, np.eye(4))
@@ -201,16 +209,29 @@ def test_placement_matrix_axis2placement2d_is_not_identity() -> None:
 def test_placement_matrix_axis2placement2d_defaults_to_identity_rotation() -> None:
     """A 2D placement without RefDirection rotates by 0 (local X = world +X)."""
     placement = _FakeLocalPlacement2D(None)
-    matrix = _placement_matrix(placement)
+    matrix = get_local_placement(placement)
     np.testing.assert_array_almost_equal(matrix[:3, :3], np.eye(3))
     np.testing.assert_array_almost_equal(matrix[3], [0, 0, 0, 1])
 
 
 def test_placement_matrix_none_returns_identity() -> None:
     """A missing placement yields the 4x4 identity."""
-    matrix = _placement_matrix(None)
+    matrix = get_local_placement(None)
     assert matrix.shape == (4, 4)
     np.testing.assert_array_almost_equal(matrix, np.eye(4))
+
+
+def test_placement_matrix_axis2placement3d_none_axis_and_refdirection() -> None:
+    """F4 regression: an ``IfcAxis2Placement3D`` may omit ``Axis`` and
+    ``RefDirection`` (both optional in IFC). The hand-rolled matrix dereferenced
+    the bare ``None`` (``AttributeError``); the ifcopenshell resolver defaults
+    them to global +Z and local +X and yields a valid matrix instead."""
+    placement = _FakeLocalPlacement(None)
+    matrix = get_local_placement(placement)
+    assert matrix.shape == (4, 4)
+    # Rotation is the identity (z=+Z, x=+X), location the origin.
+    np.testing.assert_array_almost_equal(matrix[:3, :3], np.eye(3))
+    np.testing.assert_array_almost_equal(matrix[3], [0, 0, 0, 1])
 
 
 # --- build_space_boundary_map ---------------------------------------------------
@@ -600,3 +621,57 @@ def test_geometry_side_footprint_cache_memoises() -> None:
         cache,
     )
     np.testing.assert_allclose(verdict[20], [1.0, 0.0, 0.0], atol=1e-9)
+
+
+def test_adjacent_sides_same_side_opposite_normals_yields_one_entry() -> None:
+    """F1 regression: two spaces on the SAME side of the host whose boundary
+    normals are stored with opposite signs (one pointing away). A normal-vote
+    dedup that runs before the geometric verdict would emit two entries on the
+    same physical side (or drop one); deduplicating by the *resolved* side
+    collapses them to exactly one."""
+    context = _space_context(
+        (20, _box_mesh(0.3, 3.0, -1.0, 1.0)),
+        (21, _box_mesh(0.3, 3.0, -2.0, 2.0)),
+    )
+    boundaries = [
+        (_FakeSpace(20), np.array([1.0, 0.0, 0.0])),
+        (_FakeSpace(21), np.array([-1.0, 0.0, 0.0])),  # opposite sign, same body
+    ]
+    frame = OpeningProbeFrame(
+        _PROBE_LONG_AXIS, _PROBE_CENTER, _PROBE_HALF_WIDTH, _PROBE_HALF_THICKNESS
+    )
+
+    sides = resolve_adjacent_sides(
+        context, "main", boundaries, {20, 21}, _PROBE_AXIS, frame
+    )
+
+    assert len(sides) == 1
+    np.testing.assert_allclose(sides[0][0], [1.0, 0.0, 0.0], atol=1e-9)
+    assert sides[0][1].id() == 20
+
+
+def test_adjacent_sides_opposite_sides_each_emits_an_entry() -> None:
+    """F1 regression: two spaces on OPPOSITE sides with one flanking normal
+    inverted. The old ordering dropped the geometrically-verdict side entirely
+    before it could override the wrong normal vote; ``resolve_adjacent_sides``
+    keeps one entry per resolved side."""
+    context = _space_context(
+        (20, _box_mesh(0.3, 3.0, -1.0, 1.0)),  # +X
+        (21, _box_mesh(-3.0, -0.3, -1.0, 1.0)),  # -X
+    )
+    boundaries = [
+        (_FakeSpace(20), np.array([1.0, 0.0, 0.0])),
+        (_FakeSpace(21), np.array([1.0, 0.0, 0.0])),  # away-from-room stored normal
+    ]
+    frame = OpeningProbeFrame(
+        _PROBE_LONG_AXIS, _PROBE_CENTER, _PROBE_HALF_WIDTH, _PROBE_HALF_THICKNESS
+    )
+
+    sides = resolve_adjacent_sides(
+        context, "main", boundaries, {20, 21}, _PROBE_AXIS, frame
+    )
+
+    assert len(sides) == 2
+    by_space = {side[1].id(): side[0] for side in sides}
+    np.testing.assert_allclose(by_space[20], [1.0, 0.0, 0.0], atol=1e-9)
+    np.testing.assert_allclose(by_space[21], [-1.0, 0.0, 0.0], atol=1e-9)

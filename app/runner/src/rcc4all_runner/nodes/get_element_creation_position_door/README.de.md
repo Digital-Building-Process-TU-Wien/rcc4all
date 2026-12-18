@@ -45,7 +45,6 @@ Werden **Raum-Express-IDs** gebunden, beschreiben die Punkte die Seite, die dem 
 | Name | Typ | Standard | Beschreibung |
 |------|-----|----------|--------------|
 | `point_index` | `1-7` | `7` | Welcher Fußpunkt zurückgegeben werden soll: 1-4 = Eckpunkte (P1 = linke Ecke der Vorderseite aus Sicht entlang der Vorderachse, dann im Uhrzeigersinn), 5-6 = Mittelpunkte, 7 = Zentrumspunkt. P1-P6 erfordern mindestens 4 Bottom-Vertices. Punkt 7 ist unabhängig vom Raum-Eingang: genau ein Eintrag pro Element. |
-| `space_surface` | `"facing_space"` | `"facing_space"` | Veraltet — Kompatibilitätsfeld: Die Punkte beschreiben immer die Seite, die dem zugeordneten angrenzenden Raum zugewandt ist. Die frühere Option "opposite" wurde entfernt; Alt-Workflows, die sie tragen, scheitern an der Validierung, bis sie im Editor neu gespeichert werden. Ohne Wirkung bei ungebundenem Raum-Eingang oder point_index 7 (Center-Modus). |
 
 ## Eingänge
 
@@ -70,7 +69,7 @@ Werden **Raum-Express-IDs** gebunden, beschreiben die Punkte die Seite, die dem 
 | `point_index` | `int` | Welcher Punkt zurückgegeben wurde (1-7). P1-P6 erfordern mindestens 4 Bottom-Vertices. |
 | `position` | `list[float]` | Weltkoordinaten `[x, y, z]` in Metern auf Bodenhöhe (auf 3 Dezimalstellen gerundet). |
 | `rotation` | `ElementRotation \| None` | Euler-Rotationswinkel (X°, Y°, Z°) in Grad (0-360). None wenn Placement nicht verfügbar. |
-| `selected_surface` | `"front" \| "back" \| None` | Welche Grundflächenseite der Punkt bei aktiver Raumauswahl beschreibt: immer `front` (die Seite, die dem zugeordneten angrenzenden Raum dieses Eintrags zugewandt ist); `back` ist veraltet und wird nicht mehr emittiert. Ohne Raumauswahl `null`. |
+| `selected_surface` | `"front" \| None` | Welche Grundflächenseite der Punkt bei aktiver Raumauswahl beschreibt: immer `front` (die Seite, die dem zugeordneten angrenzenden Raum dieses Eintrags zugewandt ist). Ohne Raumauswahl `null`. |
 | `adjacent_space_ref` | `str \| None` | Qualifizierte Referenz des zugeordneten angrenzenden Raums, der die Seite dieses Eintrags gewählt hat. Ohne Raumauswahl `null`. |
 
 ## Auswahl des angrenzenden Raums
@@ -82,7 +81,7 @@ Türen ermitteln ihre Seite über eine **Quellen-Kaskade**: zuerst die `IfcRelSp
 - P1/P2/P5 beschreiben immer die Seite, die dem zugeordneten Raum zugewandt ist (P3/P4/P6 die gegenüberliegende Seite); die frühere Option `space_surface = "opposite"` wurde entfernt. P7 (Centroid) bewegt sich nie — und ist vollständig unabhängig vom Raum-Eingang: Der Center-Modus liefert immer genau einen Eintrag pro Element, ohne Filtern oder Duplizierung pro Seite.
 - Räume auf **beiden Seiten** des Bauteils ergeben **zwei Einträge**, einen pro Seite (nur P1–P6): Jeder beschreibt die Punkte, die seinem eigenen Raum zugewandt sind (`adjacent_space_ref` nennt ihn) — bei `point_index = 1` liegt also ein Eintrag auf jeder Wandseite. Wer Elemente zählt, sollte nach `express_id` deduplizieren.
 - Elemente, deren Bauteil von keinem gebundenen Raum begrenzt wird, werden **übersprungen** (nur P1–P6): kein Ergebniseintrag, kein Zähler. Eine gebundene, aber **leere** Raumliste begrenzt kein Bauteil, daher wird jedes Element übersprungen und das Ergebnis ist leer. Der Center-Modus (P7) ignoriert den Raum-Eingang vollständig.
-- Die Seite wird nur gedreht, wenn sie eindeutig ist: Die Raumrichtung muss parallel zur lokalen Y-Achse der Öffnung (der Öffnungsrichtung) verlaufen. Andernfalls wird das Element übersprungen, statt zu raten.
+- Die Seite wird nur gedreht, wenn sie eindeutig ist: Die Raumrichtung muss parallel zur lokalen Y-Achse der Öffnung (der Öffnungsrichtung) verlaufen. Andernfalls wird das Element als Pro-Element-Fehler (`space direction not parallel to opening`) gemeldet, statt zu raten.
 
 Typische Verschaltung: Ein `ifc_element_filter` mit `IfcDoor` (oder `IfcWall`) speist die **Express-IDs**, ein zweiter `ifc_element_filter` mit `IfcSpace` — z. B. alle Räume eines Brandabschnitts — speist die **Raum-Express-IDs**.
 
@@ -101,7 +100,7 @@ Typische Verschaltung: Ein `ifc_element_filter` mit `IfcDoor` (oder `IfcWall`) s
 | `express_id` | `str` | Die qualifizierte Referenz (`<slug>:expr:<id>`), die nicht verarbeitet werden konnte. |
 | `element_type` | `str \| None` | IFC-Entitätstyp, wenn das Element aufgelöst werden konnte; `null` bei unbekannten Referenzen. |
 | `point_index` | `int` | Der angeforderte Fußpunkt (1-7). |
-| `error` | `str` | Grund des Überspringens: `element not found`, `unsupported element type` (Seitenmodi akzeptieren nur Türen und Wände), `door has no associated opening`, `no adjacent space bounds this door` (Raumseiten-Auflösung), `door direction not parallel to opening` (Standard-Tür-Platzierungs-Split), `no tessellatable geometry`, `fewer than 4 bottom vertices` oder `no object placement`. Wand-Clipping- und Fußpunkt-Fehler führen den zugrundeliegenden Grund mit sich, z.B. `footprint points need at least 4 bottom vertices, got 3`. |
+| `error` | `str` | Fester Fehlergrund: `invalid element reference`, `element not found`, `unsupported element type` (Seitenmodi akzeptieren nur Türen und Wände), `door has no associated opening`, `no adjacent space bounds this door` (Raumseiten-Auflösung), `door direction not parallel to opening` (Standard-Tür-Platzierungs-Split), `space direction not parallel to opening` (Raumseiten-Auflösung), `no tessellatable geometry`, `fewer than 4 bottom vertices`, `no object placement`, `degenerate footprint`, `wall clipping failed`, `footprint points cannot be computed` oder `geometry processing failed`. |
 
 ## Beispiel
 
@@ -159,7 +158,7 @@ beschreiben den Seitenpunkt-Pfad:
 ## Hinweise
 
 - Alle Express-IDs in der Eingabeliste werden verarbeitet
-- **Fehlermeldung:** Elemente, die nicht verarbeitet werden können, werden in `errors` (mit Grund) gemeldet und aus `elements` ausgeschlossen: unbekannte Referenzen, nicht unterstützte Elementtypen (Seitenmodi), Türen ohne zugehörige Öffnung, Türen ohne Space-Boundary auf Tür-/Öffnungs-Ebene (Raummodus), fehlende tessellierbare Geometrie, weniger als 4 Bottom-Vertices oder fehlendes Placement. Der Raumseiten-Filter (Boundaries vorhanden, aber kein matchender gebundener Raum) bleibt ein intentionaler stiller Skip. Ein degeneriertes Wand-Clipping (weniger als 4 resultierende Bottom-Vertices) oder eine Host-Wand, die nicht geclippt werden kann, wird pro Element mit dem zugrundeliegenden Grund gemeldet, statt den gesamten Lauf abzubrechen
+- **Fehlermeldung:** Elemente, die nicht verarbeitet werden können, werden in `errors` (mit festem Grund) gemeldet und aus `elements` ausgeschlossen: ungültige Elementreferenzen (`invalid element reference`), unbekannte Referenzen (`element not found`), nicht unterstützte Elementtypen (Seitenmodi), Türen ohne zugehörige Öffnung, Türen ohne Space-Boundary auf Tür-/Öffnungs-Ebene (Raummodus), fehlende tessellierbare Geometrie, weniger als 4 Bottom-Vertices oder fehlendes Placement. Der Raumseiten-Filter (Boundaries vorhanden, aber kein matchender gebundener Raum) bleibt ein intentionaler stiller Skip; auch eine Wand ohne jegliche Space-Boundaries im Raummodus bleibt ein stiller Skip. Eine nicht-parallele Raumrichtung wird als `space direction not parallel to opening` gemeldet. Degeneriertes Wand-Clipping wird pro Element als `wall clipping failed` gemeldet, Fußpunkt-Extraktionsfehler als `footprint points cannot be computed` oder `degenerate footprint` und unerwartete Geometrie-Auflösungsfehler als `geometry processing failed`, statt den gesamten Lauf abzubrechen
 - **P1-P6:** Erfordern mindestens 4 Bottom-Vertices
 - **P7:** Verfügbar für alle Elemente mit Geometrie (auch Öffnungen mit 3 Bottom-Vertices). Eine Tür, deren Öffnung beim Wand-Clip auf weniger als 4 Bottom-Vertices degeneriert, bleibt auch im Center-Modus ein Fehler pro Element
 - **Geometrie-Fallback:** Scheitert die Tessellierung für alle Kontexttypen, werden P1–P6 aus dem achsenparallel umschlossenen Bounding-Box-Rechteck abgeleitet — eine Näherung für rotierte Elemente; P7 (BBox-Zentrum) bleibt für zentriersymmetrische Shapes korrekt

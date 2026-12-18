@@ -82,36 +82,12 @@ function isSidePointDisabled(index: number): boolean {
   return props.mode === 'center' && index !== 7
 }
 
-function getPointClass(index: number) {
-  if (props.selectedPointIndex === index) {
-    return 'fill-blue-500 stroke-blue-700 stroke-2'
-  }
-  if (hoveredIndex.value === index) {
-    return 'fill-blue-300 stroke-blue-500 stroke-1'
-  }
-  if (isSidePointDisabled(index)) {
-    return 'fill-slate-300 stroke-slate-400 stroke-1'
-  }
-  return 'fill-slate-400 stroke-slate-600 stroke-1'
-}
-
-function getLabelClass(index: number) {
-  if (props.selectedPointIndex === index) {
-    return 'fill-blue-700 font-bold'
-  }
-  if (isSidePointDisabled(index)) {
-    return 'fill-slate-400'
-  }
-  return 'fill-slate-600'
-}
-
 // An inert (non-interactive) illustration has no hover/click and de-emphasizes
-// the group so it never captures pointer events or shows a cursor.
-function getPointGroupClass(index: number): string {
-  if (!props.interactive) {
-    return 'pointer-events-none'
-  }
-  return isSidePointDisabled(index) ? 'pointer-events-none' : 'cursor-pointer'
+// the group so it never captures pointer events or shows a cursor. The point
+// fill/stroke and label classes are applied inline in the template (Tailwind
+// classes belong in the template, not the script).
+function isPointGroupInert(index: number) {
+  return !props.interactive || isSidePointDisabled(index)
 }
 
 function onPointEnter(index: number) {
@@ -201,11 +177,11 @@ const viewBox = computed(() => (props.mode === 'room_side' ? '0 0 240 300' : '0 
         <!-- X-Achse: in Wandraichtung, +X von P7 zu P2 -->
         <line x1="120" y1="165" x2="200" y2="165" class="stroke-slate-400 stroke-2" />
         <polygon points="207,165 200,161 200,169" class="fill-slate-400" />
-        <text x="212" y="168" class="fill-slate-500 font-semibold text-[9px]">X</text>
+        <text x="212" y="168" class="fill-slate-500 font-semibold text-xs">X</text>
         <!-- Y-Achse: in Öffnungsrichtung zur Blattseite, +Y von P7 nach oben -->
         <line x1="120" y1="165" x2="120" y2="103" class="stroke-slate-400 stroke-2" />
         <polygon points="120,96 116,103 124,103" class="fill-slate-400" />
-        <text x="127" y="100" class="fill-slate-500 font-semibold text-[9px]">Y</text>
+        <text x="127" y="100" class="fill-slate-500 font-semibold text-xs">Y</text>
       </g>
 
       <!-- Türblatt + Schwenkbogen (im Raum-Modus zugunsten der Zonen weggelassen) -->
@@ -225,18 +201,18 @@ const viewBox = computed(() => (props.mode === 'room_side' ? '0 0 240 300' : '0 
 
       <!-- Seiten-Labels -->
       <template v-if="mode === 'door_side'">
-        <text x="120" y="10" text-anchor="middle" class="fill-slate-500 text-[9px] uppercase">
+        <text x="120" y="10" text-anchor="middle" class="fill-slate-500 text-xs uppercase">
           {{ t('node.getElementCreationPositionDoor.diagram.leafSide') }}
         </text>
-        <text x="120" y="213" text-anchor="middle" class="fill-slate-500 text-[9px] uppercase">
+        <text x="120" y="213" text-anchor="middle" class="fill-slate-500 text-xs uppercase">
           {{ t('node.getElementCreationPositionDoor.diagram.oppositeSide') }}
         </text>
       </template>
       <template v-else-if="mode === 'center'">
-        <text x="120" y="10" text-anchor="middle" class="fill-slate-400 text-[9px] uppercase opacity-60">
+        <text x="120" y="10" text-anchor="middle" class="fill-slate-400 text-xs uppercase opacity-60">
           {{ t('node.getElementCreationPositionDoor.diagram.front') }}
         </text>
-        <text x="120" y="213" text-anchor="middle" class="fill-slate-400 text-[9px] uppercase opacity-60">
+        <text x="120" y="213" text-anchor="middle" class="fill-slate-400 text-xs uppercase opacity-60">
           {{ t('node.getElementCreationPositionDoor.diagram.back') }}
         </text>
       </template>
@@ -246,7 +222,7 @@ const viewBox = computed(() => (props.mode === 'room_side' ? '0 0 240 300' : '0 
       <g
         v-for="index in [1, 2, 3, 4, 5, 6, 7]"
         :key="index"
-        :class="getPointGroupClass(index)"
+        :class="isPointGroupInert(index) ? 'pointer-events-none' : 'cursor-pointer'"
         :role="interactive ? 'button' : undefined"
         :aria-label="interactive ? `P${index}` : undefined"
         :aria-disabled="interactive ? (isSidePointDisabled(index) || undefined) : undefined"
@@ -267,14 +243,28 @@ const viewBox = computed(() => (props.mode === 'room_side' ? '0 0 240 300' : '0 
           :cy="getPoint(index).y"
           :r="index === 7 ? 10 : 6"
           class="transition-all"
-          :class="getPointClass(index)"
+          :class="
+            selectedPointIndex === index
+              ? 'fill-blue-500 stroke-blue-700 stroke-2'
+              : hoveredIndex === index
+                ? 'fill-blue-300 stroke-blue-500 stroke-1'
+                : isSidePointDisabled(index)
+                  ? 'fill-slate-300 stroke-slate-400 stroke-1'
+                  : 'fill-slate-400 stroke-slate-600 stroke-1'
+          "
         />
         <text
           :x="getPoint(index).x"
           :y="getPoint(index).y - (index === 7 ? 15 : 10)"
           text-anchor="middle"
-          class="text-[10px] font-semibold pointer-events-none"
-          :class="getLabelClass(index)"
+          class="text-xs font-semibold pointer-events-none"
+          :class="
+            selectedPointIndex === index
+              ? 'fill-blue-700 font-bold'
+              : isSidePointDisabled(index)
+                ? 'fill-slate-400'
+                : 'fill-slate-600'
+          "
         >
           P{{ index }}
         </text>
@@ -282,7 +272,7 @@ const viewBox = computed(() => (props.mode === 'room_side' ? '0 0 240 300' : '0 
     </svg>
     <p
       v-if="caption"
-      class="mt-2 text-center text-[10px] text-slate-500 uppercase tracking-wide"
+      class="mt-2 text-center text-xs text-slate-500 uppercase tracking-wide"
     >
       {{ caption }}
     </p>

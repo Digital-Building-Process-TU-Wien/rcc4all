@@ -140,7 +140,6 @@ function usesTargetPortHandles(node: StoredNode | undefined): boolean {
   return name === 'subworkflow'
     || name === 'subworkflow_output'
     || name === 'opening_surface'
-    || name === 'get_element_creation_position_door'
 }
 
 /**

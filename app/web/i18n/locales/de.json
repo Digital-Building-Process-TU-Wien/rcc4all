@@ -290,16 +290,20 @@
       "emptyResultCenterHint": "Keine Elemente im Ergebnis. Mögliche Ursache: Keines der ausgewählten Elemente hat eine tessellierbare Geometrie.",
       "errorsLabel": "Fehler",
       "errorReasons": {
+        "invalidReference": "Ungültige Elementreferenz.",
         "elementNotFound": "Element konnte nicht aufgelöst werden.",
         "unsupportedElementType": "Nicht unterstützter Elementtyp im Seitenmodus (nur Türen und Wände).",
         "doorWithoutOpening": "Tür hat keine zugehörige Öffnung.",
+        "doorDirectionNotParallel": "Die Tür-Richtung ist nicht parallel zur Öffnung.",
+        "spaceDirectionNotParallel": "Die Raumrichtung ist nicht parallel zur Öffnung.",
         "noAdjacentSpace": "Keine Space-Boundary auf Tür- oder Öffnungs-Ebene - die Seite kann nicht aufgelöst werden.",
         "noTessellatableGeometry": "Keine tessellierbare Geometrie vorhanden.",
         "fewerThan4BottomVertices": "Weniger als 4 Boden-Vertices - Fußpunkte können nicht berechnet werden.",
         "noObjectPlacement": "Kein Object Placement vorhanden.",
         "degenerateFootprint": "Degenerierter Footprint - die Boden-Vertices erstrecken sich nicht über beide Seiten der Front-Achse.",
         "wallClipFailed": "Die Host-Wand kann nicht geclippt werden - sie benötigt mindestens 4 Boden-Vertices.",
-        "footprintVertices": "Fußpunkte können nicht berechnet werden - die geclippte Öffnungsgeometrie ist degeneriert."
+        "footprintVertices": "Fußpunkte können nicht berechnet werden - die geclippte Öffnungsgeometrie ist degeneriert.",
+        "geometryProcessingFailed": "Geometrieverarbeitung fehlgeschlagen."
       },
       "adjacentSpaceLabel": "Angrenzender Raum",
       "p7Center": "P7 - Zentrum (Centroid)",

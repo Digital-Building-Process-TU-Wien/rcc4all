@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import type { SchemaNodeType } from '~/schemas'
 import InputBindingRow from '~/components/nodes/InputBindingRow.vue'
-import { useScopedNode } from '~/composables/useScopedNode'
-import { useFlowStore } from '~/stores/flow'
 import { splitReference } from '~/utils/workflow-bindings'
 import FootprintDiagram from './FootprintDiagram.vue'
 
@@ -29,21 +27,16 @@ const store = useFlowStore()
 const { t } = useI18n()
 
 if (!node.value.data.settings) {
-  node.value.data.settings = { point_index: 7, space_surface: 'facing_space' }
-}
-else if (node.value.data.settings.space_surface === undefined) {
-  // Workflows saved before the space_surface setting existed omit the field;
-  // materialize the runner default.
-  node.value.data.settings.space_surface = 'facing_space'
+  node.value.data.settings = { point_index: 7 }
 }
 
-// The "opposite" footprint side was removed from the runner schema: the points
-// are room-anchored now (P1/P2/P5 always describe the space-facing side), so
-// "opposite" no longer exists as an option and the runner rejects legacy data
-// carrying it. This guard migrates such workflows to facing_space when the
-// node opens in the editor. Midpoints (5 <-> 6) map exactly; the corner remap
-// is best-effort — after the convention change, preserving the exact corner is
-// no longer geometry-independent.
+// The unused `space_surface` setting was removed from the runner contract (its
+// only value was the inert 'facing_space'; the former 'opposite' option is
+// gone). Legacy workflows may still carry the field, so strip it on load and
+// remap the old 'opposite' point selection to the room-anchored convention.
+// Midpoints (5 <-> 6) map exactly; the corner remap is best-effort — after the
+// convention change, preserving the exact corner is no longer geometry-
+// independent.
 const OPPOSITE_TO_FACING: Record<1 | 2 | 3 | 4 | 5 | 6 | 7, 1 | 2 | 3 | 4 | 5 | 6 | 7> = {
   1: 4,
   2: 3,
@@ -53,14 +46,16 @@ const OPPOSITE_TO_FACING: Record<1 | 2 | 3 | 4 | 5 | 6 | 7, 1 | 2 | 3 | 4 | 5 | 
   6: 5,
   7: 7,
 }
-
-// Cast: the generated type only knows 'facing_space' now, but legacy data may
-// still carry 'opposite' until it is re-saved from the editor.
-const surface = node.value.data.settings.space_surface as string | undefined
-if (surface === 'opposite') {
-  node.value.data.settings.point_index = OPPOSITE_TO_FACING[node.value.data.settings.point_index ?? 7]
-  node.value.data.settings.space_surface = 'facing_space'
+// Cast: the generated settings type no longer knows space_surface, but legacy
+// data may still carry it until the workflow is re-saved from the editor.
+const settings = node.value.data.settings as {
+  point_index?: 1 | 2 | 3 | 4 | 5 | 6 | 7
+  space_surface?: string
 }
+if (settings.space_surface === 'opposite') {
+  settings.point_index = OPPOSITE_TO_FACING[settings.point_index ?? 7]
+}
+delete settings.space_surface
 
 // --- Selection mode -------------------------------------------------------
 // The mode is derived from existing node data: P7 means center, P1-P6 mean a
@@ -115,11 +110,11 @@ function handleModeChange(event: Event) {
   }
 }
 
-const modes: { value: SelectionMode, label: string }[] = [
+const modes = computed<{ value: SelectionMode, label: string }[]>(() => [
   { value: 'center', label: t('node.getElementCreationPositionDoor.modeCenter') },
   { value: 'door_side', label: t('node.getElementCreationPositionDoor.modeDoorSide') },
   { value: 'room_side', label: t('node.getElementCreationPositionDoor.modeRoomSide') },
-]
+])
 
 // --- Warnings ---------------------------------------------------------------
 
@@ -167,40 +162,25 @@ const isEmptyResult = computed(() => hasResult.value && resultElements.value.len
 const resultErrors = computed(() => node.value.data.result?.errors ?? [])
 
 const ERROR_REASON_KEYS: Record<string, string> = {
+  'invalid element reference': 'node.getElementCreationPositionDoor.errorReasons.invalidReference',
   'element not found': 'node.getElementCreationPositionDoor.errorReasons.elementNotFound',
   'unsupported element type': 'node.getElementCreationPositionDoor.errorReasons.unsupportedElementType',
   'door has no associated opening': 'node.getElementCreationPositionDoor.errorReasons.doorWithoutOpening',
+  'door direction not parallel to opening': 'node.getElementCreationPositionDoor.errorReasons.doorDirectionNotParallel',
+  'space direction not parallel to opening': 'node.getElementCreationPositionDoor.errorReasons.spaceDirectionNotParallel',
   'no adjacent space bounds this door': 'node.getElementCreationPositionDoor.errorReasons.noAdjacentSpace',
   'no tessellatable geometry': 'node.getElementCreationPositionDoor.errorReasons.noTessellatableGeometry',
   'fewer than 4 bottom vertices': 'node.getElementCreationPositionDoor.errorReasons.fewerThan4BottomVertices',
   'no object placement': 'node.getElementCreationPositionDoor.errorReasons.noObjectPlacement',
+  'degenerate footprint': 'node.getElementCreationPositionDoor.errorReasons.degenerateFootprint',
+  'wall clipping failed': 'node.getElementCreationPositionDoor.errorReasons.wallClipFailed',
+  'footprint points cannot be computed': 'node.getElementCreationPositionDoor.errorReasons.footprintVertices',
+  'geometry processing failed': 'node.getElementCreationPositionDoor.errorReasons.geometryProcessingFailed',
 }
 
-// Dynamic reasons (str(exc) from the runner) carry per-element counts and
-// vary in wording; map them by prefix to a generic localized message
-// instead of showing raw English. Most specific prefix first.
-const ERROR_REASON_PREFIXES: [string, string][] = [
-  [
-    'degenerate footprint',
-    'node.getElementCreationPositionDoor.errorReasons.degenerateFootprint',
-  ],
-  [
-    'Wall must have at least 4 bottom vertices',
-    'node.getElementCreationPositionDoor.errorReasons.wallClipFailed',
-  ],
-  [
-    'footprint points',
-    'node.getElementCreationPositionDoor.errorReasons.footprintVertices',
-  ],
-]
-
 function errorReason(error: string): string {
-  const exact = ERROR_REASON_KEYS[error]
-  if (exact) {
-    return t(exact)
-  }
-  const prefix = ERROR_REASON_PREFIXES.find(([text]) => error.startsWith(text))
-  return prefix ? t(prefix[1]) : error
+  const key = ERROR_REASON_KEYS[error]
+  return key ? t(key) : error
 }
 </script>
 
@@ -226,7 +206,7 @@ function errorReason(error: string): string {
 
     <!-- Auswahlmodus -->
     <div class="flex flex-col gap-1">
-      <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">
+      <label class="text-xs text-slate-500 font-semibold uppercase tracking-tight">
         {{ t('node.getElementCreationPositionDoor.modeLabel') }}
       </label>
       <select
@@ -281,7 +261,7 @@ function errorReason(error: string): string {
 
     <!-- Fehler -->
     <div v-if="resultErrors.length" class="flex flex-col gap-1">
-      <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">
+      <label class="text-xs text-slate-500 font-semibold uppercase tracking-tight">
         {{ t('node.getElementCreationPositionDoor.errorsLabel') }}
       </label>
       <div
@@ -299,7 +279,7 @@ function errorReason(error: string): string {
 
     <!-- Punkt-Auswahl (interaktives Diagramm) -->
     <div class="flex flex-col gap-1">
-      <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">
+      <label class="text-xs text-slate-500 font-semibold uppercase tracking-tight">
         {{ t('node.getElementCreationPositionDoor.choosePoint') }}
       </label>
       <!-- Im Türseiten-Modus zusätzlich die gespiegelte Ansicht: gleiche Öffnung,
@@ -333,7 +313,7 @@ function errorReason(error: string): string {
 
     <!-- Ergebnis-Vorschau -->
     <div class="border-t border-slate-200 pt-3 flex flex-col gap-2">
-      <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">
+      <label class="text-xs text-slate-500 font-semibold uppercase tracking-tight">
         {{ t('node.getElementCreationPositionDoor.resultLabel') }}
       </label>
 

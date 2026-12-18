@@ -248,7 +248,7 @@ def test_get_element_creation_position_door_malformed_reference_errors_per_eleme
     assert len(result.errors) == 2
     assert all(error.element_type is None for error in result.errors)
     for error in result.errors:
-        assert error.error  # a non-empty reason is recorded
+        assert error.error == "invalid element reference"
     assert [error.express_id for error in result.errors] == [
         "main:expr:abc",
         "gen:12345",
@@ -1312,9 +1312,9 @@ def test_center_mode_ignores_bound_space(context: ExecutionContext) -> None:
 
 
 def test_space_surface_opposite_is_rejected() -> None:
-    """The removed 'opposite' option fails validation loudly instead of
-    silently returning wrong-side points; re-save the workflow from the
-    editor to migrate it."""
+    """The removed 'opposite' option (and the whole now-dead space_surface
+    field) fails validation loudly instead of silently returning wrong-side
+    points; re-save the workflow from the editor to migrate it."""
     with pytest.raises(ValidationError, match="space_surface"):
         GetElementCreationPositionDoorSettings.model_validate(
             {"point_index": 1, "space_surface": "opposite"}
@@ -1512,7 +1512,7 @@ def test_door_axis_parallel_guard(monkeypatch: pytest.MonkeyPatch) -> None:
         m[0:3, 1] = np.asarray(placement, dtype=np.float64)
         return m
 
-    monkeypatch.setattr(door_node_module, "_placement_matrix", _fake_placement_matrix)
+    monkeypatch.setattr(door_node_module, "get_local_placement", _fake_placement_matrix)
 
     class _Fake:
         def __init__(self, vec: tuple[float, float, float]) -> None:
@@ -1542,12 +1542,21 @@ def test_door_axis_parallel_guard(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_center_position_door_without_opening_falls_back_to_own_geometry(
-    context: ExecutionContext,
+    test_model_with_door: ifcopenshell.file,
 ) -> None:
     """A door without a resolvable opening uses its own footprint centroid
-    instead of being skipped."""
-    door = context.ifc_model.by_type("IfcDoor")[0]
-    position = _center_position(door, context.ifc_model, "main", None, {}, {})
+    instead of being skipped.
+
+    The maps are now built per model (F2), so the "no opening" case is set up
+    for real: the door's ``IfcRelFillsElement`` is stripped from a fresh copy of
+    the file, leaving a door whose own model's door->opening map omits it.
+    """
+    door = test_model_with_door.by_type("IfcDoor")[0]
+    for rel in list(test_model_with_door.by_type("IfcRelFillsElement")):
+        if rel.RelatedBuildingElement == door:
+            test_model_with_door.remove(rel)
+
+    position = _center_position(door, test_model_with_door, "main", None, {})
 
     assert position == _get_element_centroid(door)
 
@@ -1885,7 +1894,7 @@ def test_side_mode_degenerate_clip_affects_only_affected_door(
     assert error.express_id == "main:expr:28699"
     assert error.element_type == "IfcDoor"
     assert error.point_index == 1
-    assert error.error == "footprint points need at least 4 bottom vertices, got 3"
+    assert error.error == "footprint points cannot be computed"
     # The unaffected door still produces its result.
     assert len(result.elements) == 1
     assert result.elements[0].express_id == f"main:expr:{door_b.id()}"
@@ -1910,7 +1919,7 @@ def test_center_mode_degenerate_clip_emits_per_door_error(
     assert error.express_id == "main:expr:28699"
     assert error.element_type == "IfcDoor"
     assert error.point_index == 7
-    assert error.error == "footprint points need at least 4 bottom vertices, got 3"
+    assert error.error == "footprint points cannot be computed"
     assert len(result.elements) == 1
     assert result.elements[0].express_id == "main:expr:28175"
     assert result.elements[0].element_type == "IfcWall"
@@ -1923,7 +1932,10 @@ def test_side_mode_wall_clip_value_error_emits_per_door_error(
     vertices) is reported per element with the underlying reason."""
 
     def raising_clip(*args: Any, **kwargs: Any) -> np.ndarray:
-        raise ValueError("Wall must have at least 4 bottom vertices, got 2")
+        raise door_node_module._ReasonedError(  # pyright: ignore[reportPrivateUsage]
+            door_node_module._ERROR_WALL_CLIPPING_FAILED,  # pyright: ignore[reportPrivateUsage]
+            "Wall must have at least 4 bottom vertices, got 2",
+        )
 
     monkeypatch.setattr(door_node_module, "_get_thickness_info", _force_needs_clipping)
     monkeypatch.setattr(door_node_module, "_clip_opening_to_wall_polygon", raising_clip)
@@ -1934,7 +1946,7 @@ def test_side_mode_wall_clip_value_error_emits_per_door_error(
     assert len(result.errors) == 1
     error = result.errors[0]
     assert error.express_id == "main:expr:28699"
-    assert error.error == "Wall must have at least 4 bottom vertices, got 2"
+    assert error.error == "wall clipping failed"
 
 
 # =============================================================================
@@ -2044,3 +2056,126 @@ def test_space_selection_geometry_overrides_flipped_normal_north_space(
         assert entry.adjacent_space_ref == "main:expr:46419"
         assert entry.rotation is not None
         assert entry.rotation.rotation_z == 180.0
+
+
+def test_space_selection_two_spaces_opposite_sides_each_emits_an_entry(
+    side_fix_context: ExecutionContext,
+) -> None:
+    """F1 regression: office 46370 (south) and storage 46419 (north) bound
+    together. One inverted boundary normal would previously drop a side before
+    the geometric verdict was consulted (they vote the same sign), or
+    duplicate when both sat on one side. Each resolved side must emit exactly
+    one entry, facing its own matched space, with the two positions on
+    opposite wall faces."""
+    result = _run_door_node(
+        side_fix_context,
+        ["main:expr:37284"],
+        ["main:expr:46370", "main:expr:46419"],
+        1,
+    )
+
+    assert len(result.elements) == 2
+    refs = {entry.adjacent_space_ref for entry in result.elements}
+    assert refs == {"main:expr:46370", "main:expr:46419"}
+    for entry in result.elements:
+        assert entry.selected_surface == "front"
+        assert entry.rotation is not None
+    # One entry on each wall face: south (office, y ≈ -4.129) and north (storage,
+    # y ≈ -3.979).
+    ys = {round(entry.position[1], 3) for entry in result.elements}
+    assert ys == {-4.129, -3.979}
+
+
+def test_secondary_model_door_resolves_its_own_model_maps(
+    test_model_with_door: ifcopenshell.file,
+) -> None:
+    """F2 regression: a door from a secondary model must resolve its opening
+    and host wall in THAT model, not the main one. The maps were built once
+    from ``context.ifc_model`` (main), so a secondary-model door either missed
+    its opening or resolved the wrong (main) entity. Here ``other`` is a copy
+    of the test file with every ``IfcRelFillsElement``/``IfcRelVoidsElement``
+    stripped: door 37284 exists in both models, but only ``main`` still links it
+    to an opening. The node must report the secondary door as having no
+    associated opening, never fall back to the main model's map."""
+    other = ifcopenshell.open(
+        str(TEST_DATA_DIR / "CustomTestModel-EscapeRouteAnalysis-ZDB-v3.ifc")
+    )
+    for rel in other.by_type("IfcRelFillsElement"):
+        other.remove(rel)
+    for rel in other.by_type("IfcRelVoidsElement"):
+        other.remove(rel)
+
+    ctx = ExecutionContext(
+        models={"main": test_model_with_door, "other": other},
+        node_outputs={},
+    )
+
+    # The same door express id is present in both models.
+    main_door = test_model_with_door.by_id(37284)
+    other_door = other.by_id(37284)
+    assert main_door is not None
+    assert other_door is not None
+    assert main_door.is_a("IfcDoor")
+    assert other_door.is_a("IfcDoor")
+
+    # The main-model door still links to its opening, so it resolves.
+    main_result = _run_door_node(ctx, ["main:expr:37284"], None, 1)
+    assert len(main_result.elements) == 1
+
+    # The secondary-model door: its own model has no fills, so no opening.
+    other_result = _run_door_node(ctx, ["other:expr:37284"], None, 1)
+    assert other_result.elements == []
+
+
+def test_space_selection_wall_without_boundaries_stays_silent(
+    context: ExecutionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F6.1: a wall with no space boundaries at all stays an intentional
+    silent skip in room-side mode — no result entry and no error entry."""
+
+    def _empty_boundary_map(_model: Any) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(
+        door_node_module, "build_space_boundary_map", _empty_boundary_map
+    )
+
+    result = _run_door_node(context, ["main:expr:28175"], ["main:expr:33929"], 1)
+
+    assert result.elements == []
+    assert result.errors == []
+
+
+@pytest.mark.parametrize(
+    ("express_id", "expected_element_type"),
+    [
+        ("main:expr:28699", "IfcDoor"),
+        ("main:expr:28175", "IfcWall"),
+    ],
+)
+def test_space_selection_non_parallel_space_direction_emits_error(
+    context: ExecutionContext,
+    monkeypatch: pytest.MonkeyPatch,
+    express_id: str,
+    expected_element_type: str,
+) -> None:
+    """F6.2: a resolved room side whose direction is not parallel to the
+    placement's local Y axis is reported as a per-element error instead of a
+    silent skip (door and wall branches share the room-side resolution)."""
+    space = context.ifc_model.by_id(33929)
+
+    def _perpendicular_sides(*args: Any, **kwargs: Any) -> list[tuple[np.ndarray, Any]]:
+        return [(np.array([0.0, 0.0, 1.0]), space)]
+
+    monkeypatch.setattr(
+        door_node_module, "resolve_adjacent_sides", _perpendicular_sides
+    )
+
+    result = _run_door_node(context, [express_id], ["main:expr:33929"], 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "space direction not parallel to opening"
+    assert error.element_type == expected_element_type
+    assert error.point_index == 1

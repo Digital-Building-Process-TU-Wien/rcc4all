@@ -7,9 +7,9 @@ resolve which side of a host (a wall's two faces, an opening's two caps) the
 given spaces lie on and select their geometry accordingly.
 
 The boundary normal is not universally reliable — some exports store it
-pointing *away* from the space — so `resolve_sides_by_geometry` determines the
-side from the space's own plan footprint instead; `resolve_facing_sides`
-(normal-based) remains the fallback for spaces without a geometry verdict.
+pointing *away* from the space — so `resolve_adjacent_sides` determines the
+side from the space's own plan footprint first, falling back to the normal
+(:func:`resolve_facing_sides`) only for spaces without a geometry verdict.
 
 Rooms are a separate concern: `merge_rooms` groups a set of seed spaces into
 rooms by union-find, expanding through *open* boundaries and volume overlap so
@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 import trimesh
 import trimesh.boolean
+from ifcopenshell.util.placement import get_local_placement
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
@@ -208,6 +209,100 @@ def resolve_sides_by_geometry(
     return sides
 
 
+@dataclass(frozen=True)
+class OpeningProbeFrame:
+    """The opening's placement frame for geometric side probing.
+
+    Bundles the values that place the two probe rectangles used by
+    :func:`resolve_sides_by_geometry` / :func:`resolve_adjacent_sides` relative
+    to the opening:
+
+    - ``long_axis``: the opening's width direction (unit vector);
+    - ``center``: the opening's mid-thickness centre;
+    - ``half_width`` / ``half_thickness``: half the extents along ``long_axis``
+      and the side ``axis``.
+    """
+
+    long_axis: np.ndarray
+    center: np.ndarray
+    half_width: float
+    half_thickness: float
+
+
+def resolve_adjacent_sides(
+    context: ExecutionContext,
+    slug: str,
+    boundaries: list[tuple[Any, np.ndarray]],
+    space_ids: set[int],
+    axis: np.ndarray,
+    frame: OpeningProbeFrame | None = None,
+    footprint_cache: dict[tuple[str, int], BaseGeometry | None] | None = None,
+) -> list[tuple[np.ndarray, Any]]:
+    """The ``(direction, space)`` per matched side of the host along ``axis``.
+
+    This is the single entry point for side resolution: it combines the two
+    stages that were previously split (a normal-based vote and a geometric
+    probe) and deduplicates **by the resolved side afterwards**. That ordering
+    is what keeps a side from being dropped before the geometric verdict is
+    consulted (an inverted boundary normal makes two opposite-side spaces vote
+    the same sign) and from being emitted twice (two same-side spaces with
+    opposite normals collapse onto one side).
+
+    For each candidate space (a ``boundaries`` entry whose id is in
+    ``space_ids``), in first-boundary order:
+
+    - a geometric verdict from :func:`resolve_sides_by_geometry` wins when the
+      space's plan footprint lies decisively on one side (a space that is
+      ambiguous or has no cached mesh yields no verdict);
+    - otherwise the boundary normal's vote decides, but only when the normal
+      runs parallel to ``axis`` (``|dot| > SPACE_PARALLEL_COS``); a perpendicular
+      boundary (the host's end face or top) never selects a side.
+
+    Spaces are grouped by resolved side; one entry per side is kept (the first
+    space in model order is the representative), so both the entry order and
+    the representatives stay deterministic. ``direction`` is the unit vector
+    pointing from the host toward that side.
+    """
+    axis = np.asarray(axis, dtype=np.float64)
+    axis_length = float(np.linalg.norm(axis))
+    if axis_length <= 1e-10:
+        return []
+    axis = axis / axis_length
+
+    geometric: dict[int, np.ndarray] = {}
+    if frame is not None:
+        geometric = resolve_sides_by_geometry(
+            context,
+            slug,
+            boundaries,
+            space_ids,
+            axis,
+            frame.long_axis,
+            frame.center,
+            frame.half_width,
+            frame.half_thickness,
+            footprint_cache,
+        )
+
+    sides: dict[int, tuple[np.ndarray, Any]] = {}
+    for space, normal in boundaries:
+        space_id = space.id()
+        if space_id not in space_ids:
+            continue
+        if space_id in geometric:
+            direction = geometric[space_id]
+        else:
+            dot = float(np.asarray(normal, dtype=np.float64) @ axis)
+            if abs(dot) <= SPACE_PARALLEL_COS:
+                continue
+            direction = axis if dot > 0.0 else -axis
+        # Deduplicate by the resolved side, not by the raw normal sign.
+        side_sign = 1 if float(np.asarray(direction) @ axis) > 0.0 else -1
+        if side_sign not in sides:
+            sides[side_sign] = (direction, space)
+    return list(sides.values())
+
+
 def _space_footprint(
     context: ExecutionContext,
     slug: str,
@@ -367,7 +462,7 @@ def _boundary_world_normal(rel: Any, space: Any) -> np.ndarray | None:
 
     placement = getattr(space, "ObjectPlacement", None)
     if placement is not None:
-        rotated = _placement_matrix(placement)[:3, :3] @ normal
+        rotated = get_local_placement(placement)[:3, :3] @ normal
         rotated_length = float(np.linalg.norm(rotated))
         if rotated_length <= 1e-10:
             return None
@@ -389,89 +484,6 @@ def _plane_basis(surface: Any) -> Any | None:
     if basis is not None and basis.is_a("IfcPlane"):
         return basis
     return None
-
-
-def _placement_matrix(placement: Any) -> np.ndarray:
-    """The full 4x4 world matrix of a placement hierarchy.
-
-    Single source of truth for placement-matrix math (the door node's former
-    ``_get_placement_matrix`` was folded in here). Both IFC ``IfcAxis2Placement3D``
-    and ``IfcAxis2Placement2D`` relative placements are resolved, so a 2D-placed
-    element yields a real transform instead of an identity fallback.
-    """
-    if not placement:
-        return np.identity(4)
-
-    if placement.is_a("IfcLocalPlacement"):
-        parent_matrix = _placement_matrix(placement.PlacementRelTo)
-
-        relative = placement.RelativePlacement
-        if not relative:
-            return parent_matrix
-
-        if relative.is_a("IfcAxis2Placement3D"):
-            return parent_matrix @ _axis2placement3d_matrix(relative)
-
-        if relative.is_a("IfcAxis2Placement2D"):
-            return parent_matrix @ _axis2placement2d_matrix(relative)
-
-    return np.identity(4)
-
-
-def _axis2placement3d_matrix(relative: Any) -> np.ndarray:
-    """Local 4x4 matrix of an ``IfcAxis2Placement3D``.
-
-    Local X = ``RefDirection`` (normalized), local Z = ``Axis`` (normalized),
-    local Y = Z x X. Translation is the placement's ``Location``.
-    """
-    coords = list(relative.Location.Coordinates)
-    ref_dir = np.array(list(relative.RefDirection.DirectionRatios))
-    axis = np.array(list(relative.Axis.DirectionRatios))
-
-    x_axis = ref_dir / np.linalg.norm(ref_dir)
-    z_axis = axis / np.linalg.norm(axis)
-    y_axis = np.cross(z_axis, x_axis)
-
-    return np.array(
-        [
-            [x_axis[0], y_axis[0], z_axis[0], coords[0]],
-            [x_axis[1], y_axis[1], z_axis[1], coords[1]],
-            [x_axis[2], y_axis[2], z_axis[2], coords[2]],
-            [0, 0, 0, 1],
-        ]
-    )
-
-
-def _axis2placement2d_matrix(relative: Any) -> np.ndarray:
-    """Local 4x4 matrix of an ``IfcAxis2Placement2D``.
-
-    The placement lives in the XY plane: local X = ``RefDirection`` (default
-    ``[1,0]``), local Y runs 90° counter-clockwise in the plane, local Z is
-    global +Z. Translation uses the 2D ``Location`` with an implied Z of 0.
-    """
-    coords = list(relative.Location.Coordinates)
-    loc_x = coords[0] if len(coords) > 0 else 0.0
-    loc_y = coords[1] if len(coords) > 1 else 0.0
-
-    ref_dir = relative.RefDirection
-    if ref_dir is not None and len(ref_dir.DirectionRatios) >= 2:
-        x_axis = np.array([ref_dir.DirectionRatios[0], ref_dir.DirectionRatios[1], 0.0])
-        x_norm = float(np.linalg.norm(x_axis))
-        x_axis = x_axis / x_norm if x_norm > 0 else np.array([1.0, 0.0, 0.0])
-    else:
-        x_axis = np.array([1.0, 0.0, 0.0])
-
-    z_axis = np.array([0.0, 0.0, 1.0])
-    y_axis = np.cross(z_axis, x_axis)
-
-    return np.array(
-        [
-            [x_axis[0], y_axis[0], z_axis[0], loc_x],
-            [x_axis[1], y_axis[1], z_axis[1], loc_y],
-            [x_axis[2], y_axis[2], z_axis[2], 0.0],
-            [0, 0, 0, 1],
-        ]
-    )
 
 
 # --- room merging -------------------------------------------------------------------
@@ -548,7 +560,7 @@ def _boundary_plane(
     point = np.array(list(location.Coordinates), dtype=np.float64)
     placement = getattr(space, "ObjectPlacement", None)
     if placement is not None:
-        matrix = _placement_matrix(placement)
+        matrix = get_local_placement(placement)
         point = (matrix @ np.append(point, 1.0))[:3]
         rotated = matrix[:3, :3] @ normal
         rotated_length = float(np.linalg.norm(rotated))
@@ -774,12 +786,14 @@ __all__ = [
     "BOUNDARY_ORIGIN_TOLERANCE",
     "SPACE_PARALLEL_COS",
     "VOLUME_MERGE_TOLERANCE",
+    "OpeningProbeFrame",
     "Room",
     "SpaceEntry",
     "bound_space_ids_by_slug",
     "build_space_boundary_map",
     "merge_rooms",
     "opening_space_boundaries",
+    "resolve_adjacent_sides",
     "resolve_facing_sides",
     "resolve_sides_by_geometry",
 ]
