@@ -16,6 +16,7 @@ export const COMPARISON_METHOD_OPTIONS: Array<{ value: ComparisonMethod, labelKe
   { value: 'less_than_upper', labelKey: 'node.tiltOfComponents.comparisonLessUpper' },
   { value: 'inside_interval', labelKey: 'node.tiltOfComponents.comparisonInsideInterval' },
   { value: 'outside_interval', labelKey: 'node.tiltOfComponents.comparisonOutsideInterval' },
+  { value: 'exact_value', labelKey: 'node.tiltOfComponents.comparisonExactValue' },
 ]
 
 export function requiresLowerLimit(method: ComparisonMethod | undefined): boolean {
@@ -28,4 +29,8 @@ export function requiresUpperLimit(method: ComparisonMethod | undefined): boolea
 
 export function requiresInterval(method: ComparisonMethod | undefined): boolean {
   return method === 'inside_interval' || method === 'outside_interval'
+}
+
+export function requiresExactValue(method: ComparisonMethod | undefined): boolean {
+  return method === 'exact_value'
 }

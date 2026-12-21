@@ -25,6 +25,7 @@ ComparisonMethod = Literal[
     "less_than_upper",
     "inside_interval",
     "outside_interval",
+    "exact_value",
 ]
 
 _DEG = 180.0 / math.pi
@@ -68,7 +69,8 @@ class TiltOfComponentsSettings(NodeModel):
         description=(
             "How the measured tilt is checked against the limits. "
             "'greater_than_lower' / 'less_than_upper' use the single lower / upper "
-            "limit; 'inside_interval' / 'outside_interval' use the interval barriers."
+            "limit; 'inside_interval' / 'outside_interval' use the interval barriers; "
+            "'exact_value' uses the exact value."
         ),
     )
     lower_limit: FiniteFloat = Field(
@@ -94,6 +96,15 @@ class TiltOfComponentsSettings(NodeModel):
         ge=0,
         title="Interval upper (°)",
         description="Upper barrier used for inside_interval / outside_interval.",
+    )
+    exact_value: FiniteFloat = Field(
+        default=0.0,
+        ge=0,
+        title="Exact value (°)",
+        description=(
+            "Target value used by exact_value. The tilt is flagged when it deviates "
+            "from this value by more than the tolerance."
+        ),
     )
     horizontal_separation_angle: FiniteFloat = Field(
         default=5.0,
@@ -1391,6 +1402,8 @@ def _expected_text(settings: TiltOfComponentsSettings) -> str:
         return f"less than or equal to {_format(settings.lower_limit)}"
     if settings.comparison_method == "less_than_upper":
         return f"greater than or equal to {_format(settings.upper_limit)}"
+    if settings.comparison_method == "exact_value":
+        return f"equal to {_format(settings.exact_value)}"
     if settings.comparison_method == "inside_interval":
         return (
             f"outside {_format(settings.interval_lower)} and "
@@ -1405,6 +1418,8 @@ def _is_flagged(settings: TiltOfComponentsSettings, tilt: float) -> bool:
         return tilt > settings.lower_limit + tol
     if settings.comparison_method == "less_than_upper":
         return tilt < settings.upper_limit - tol
+    if settings.comparison_method == "exact_value":
+        return abs(tilt - settings.exact_value) > tol
     if settings.comparison_method == "inside_interval":
         return (tilt > settings.interval_lower - tol) and (
             tilt < settings.interval_upper + tol

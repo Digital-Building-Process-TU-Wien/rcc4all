@@ -60,6 +60,7 @@ element:
 | Upper limit (°) | `number` | `90` | Tilt is flagged when it is below this value (method `less_than_upper`). |
 | Interval lower (°) | `number` | `0` | Lower barrier for the interval methods. |
 | Interval upper (°) | `number` | `90` | Upper barrier for the interval methods. |
+| Exact value (°) | `number` | `0` | Target value for method `exact_value`: a deviation from it larger than the tolerance is flagged. |
 | Horizontal separation angle (°) | `number` | `5` | Maximum horizontal angle deviation between two triangles to still count as the same surface (merges facets of curved/round objects). Only used by the 2d category. |
 | Sag tolerance (m) | `number` | `0.001` | Maximum depth of a local dip along a traced fitting path before it is flagged. Only used by the pipe_fittings category. |
 | Tolerance (°) | `number` | `0.1` | Shared tolerance added to/subtracted from the limits when flagging. |
@@ -72,6 +73,7 @@ element:
 | `less_than_upper` | `tilt < upper_limit - tolerance` |
 | `inside_interval` | `interval_lower - tolerance < tilt < interval_upper + tolerance` |
 | `outside_interval` | `tilt < interval_lower - tolerance` or `tilt > interval_upper + tolerance` |
+| `exact_value` | `abs(tilt - exact_value) > tolerance` |
 
 A single interval pair is reused by both interval methods because only one
 comparison method is active at a time.

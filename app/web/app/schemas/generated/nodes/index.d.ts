@@ -13,6 +13,7 @@ import type { IdsCheckerNodeSchema } from './ids_checker'
 import type { IfcElementFilterNodeSchema } from './ifc_element_filter'
 import type { LoiCheckNodeSchema } from './loi_check'
 import type { MeasurementNodeSchema } from './measurement'
+import type { PipePortFlowCheckNodeSchema } from './pipe_port_flow_check'
 import type { Set3DPositionRotationNodeSchema } from './set_3d_position_rotation'
 import type { TiltOfComponentsNodeSchema } from './tilt_of_components'
 
@@ -30,6 +31,7 @@ export interface NodeRegistrySchema {
   ifc_element_filter: IfcElementFilterNodeSchema
   loi_check: LoiCheckNodeSchema
   measurement: MeasurementNodeSchema
+  pipe_port_flow_check: PipePortFlowCheckNodeSchema
   set_3d_position_rotation: Set3DPositionRotationNodeSchema
   tilt_of_components: TiltOfComponentsNodeSchema
 }

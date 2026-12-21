@@ -64,6 +64,7 @@ Eingabe-Element verwendet wird:
 | Obergrenze (°) | Zahl | `90` | Bauteil wird gekennzeichnet, wenn die Neigung unter diesem Wert liegt (Methode `less_than_upper`). |
 | Intervall-Untergrenze (°) | Zahl | `0` | Untere Grenze für die Intervallmethoden. |
 | Intervall-Obergrenze (°) | Zahl | `90` | Obere Grenze für die Intervallmethoden. |
+| Exakter Wert (°) | Zahl | `0` | Zielwert für die Methode `exact_value`: Eine Abweichung davon, die größer als die Toleranz ist, wird gekennzeichnet. |
 | Horizontaler Trennungswinkel (°) | Zahl | `5` | Maximale horizontale Winkelabweichung zwischen zwei Dreiecken, um noch als dieselbe Fläche zu gelten (fasst Facetten gekrümmter/runder Objekte zusammen). Wird nur von der 2D-Kategorie verwendet. |
 | Durchhangtoleranz (m) | Zahl | `0.001` | Maximale Tiefe einer lokalen Senke entlang eines nachvollzogenen Formstückverlaufs, bevor sie gekennzeichnet wird. Wird nur von der Kategorie `pipe_fittings` verwendet. |
 | Toleranz (°) | Zahl | `0.1` | Gemeinsame Toleranz, die beim Kennzeichnen zu den Grenzwerten addiert bzw. subtrahiert wird. |
@@ -76,6 +77,7 @@ Eingabe-Element verwendet wird:
 | `less_than_upper` | `Neigung < Obergrenze - Toleranz` |
 | `inside_interval` | `Intervall-Untergrenze - Toleranz < Neigung < Intervall-Obergrenze + Toleranz` |
 | `outside_interval` | `Neigung < Intervall-Untergrenze - Toleranz` oder `Neigung > Intervall-Obergrenze + Toleranz` |
+| `exact_value` | `abs(Neigung - Exakter Wert) > Toleranz` |
 
 Ein Intervallpaar wird von beiden Intervallmethoden wiederverwendet, da jeweils
 nur eine Vergleichsmethode aktiv ist.

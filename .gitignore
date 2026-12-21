@@ -8,3 +8,9 @@ __pycache__/
 # Scratch workspace: keep the empty dir in git, ignore its contents
 .scratch/*
 !.scratch/.gitkeep
+
+# Local working files (never committed)
+Plan.md
+Rules.md
+SessionHandoff.md
+pipe_port_flow_check.md

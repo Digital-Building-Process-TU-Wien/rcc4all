@@ -120,6 +120,7 @@ const nodeNameToComponent: Record<string, string> = {
   json_output: 'JsonOutput',
   loi_check: 'LoiCheck',
   measurement: 'Measurement',
+  pipe_port_flow_check: 'PipePortFlowCheck',
   set_3d_position_rotation: 'Set3DPositionRotation',
   subworkflow: 'SubworkflowNode',
   subworkflow_input: 'SubworkflowInput',

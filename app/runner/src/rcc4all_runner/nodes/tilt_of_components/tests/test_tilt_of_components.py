@@ -1102,6 +1102,93 @@ def test_less_than_upper_flags_shallow_surface() -> None:
     assert result.elements[0].checks[0].passed is False
 
 
+def test_exact_value_passes_within_tolerance() -> None:
+    context = _context()
+    _add_element(context, 23, _box([4.0, 0.2, 3.0]))  # tilt 90 (wall)
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="2d",
+            comparison_method="exact_value",
+            exact_value=90.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(23)]),
+        context,
+    )
+
+    check = result.elements[0].checks[0]
+    assert result.elements[0].failed is False
+    assert check.expected_value == "equal to 90"
+    assert check.passed is True
+
+
+def test_exact_value_flags_tilt_outside_tolerance() -> None:
+    context = _context()
+    _add_element(context, 24, _box([4.0, 0.2, 3.0]))  # tilt 90 (wall)
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="2d",
+            comparison_method="exact_value",
+            exact_value=89.0,
+            tolerance=0.5,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(24)]),
+        context,
+    )
+
+    check = result.elements[0].checks[0]
+    assert result.elements[0].failed is True
+    assert check.expected_value == "equal to 89"
+    assert check.passed is False  # |90 - 89| > 0.5 tolerance
+
+
+def test_exact_value_accepts_tilt_within_tolerance() -> None:
+    context = _context()
+    _add_element(context, 25, _box([4.0, 0.2, 3.0]))  # tilt 90 (wall)
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="2d",
+            comparison_method="exact_value",
+            exact_value=89.0,
+            tolerance=1.5,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(25)]),
+        context,
+    )
+
+    assert result.elements[0].checks[0].passed is True
+
+
+def test_fittings_slope_uses_exact_value() -> None:
+    context = _context()
+    _add_element(
+        context,
+        26,
+        _open_swept_tube(
+            0.05, [[0, 0, 0.3], [0.12, 0, 0.3], [0.15, 0, 0.27], [0.15, 0, 0.0]]
+        ),
+    )
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="exact_value",
+            exact_value=63.4,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(26)]),
+        context,
+    )
+
+    element = result.elements[0]
+    slope, sag = element.checks
+    assert slope.expected_value == "equal to 63.4"
+    assert float(slope.actual_value) == pytest.approx(63.4, abs=0.1)
+    assert slope.passed is True
+    assert sag.passed is True
+
+
 # --- edge cases --------------------------------------------------------------
 
 

@@ -10,9 +10,9 @@ export interface TiltOfComponentsNodeSchema {
      */
     element_category?: ('2d' | '1d' | 'pipe_fittings')
     /**
-     * How the measured tilt is checked against the limits. 'greater_than_lower' / 'less_than_upper' use the single lower / upper limit; 'inside_interval' / 'outside_interval' use the interval barriers.
+     * How the measured tilt is checked against the limits. 'greater_than_lower' / 'less_than_upper' use the single lower / upper limit; 'inside_interval' / 'outside_interval' use the interval barriers; 'exact_value' uses the exact value.
      */
-    comparison_method?: ('greater_than_lower' | 'less_than_upper' | 'inside_interval' | 'outside_interval')
+    comparison_method?: ('greater_than_lower' | 'less_than_upper' | 'inside_interval' | 'outside_interval' | 'exact_value')
     /**
      * Tilt is flagged when it exceeds this value (comparison_method = greater_than_lower).
      */
@@ -29,6 +29,10 @@ export interface TiltOfComponentsNodeSchema {
      * Upper barrier used for inside_interval / outside_interval.
      */
     interval_upper?: number
+    /**
+     * Target value used by exact_value. The tilt is flagged when it deviates from this value by more than the tolerance.
+     */
+    exact_value?: number
     /**
      * Maximum horizontal angle deviation between two triangles to still count as the same surface. Used to merge the facets of curved / round objects. Only used by the 2d category.
      */
