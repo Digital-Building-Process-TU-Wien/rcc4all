@@ -36,7 +36,7 @@ export interface GeometryProjectionNodeSchema {
   }
   inputs: {
     /**
-     * List of fully qualified geometry cache keys — `<slug>:expr:<id>` for IFC elements, `gen:<object_id>` for generated geometry, `inter:<id>` for helper/intersection geometry — in the order to project. An empty list yields an empty result. Also accepts a dict (e.g., collision node's `intersection_meshes` output); in this case the dict's non-null values (cache keys) are used.
+     * List of fully qualified geometry cache keys — `<slug>:expr:<id>` for IFC elements, `gen:<object_id>` for generated geometry, `inter:<id>` for helper/intersection geometry — in the order to project. An empty list yields an empty result. Also accepts a dict (e.g., collision node's `operation_meshes` output); in this case the dict's non-null values (cache keys) are used.
      */
     geometries: (string[] | {
       [k: string]: (string | null)

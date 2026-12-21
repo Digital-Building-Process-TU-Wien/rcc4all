@@ -158,7 +158,7 @@ aufgelöste Titel und die Nachricht pro Topic zur Kontrolle.
 - **Nicht auflösbares Element** (fehlende Entität oder GlobalId) → seine
   fehlgeschlagene Prüfung wird übersprungen (in `skipped` gezählt) und eine
   Warnung protokolliert, wodurch der Lauf robust bleibt.
-- **Hilfs-/generierte Referenzen** (rohe `inter:intersection_...` über
+- **Hilfs-/generierte Referenzen** (rohe `inter:<op>_...` über
   `gen:`-Schlüssel, fehlerhafte Referenzen oder Paare mit Nicht-`expr`-Elementen)
   können nicht auf IFC-Elemente erweitert werden und haben daher keinen
   BCF-Viewpoint. Ihre Elemente werden beim Normalisieren verworfen: als je eine

@@ -64,7 +64,7 @@ export interface ComparisonNodeSchema {
      */
     elements?: {
       /**
-       * The element reference(s) this element carries. Usually a single raw reference (`<slug>:expr:<id>`, an `inter:intersection_...` helper key, or a `_`-joined distance pair) that bcf_output expands into IFC member objects for viewpoints.
+       * The element reference(s) this element carries. Usually a single raw reference (`<slug>:expr:<id>`, an `inter:<op>_...` helper key, or a `_`-joined distance pair) that bcf_output expands into IFC member objects for viewpoints.
        */
       express_ids: string[]
       /**
@@ -128,7 +128,7 @@ export interface ComparisonNodeSchema {
      */
     values?: {
       /**
-       * Reference of the value's source element (e.g. `main:expr:1`, an `inter:intersection_...` helper key, or a `_`-joined distance pair).
+       * Reference of the value's source element (e.g. `main:expr:1`, an `inter:<op>_...` helper key, or a `_`-joined distance pair).
        */
       reference: string
       /**

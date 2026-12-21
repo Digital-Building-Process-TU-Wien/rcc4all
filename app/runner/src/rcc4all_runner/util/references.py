@@ -33,6 +33,22 @@ _GEN_PREFIX = "gen:"
 _GUID_MARKER = ":guid:"
 _INTER_PREFIX = "inter:"
 
+# Collision operation vocabulary: the ``<op>`` in ``inter:<op>_{key_a}_{key_b}``.
+# Single source of truth shared by collision.py (key construction) and
+# expand_reference (prefix stripping), so a new operation cannot drift between
+# the two. The prefixes are exact — ``__N`` suffix stripping is scoped to these
+# recognized operations only and never applies to arbitrary ``inter:`` keys.
+INTER_OPERATIONS: tuple[str, ...] = (
+    "intersection",
+    "difference_a",
+    "difference_b",
+    "non_overlapping",
+    "union",
+)
+INTER_OP_PREFIXES: dict[str, str] = {
+    operation: f"{_INTER_PREFIX}{operation}_" for operation in INTER_OPERATIONS
+}
+
 
 def expr_key(slug: str, express_id: int) -> str:
     """Geometry-cache key for an IFC entity: ``<slug>:expr:<express_id>``."""
@@ -91,8 +107,10 @@ def expand_reference(reference: str) -> list[ElementRef]:
     its element identity:
 
     - Direct expr ref ``<slug>:expr:<id>`` -> single ``ElementRef``.
-    - Collision intersection ``inter:intersection_<k1>_<k2>`` -> both member
-      keys, when each side is an IFC express key. A run-local ``__N`` suffix
+    - Collision operation ``inter:<op>_<k1>_<k2>`` (``<op>`` one of
+      ``INTER_OPERATIONS``: ``intersection``, ``difference_a``,
+      ``difference_b``, ``non_overlapping``, ``union``) -> both member keys,
+      when each side is an IFC express key. A run-local ``__N`` suffix
       (appended when the base key is already occupied) is stripped first.
     - Distance pair ``<k1>_<k2>`` (both sides ``:expr:``) -> both member keys.
 
@@ -105,15 +123,17 @@ def expand_reference(reference: str) -> list[ElementRef]:
     """
     reference = reference.strip()
 
-    # Collision intersection — strip the helper prefix, fall through to pair
-    # split. A run-local ``base__N`` suffix (the collision keyword allocator's
+    # Collision operation — strip the recognized helper prefix, fall through to
+    # pair split. A run-local ``base__N`` suffix (the collision key allocator's
     # disambiguation for an already-occupied base) is stripped first. The strip
     # is anchored to the tail and scoped to this branch only: in a distance pair
     # or a direct ref, a trailing ``__N`` could legitimately be part of a slug
     # or object id, so it must never be removed there.
     remainder = reference
-    if reference.startswith("inter:intersection_"):
-        remainder = re.sub(r"__\d+$", "", reference[len("inter:intersection_") :])
+    for prefix in INTER_OP_PREFIXES.values():
+        if reference.startswith(prefix):
+            remainder = re.sub(r"__\d+$", "", reference[len(prefix) :])
+            break
 
     # Direct single ref (only when no prefix was stripped).
     if remainder is reference:
@@ -255,6 +275,8 @@ __all__ = [
     "EXPR_KIND",
     "GEN_KIND",
     "GUID_KIND",
+    "INTER_OPERATIONS",
+    "INTER_OP_PREFIXES",
     "ElementRef",
     "expand_reference",
     "expr_key",

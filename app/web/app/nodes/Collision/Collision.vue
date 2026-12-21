@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SchemaNodeType } from '~/schemas'
 import { useScopedNode } from '~/composables/useScopedNode'
+import CollisionDiagram from './CollisionDiagram.vue'
 
 type CollisionNode = SchemaNodeType<'collision'>
 
@@ -13,6 +14,8 @@ const props = defineProps<Props>()
 const node = useScopedNode<CollisionNode>(props.node.id)
 
 const { t } = useI18n()
+
+const mode = computed(() => node.value.data.settings?.mode ?? 'boolean')
 
 if (!node.value.data.settings) {
   node.value.data.settings = { mode: 'boolean' }
@@ -42,7 +45,20 @@ if (!node.value.data.settings) {
         <option value="intersection_mesh">
           {{ t('node.collision.modeIntersectionMesh') }}
         </option>
+        <option value="difference_a_mesh">
+          {{ t('node.collision.modeDifferenceAMesh') }}
+        </option>
+        <option value="difference_b_mesh">
+          {{ t('node.collision.modeDifferenceBMesh') }}
+        </option>
+        <option value="non_overlapping_mesh">
+          {{ t('node.collision.modeNonOverlappingMesh') }}
+        </option>
+        <option value="union_mesh">
+          {{ t('node.collision.modeUnionMesh') }}
+        </option>
       </select>
+      <CollisionDiagram :mode="mode" />
       <p class="text-xs text-slate-400">
         {{ t('node.collision.modeHelp') }}
       </p>

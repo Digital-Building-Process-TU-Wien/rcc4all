@@ -80,8 +80,8 @@ class MeasurementInputs(NodeModel):
             "First list of fully qualified geometry cache keys — `<slug>:expr:<id>` for IFC "
             "elements, `gen:<object_id>` for generated geometry, `inter:<id>` for helper/intersection "
             "geometry — in the order to test. An empty list yields zero measurements. Also accepts a "
-            "dict (e.g., collision node's `intersection_meshes` output); in this case, the dict's "
-            "non-null values (intersection mesh cache keys) are used."
+            "dict (e.g., collision node's `operation_meshes` output); in this case, the dict's "
+            "non-null values (stored operation-mesh cache keys) are used."
         ),
     )
     list_b: list[str] | dict[str, str | None] = Field(
@@ -90,7 +90,7 @@ class MeasurementInputs(NodeModel):
         description=(
             "Second (optional) list of fully qualified geometry cache keys. When empty, pairs are "
             "formed within List A. When non-empty, computes cartesian product AxB. Also accepts a "
-            "dict (e.g., collision node's `intersection_meshes` output); non-null values are used "
+            "dict (e.g., collision node's `operation_meshes` output); non-null values are used "
             "as cache keys. A dict whose values are all null is treated like an empty List B."
         ),
     )

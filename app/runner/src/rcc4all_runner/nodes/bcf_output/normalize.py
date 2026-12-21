@@ -12,7 +12,7 @@ yields one BCF topic that merges all of its failing checks; selected elements
 with no failing checks yield one informational topic each.
 
 Elements whose references cannot be expanded to IFC members (helper /
-generated geometry such as raw `inter:intersection_...` over `gen:` keys, or
+generated geometry such as raw `inter:<op>_...` over `gen:` keys, or
 malformed refs) are recorded in `dropped` so the caller can report them and
 fold them into the skipped count instead of dropping them silently.
 """

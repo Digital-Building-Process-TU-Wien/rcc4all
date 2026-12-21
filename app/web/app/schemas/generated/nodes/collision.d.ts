@@ -6,9 +6,9 @@
 export interface CollisionNodeSchema {
   settings: {
     /**
-     * 'boolean' reports which pairs collide without storing intersection geometry. 'intersection_mesh' additionally stores each collision's intersection mesh in the geometry cache under a deterministic key (documented in the README).
+     * 'boolean' reports which pairs collide without storing geometry. Every '*_mesh' mode additionally stores the chosen boolean operation's result for each colliding pair in the geometry cache under a deterministic key (documented in the README): 'intersection_mesh' (overlap of A and B), 'difference_a_mesh' (A minus B), 'difference_b_mesh' (B minus A), 'non_overlapping_mesh' (both elements outside the overlap), or 'union_mesh' (A combined with B). A is always the geometry from list A and B the geometry from list B.
      */
-    mode?: ('boolean' | 'intersection_mesh')
+    mode?: ('boolean' | 'intersection_mesh' | 'difference_a_mesh' | 'difference_b_mesh' | 'non_overlapping_mesh' | 'union_mesh')
   }
   result: {
     /**
@@ -35,9 +35,9 @@ export interface CollisionNodeSchema {
       error: string
     }[]
     /**
-     * Only populated in 'intersection_mesh' mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the intersection mesh was stored: 'inter:intersection_{key_a}_{key_b}' for every pipeline (a '__n' suffix is appended when the base key is already occupied). A null value signals a collision decided without a storable mesh (FCL-decided, or a failed triangulation). Empty in 'boolean' mode.
+     * Only populated in a mesh mode. Maps a pair key '{key_a}__{key_b}' to the geometry-cache key under which the chosen operation's result was stored: 'inter:<op>_{key_a}_{key_b}', where <op> is 'intersection', 'difference_a', 'difference_b', 'non_overlapping', or 'union' for every pipeline (a '__n' suffix is appended when the base key is already occupied). A null value signals a colliding pair without a storable result (FCL-decided, an empty operation result, or a failed triangulation/boolean). Empty in 'boolean' mode.
      */
-    intersection_meshes?: {
+    operation_meshes?: {
       [k: string]: (string | null)
     }
   }
