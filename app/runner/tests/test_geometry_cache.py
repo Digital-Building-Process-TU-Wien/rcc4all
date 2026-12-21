@@ -355,6 +355,38 @@ def test_resolve_side_missing_reference_raises() -> None:
         resolve_side(context, refs=["cube1"])
 
 
+def test_resolve_side_dict_uses_non_null_values_in_order() -> None:
+    context = _context()
+    cache_mesh(context, trimesh.creation.box(), express_id=1)
+    cache_mesh(context, trimesh.creation.box(), express_id=2)
+    cache_mesh(context, trimesh.creation.box(), object_id="a")
+
+    assert resolve_side(
+        context,
+        refs={"first": "gen:a", "skipped": None, "second": "main:expr:1"},
+    ) == ["gen:a", "main:expr:1"]
+
+
+def test_resolve_side_all_null_dict_yields_zero_keys() -> None:
+    context = _context()
+    cache_mesh(context, trimesh.creation.box(), express_id=1)
+
+    assert resolve_side(context, refs={"none": None}) == []
+    assert resolve_side(context, refs={}) == []
+
+
+def test_resolve_side_dict_missing_reference_raises() -> None:
+    context = _context()
+    cache_mesh(context, trimesh.creation.box(), express_id=1)
+
+    with pytest.raises(
+        ValueError, match="'main:expr:9' is not present in the workflow cache"
+    ):
+        resolve_side(context, refs={"a": "main:expr:9"})
+    with pytest.raises(ValueError, match="not a valid geometry cache reference"):
+        resolve_side(context, refs={"bad": "cube1"})
+
+
 class FakePart:
     def __init__(self, pid: int) -> None:
         self._pid = pid

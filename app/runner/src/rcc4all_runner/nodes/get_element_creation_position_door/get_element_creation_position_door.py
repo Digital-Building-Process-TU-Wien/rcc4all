@@ -16,7 +16,12 @@ from rcc4all_runner.util.openings import (
     build_door_to_opening_map,
     build_opening_to_wall_map,
 )
-from rcc4all_runner.util.references import expr_key, parse_element_refs
+from rcc4all_runner.util.references import ElementRef, expr_key, parse_element_refs
+from rcc4all_runner.util.spaces import (
+    bound_space_ids_by_slug,
+    build_space_boundary_map,
+    resolve_facing_sides,
+)
 
 FOOTPRINT_Z_TOLERANCE = (
     0.001  # 1mm tolerance for floating-point comparison (bottom vertices, in meters)
@@ -53,11 +58,28 @@ def _round_position(position: list[float]) -> list[float]:
     return [round(coord, 3) for coord in position]
 
 
+# A resolved facing direction must run parallel to the opening's placement-local
+# Y axis (the front/back split axis) before the space selection may flip the
+# front side; below this the split would be a guess and the element is skipped.
+_LOCAL_Y_PARALLEL_COS = 0.9
+
+
 class GetElementCreationPositionDoorSettings(NodeModel):
     point_index: Literal[1, 2, 3, 4, 5, 6, 7] = Field(
         default=7,
         title="Point index",
         description="Which footprint point to return: 1-4 = corners (clockwise from closest to placement), 5-6 = midpoints, 7 = centroid.",
+    )
+    space_surface: Literal["facing_space", "opposite"] = Field(
+        default="facing_space",
+        title="Space surface",
+        description=(
+            "Which footprint side the points describe when space express IDs are "
+            "bound: the side facing the matched adjacent space ('facing_space', "
+            "the default) or the opposite side ('opposite'). P1-P6 move to the "
+            "selected side, P7 stays the centroid. Inert when the space input "
+            "is unbound."
+        ),
     )
 
 
@@ -66,6 +88,19 @@ class GetElementCreationPositionDoorInputs(NodeModel):
         default=[],
         title="Express IDs",
         description="Qualified element references (`<slug>:expr:<id>`) to get positions from. Bind ifc_element_filter output here.",
+    )
+    space_express_ids: list[str] | None = Field(
+        default=None,
+        title="Space express IDs",
+        description=(
+            "Qualified space references (`<slug>:expr:<id>`) that select which "
+            "footprint side the points describe. Bind ifc_element_filter output "
+            "(spaces) here. A bound input activates the selection — even bound "
+            "empty, in which case no space can match and every element is "
+            "skipped (empty result); an unbound input (None) keeps the default "
+            "(placement-based) side. Elements whose host no given space bounds "
+            "are skipped; spaces on both sides yield one entry per side."
+        ),
     )
 
 
@@ -99,12 +134,35 @@ class ElementPositionResult(NodeModel):
     )
     position: list[float] = Field(
         title="Position",
-        description="World coordinates [x, y, z] in meters (rounded to 3 decimals / millimeter precision).",
+        description=(
+            "World coordinates [x, y, z] in meters (rounded to 3 decimals / "
+            "millimeter precision)."
+        ),
     )
     rotation: ElementRotation | None = Field(
         default=None,
         title="Rotation",
         description="Euler rotation angles (X, Y, Z) in degrees (0-360). None if Placement is unavailable.",
+    )
+    selected_surface: Literal["front", "back"] | None = Field(
+        default=None,
+        title="Selected surface",
+        description=(
+            "Which footprint side the point describes with space selection "
+            "active: 'front' (the side facing the entry's matched adjacent "
+            "space) or 'back' (the opposite side). None when space selection "
+            "is inactive."
+        ),
+    )
+    adjacent_space_ref: str | None = Field(
+        default=None,
+        title="Adjacent space",
+        description=(
+            "Qualified reference (`<slug>:expr:<id>`) of the matched adjacent "
+            "space that selected this entry's side. With spaces on both sides "
+            "one entry per side is emitted, each with its own space. None when "
+            "space selection is inactive."
+        ),
     )
 
 
@@ -520,6 +578,7 @@ def _get_footprint_points(
     bottom_vertices: np.ndarray,
     placement: Any,
     min_z: float,
+    front_axis: np.ndarray | None = None,
 ) -> dict[int, list[float]]:
     """
     Calculates all 7 footprint points (P1-P4, P5-P6, P7) for an element with bottom vertices.
@@ -530,11 +589,14 @@ def _get_footprint_points(
         bottom_vertices: N x 3 array of bottom vertices in world coordinates
         placement: IfcLocalPlacement of the element (IfcWall or IfcOpeningElement)
         min_z: Bottom elevation (Z coordinate) in meters
+        front_axis: Unit vector in the placement's local frame pointing toward the
+            front side. Defaults to the local +Y axis (the opening direction).
+            Pass the space-facing direction to make the space-facing side front.
 
     Returns:
         Dictionary with point indices as keys and [x, y, z] world coordinates as values.
         Points are sorted clockwise in local coordinate system starting from P1:
-        - P1: corner closest to placement location (local origin)
+        - P1: corner on the front side, lowest local X
         - P2: next corner clockwise
         - P3: next corner clockwise
         - P4: next corner clockwise
@@ -598,18 +660,24 @@ def _get_footprint_points(
     # =====================================================================
 
     # =====================================================================
-    # NEW LOGIC: Y-axis-based assignment (opening direction)
+    # Y-axis-based assignment (opening direction)
     # =====================================================================
-    # P1-P4 are assigned based on the local Y-axis (opening direction).
-    # P1 lies on the opening side (front), left of the Y-axis.
+    # P1-P4 are assigned based on the front axis (the local Y-axis / opening
+    # direction by default, or an explicit space-facing direction).
+    # P1/P2 lie on the front (left/right by local X), P3/P4 on the back.
     # Clockwise order: P1 → P2 → P3 → P4
 
-    # Centroid Y value in local space → separates front/back
-    local_centroid_y = np.mean(local_verts_array[:, 1])
+    if front_axis is None:
+        axis = np.array([0.0, 1.0, 0.0])
+    else:
+        axis = np.asarray(front_axis, dtype=np.float64)
+        axis_length = float(np.linalg.norm(axis))
+        axis = axis / axis_length if axis_length > 1e-10 else np.array([0.0, 1.0, 0.0])
 
-    # Separate front (Y > centroid_y) and back (Y < centroid_y)
-    front_mask = local_verts_array[:, 1] > local_centroid_y
-    back_mask = local_verts_array[:, 1] <= local_centroid_y
+    # Front/back separation along the axis: projection > mean on the front
+    projections = local_verts_array @ axis
+    front_mask = projections > projections.mean()
+    back_mask = ~front_mask
 
     front_verts = local_verts_array[front_mask]
     back_verts = local_verts_array[back_mask]
@@ -694,6 +762,17 @@ async def get_element_creation_position_door(
     # Build mappings once before the loop (O(n) instead of O(n²))
     door_to_opening_map = build_door_to_opening_map(context.ifc_model)
     opening_to_wall_map = build_opening_to_wall_map(context.ifc_model)
+    # Space selection is active when the space input is bound (not None). A
+    # bound-empty list keeps it active: no space can match, so every element
+    # is skipped and the result is empty.
+    space_refs = inputs.space_express_ids
+    selection_active = space_refs is not None
+    space_ids_by_slug = (
+        bound_space_ids_by_slug(space_refs, node="get_element_creation_position_door")
+        if space_refs is not None
+        else {}
+    )
+    boundary_maps: dict[str, dict[int, list[tuple[Any, np.ndarray]]]] = {}
 
     elements = []
     for element_ref in parse_element_refs(
@@ -704,6 +783,20 @@ async def get_element_creation_position_door(
             entity = model.by_id(element_ref.express_id)
         except (RuntimeError, ValueError):
             continue
+
+        placement = getattr(entity, "ObjectPlacement", None)
+        rotation: ElementRotation | None = None
+        if placement is not None:
+            rotation_angles = _get_rotation_angles(placement)
+            rotation = ElementRotation(
+                rotation_x=rotation_angles["rotation_x"],
+                rotation_y=rotation_angles["rotation_y"],
+                rotation_z=rotation_angles["rotation_z"],
+            )
+
+        space_ids: set[int] | None = None
+        if selection_active:
+            space_ids = space_ids_by_slug.get(element_ref.slug, set())
 
         if entity.is_a("IfcDoor"):
             element_type = "IfcDoor"
@@ -750,13 +843,58 @@ async def get_element_creation_position_door(
                     )
                 # === End thickness detection & clipping ===
 
-                all_points = _get_footprint_points(
-                    bottom_vertices, opening.ObjectPlacement, min_z
-                )
-                position = all_points.get(settings.point_index, centroid)
+                # === Adjacent-space side selection ===
+                # One spec per resolved side: (front axis, selected-surface
+                # marker, matched space). Without selection a single unmarked
+                # spec — the placement-based default side.
+                if space_ids is not None:
+                    if wall is None:
+                        continue
+                    if element_ref.slug not in boundary_maps:
+                        boundary_maps[element_ref.slug] = build_space_boundary_map(
+                            model
+                        )
+                    boundaries = boundary_maps[element_ref.slug].get(wall.id(), [])
+                    side_specs = _resolve_space_sides(
+                        bottom_vertices,
+                        boundaries,
+                        space_ids,
+                        opening.ObjectPlacement,
+                        settings.space_surface,
+                    )
+                    if not side_specs:
+                        continue
+                else:
+                    side_specs: list[_SideSpec] = [(None, None, None)]
+                # === End adjacent-space side selection ===
+
+                for front_axis, selected_surface, space in side_specs:
+                    all_points = _get_footprint_points(
+                        bottom_vertices, opening.ObjectPlacement, min_z, front_axis
+                    )
+                    position = all_points.get(settings.point_index, centroid)
+                    elements.append(
+                        _position_result(
+                            element_type,
+                            element_ref,
+                            settings.point_index,
+                            position,
+                            rotation,
+                            selected_surface,
+                            space,
+                        )
+                    )
             else:
                 # Fallback: only centroid (P7)
-                position = centroid
+                elements.append(
+                    _position_result(
+                        element_type,
+                        element_ref,
+                        settings.point_index,
+                        centroid,
+                        rotation,
+                    )
+                )
 
         elif entity.is_a("IfcWall"):
             element_type = "IfcWall"
@@ -771,36 +909,126 @@ async def get_element_creation_position_door(
                 continue
 
             if len(bottom_vertices) >= 4 and entity.ObjectPlacement:
-                all_points = _get_footprint_points(
-                    bottom_vertices, entity.ObjectPlacement, min_z
-                )
-                position = all_points.get(settings.point_index, centroid)
+                # === Adjacent-space side selection ===
+                if space_ids is not None:
+                    if element_ref.slug not in boundary_maps:
+                        boundary_maps[element_ref.slug] = build_space_boundary_map(
+                            model
+                        )
+                    boundaries = boundary_maps[element_ref.slug].get(entity.id(), [])
+                    side_specs = _resolve_space_sides(
+                        bottom_vertices,
+                        boundaries,
+                        space_ids,
+                        entity.ObjectPlacement,
+                        settings.space_surface,
+                    )
+                    if not side_specs:
+                        continue
+                else:
+                    side_specs = [(None, None, None)]
+                # === End adjacent-space side selection ===
+
+                for front_axis, selected_surface, space in side_specs:
+                    all_points = _get_footprint_points(
+                        bottom_vertices, entity.ObjectPlacement, min_z, front_axis
+                    )
+                    position = all_points.get(settings.point_index, centroid)
+                    elements.append(
+                        _position_result(
+                            element_type,
+                            element_ref,
+                            settings.point_index,
+                            position,
+                            rotation,
+                            selected_surface,
+                            space,
+                        )
+                    )
             else:
-                position = centroid
+                elements.append(
+                    _position_result(
+                        element_type,
+                        element_ref,
+                        settings.point_index,
+                        centroid,
+                        rotation,
+                    )
+                )
 
         else:
             continue
 
-        rotation: ElementRotation | None = None
-        if entity.ObjectPlacement:
-            rotation_angles = _get_rotation_angles(entity.ObjectPlacement)
-            rotation = ElementRotation(
-                rotation_x=rotation_angles["rotation_x"],
-                rotation_y=rotation_angles["rotation_y"],
-                rotation_z=rotation_angles["rotation_z"],
-            )
-
-        elements.append(
-            ElementPositionResult(
-                element_type=element_type,
-                express_id=element_ref.reference,
-                point_index=settings.point_index,
-                position=_round_position(position),
-                rotation=rotation,
-            )
-        )
-
     return GetElementCreationPositionDoorResult(elements=elements)
+
+
+# One resolved footprint side: the placement-local front axis, the emitted
+# selected-surface marker, and the matched adjacent space. All three are None
+# when space selection is inactive (the placement-based default side).
+_SideSpec = tuple[np.ndarray | None, Literal["front", "back"] | None, Any]
+
+
+def _resolve_space_sides(
+    bottom_vertices: np.ndarray,
+    boundaries: list[tuple[Any, np.ndarray]],
+    space_ids: set[int],
+    placement: Any,
+    space_surface: Literal["facing_space", "opposite"],
+) -> list[_SideSpec]:
+    """The placement-local front axis per host side the given spaces bound.
+
+    Returns one entry per matched side — ``(front_axis, selected_surface,
+    space)``: the unit vector in the placement's local frame pointing toward
+    that side (flipped for ``space_surface = "opposite"``, marked "back"), the
+    entry's marker, and the representative space of that side. Spaces on both
+    sides yield two entries, one per side. An empty list skips the element: no
+    given space bounds the host, or the facing direction is not parallel to
+    the placement's local Y axis, so the front/back flip would be a guess.
+
+    The reference axis is the footprint's short (thickness) axis from an SVD of
+    the bottom vertices; the space's boundary normal votes for a side when
+    parallel to it.
+    """
+    centered = bottom_vertices - bottom_vertices.mean(axis=0)
+    _U, _S, Vh = np.linalg.svd(centered, full_matrices=False)
+    axis = Vh[1]  # the footprint's short (thickness) axis
+
+    sides = resolve_facing_sides(boundaries, space_ids, axis)
+    to_local = _get_placement_matrix(placement)[:3, :3].T
+    marker: Literal["front", "back"] = (
+        "front" if space_surface == "facing_space" else "back"
+    )
+    resolved: list[_SideSpec] = []
+    for direction, space in sides:
+        toward = direction if space_surface == "facing_space" else -direction
+        local = to_local @ toward
+        if abs(float(local[1])) < _LOCAL_Y_PARALLEL_COS:
+            return []
+        resolved.append((local, marker, space))
+    return resolved
+
+
+def _position_result(
+    element_type: str,
+    element_ref: ElementRef,
+    point_index: int,
+    position: list[float],
+    rotation: ElementRotation | None,
+    selected_surface: Literal["front", "back"] | None = None,
+    space: Any = None,
+) -> ElementPositionResult:
+    """One result entry; the adjacent-space ref names the matched space."""
+    return ElementPositionResult(
+        element_type=element_type,
+        express_id=element_ref.reference,
+        point_index=point_index,
+        position=_round_position(position),
+        rotation=rotation,
+        selected_surface=selected_surface,
+        adjacent_space_ref=(
+            expr_key(element_ref.slug, space.id()) if space is not None else None
+        ),
+    )
 
 
 # =============================================================================
