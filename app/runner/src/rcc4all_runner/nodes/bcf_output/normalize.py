@@ -1,7 +1,8 @@
 """Normalize harmonized check elements into flat BCF topic groups.
 
-The BCF node consumes the shared harmonized element shape (from loi_check or
-tilt_of_components). Normalization flattens the nested elements/checks into the
+The BCF node consumes the shared harmonized element shape (from loi_check,
+tilt_of_components, pipe_port_flow_check or comparison). Normalization
+flattens the nested elements/checks into the
 topic groups that become BCF topics, and deduplicates check keys across
 elements (their union, in first-appearance order) so downstream rendering /
 reporting can enumerate every check type that was seen.

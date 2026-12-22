@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "nodes/pipe_port_flow_check.schema.json",
+  "type": "object",
+  "title": "Pipe Port Flow Check",
+  "description": "Checks whether IFC SOURCE/SINK distribution ports point the configured way \u2014 rising keeps the SOURCE above the SINK, falling below.",
+  "categories": [
+    "geometry"
+  ],
+  "markdownDescription": "The `pipe_port_flow_check` node validates the flow direction of IFC elements by\ncomparing the world-space elevations of their `IfcDistributionPort` pairs. In IFC,\n`SOURCE` means flow **leaves** the element and `SINK` means flow **enters** it.\n\nUse it downstream of `tilt_of_components`: bind\n`tilt_of_components.passed_express_ids` to this node's `express_ids` input. The\ntilt check measures the slope magnitude; this node checks that the measured\nslope has the correct sign. Together they verify that, for example, flue-gas\npipes rise continuously in the flow direction.\n\n## Settings\n\n| Setting | Type | Default | Description |\n|---------|------|---------|-------------|\n| Flow direction | `rising` / `falling` | `rising` | `rising` requires the `SOURCE` port above the `SINK` port; `falling` requires it below. |\n\nA rising check passes only when `z(SOURCE) - z(SINK) > 0`; a falling check passes\nonly when `z(SOURCE) - z(SINK) < 0`. Equal elevations fail both directions.\nElevation differences are rounded to 0.1 mm (4 decimal places in metres)\nbefore comparison, so differences smaller than 0.05 mm round to `0.0` and fail\nboth directions. Port elevations are read from `ObjectPlacement` and converted\nfrom the model's project length unit into metres.\n\n## Inputs\n\n- **Express IDs** (required): qualified element references (`<slug>:expr:<id>`).\n  Typically bound to `tilt_of_components.passed_express_ids`. An empty bound list\n  produces zero elements.\n\n## Outputs\n\nThe node reuses the harmonized check schema shared with `tilt_of_components` and\n`loi_check`, so `bcf_output` can consume the result directly:\n\n- `summary_element_count`, `summary_passed_count`, `summary_failed_count`,\n  `summary_check_count`\n- `passed_express_ids`, `failed_express_ids`\n- `elements`: one harmonized element per input reference, each with a check per\n  `SOURCE`/`SINK` pair:\n  - `key`: `sink_<sink_id>_source_<source_id>`\n  - `check_parameter`: `\"elevation difference\"`\n  - `actual_value`: signed `z(SOURCE) - z(SINK)` in metres\n  - `unit`: `\"m\"`\n  - `expected_value`: e.g. `\"SOURCE more than 0 m above SINK\"`\n\n## Behavior and edge cases\n\n- Any IFC entity with `SOURCE`/`SINK` ports is supported, including straight pipe\n  segments and fittings such as bends, tees, and crosses.\n- Ports attached through `IfcRelNests` or `IfcRelConnectsPortToElement` are\n  supported. Port positions come from `ObjectPlacement` and are converted\n  from the model's project length unit into metres.\n- For elements with multiple ports, every `SOURCE` \u00d7 `SINK` combination is\n  checked separately; the element passes only if every pair passes. This is a\n  net port-elevation check, not a continuous path check; local slope and sag\n  along fittings are covered by `tilt_of_components` (`pipe_fittings`).\n- Ports with `NOTDEFINED` or `SOURCEANDSINK` flow direction are ignored.\n- Missing or unknown entities, missing ports, missing/invalid port placements,\n  and elements without at least one `SOURCE` and one `SINK` port fail closed\n  with one synthetic `unmeasurable` check (key `flow_unknown_entity`,\n  `flow_missing_ports`, or `flow_missing_placement`). Unmeasurable elements\n  count as failed and contribute one check to `summary_check_count`.\n- A horizontal pair fails for both directions because the elevation difference\n  must be strictly positive or negative. Differences below 0.05 mm round to\n  `0.0` and are treated as equal.",
+  "locales": {
+    "de": {
+      "title": "Pr\u00fcfung der Rohr-Flussrichtung",
+      "description": "Pr\u00fcft, ob die IFC-Anschlussstellen SOURCE/SINK die konfigurierte Flussrichtung erf\u00fcllen \u2014 bei \u201esteigend\u201c liegt SOURCE \u00fcber SINK, bei \u201efallend\u201c darunter.",
+      "categories": [
+        "geometry"
+      ],
+      "markdownDescription": "Der `pipe_port_flow_check`-Node pr\u00fcft die Flussrichtung von IFC-Elementen anhand\nder Welth\u00f6hen ihrer `IfcDistributionPort`-Paare. In IFC bedeutet `SOURCE`, dass\nStr\u00f6mung das Element **verl\u00e4sst**, und `SINK`, dass Str\u00f6mung **eintritt**.\n\nVerwenden Sie den Node stromabw\u00e4rts von `tilt_of_components`: Binden Sie\n`tilt_of_components.passed_express_ids` mit dem Eingang `express_ids` dieses\nNodes. Der Neigungs-Node misst die Gr\u00f6\u00dfe des Gef\u00e4lles; dieser Node pr\u00fcft, ob das\nGef\u00e4lle die richtige Richtung hat. So l\u00e4sst sich beispielsweise pr\u00fcfen, dass\nAbgasrohre in Flie\u00dfrichtung kontinuierlich steigen.\n\n## Einstellungen\n\n| Einstellung | Typ | Standard | Beschreibung |\n|-------------|-----|----------|--------------|\n| Flussrichtung | `rising` / `falling` | `rising` | `rising` verlangt, dass die `SOURCE`-Anschlussstelle \u00fcber der `SINK`-Anschlussstelle liegt; `falling` darunter. |\n\nEine steigende Pr\u00fcfung besteht nur bei `z(SOURCE) - z(SINK) > 0`; eine fallende\nPr\u00fcfung besteht nur bei `z(SOURCE) - z(SINK) < 0`. Gleiche H\u00f6hen bestehen in\nbeiden Richtungen nicht. Die H\u00f6hendifferenz wird vor dem Vergleich auf\n0,1 mm (4 Dezimalstellen in Metern) gerundet, sodass Differenzen unter\n0,05 mm als `0.0` gerundet werden und in beiden Richtungen nicht bestehen.\nDie Anschlussstellen-H\u00f6hen stammen aus `ObjectPlacement` und werden aus der\nProjekteinheit des Modells in Meter umgerechnet.\n\n## Eingaben\n\n- **Express-IDs** (obligatorisch): qualifizierte Elemente-Referenzen\n  (`<slug>:expr:<id>`). Typischerweise wird `tilt_of_components.passed_express_ids`\n  gebunden. Eine leere gebundene Liste ergibt keine Elemente.\n\n## Ausgaben\n\nDer Node verwendet das harmonisierte Pr\u00fcfschema, das auch\n`tilt_of_components` und `loi_check` nutzen, sodass `bcf_output` das Ergebnis\ndirekt verarbeiten kann:\n\n- `summary_element_count`, `summary_passed_count`, `summary_failed_count`,\n  `summary_check_count`\n- `passed_express_ids`, `failed_express_ids`\n- `elements`: pro Eingabereferenz ein harmonisiertes Element mit je einer Pr\u00fcfung\n  pro `SOURCE`/`SINK`-Paar:\n  - `key`: `sink_<sink_id>_source_<source_id>`\n  - `check_parameter`: `\"elevation difference\"`\n  - `actual_value`: vorzeichenbehaftete Differenz `z(SOURCE) - z(SINK)` in Metern\n  - `unit`: `\"m\"`\n  - `expected_value`: z. B. `\"SOURCE more than 0 m above SINK\"`\n\n## Verhalten und Randf\u00e4lle\n\n- Unterst\u00fctzt werden alle IFC-Elemente mit `SOURCE`/`SINK`-Anschlussstellen,\n  einschlie\u00dflich Rohrstrecken und Formst\u00fccke wie B\u00f6gen, T-St\u00fccke und Kreuze.\n- Anschlussstellen \u00fcber `IfcRelNests` oder `IfcRelConnectsPortToElement` werden\n  unterst\u00fctzt. Die Positionen stammen aus `ObjectPlacement` und werden aus der\n  Projekteinheit des Modells in Meter umgerechnet.\n- Bei Elementen mit mehreren Anschlussstellen wird jede `SOURCE` \u00d7 `SINK`-\n  Kombination einzeln gepr\u00fcft; das Element besteht nur, wenn jedes Paar besteht.\n  Dies ist eine Pr\u00fcfung der Nett-H\u00f6he der Anschlussstellen, kein\n  durchgehender Verlaufstest; lokale Neigung und Durchhang von Formst\u00fccken\n  pr\u00fcft `tilt_of_components` (`pipe_fittings`).\n- Anschlussstellen mit Flussrichtung `NOTDEFINED` oder `SOURCEANDSINK` werden\n  ignoriert.\n- Fehlende oder unbekannte Elemente, fehlende Anschlussstellen, fehlende oder\n  ung\u00fcltige Anschlussstellen-Platzierungen und Elemente ohne mindestens eine\n  `SOURCE`- und eine `SINK`-Anschlussstelle schlagen mit einer synthetischen\n  `unmeasurable`-Pr\u00fcfung fehl (Schl\u00fcssel `flow_unknown_entity`,\n  `flow_missing_ports` oder `flow_missing_placement`). Unmessbare Elemente\n  gelten als fehlgeschlagen und tragen eine Pr\u00fcfung zu `summary_check_count`\n  bei.\n- Ein waagerechtes Paar besteht in beiden Richtungen nicht, da die\n  H\u00f6hendifferenz strikt positiv oder negativ sein muss. Differenzen unter\n  0,05 mm werden als `0.0` gerundet und gelten als gleich."
+    },
+    "en": {
+      "title": "Pipe Port Flow Check",
+      "description": "Checks whether IFC SOURCE/SINK distribution ports point the configured way \u2014 rising keeps the SOURCE above the SINK, falling below.",
+      "categories": [
+        "geometry"
+      ],
+      "markdownDescription": "The `pipe_port_flow_check` node validates the flow direction of IFC elements by\ncomparing the world-space elevations of their `IfcDistributionPort` pairs. In IFC,\n`SOURCE` means flow **leaves** the element and `SINK` means flow **enters** it.\n\nUse it downstream of `tilt_of_components`: bind\n`tilt_of_components.passed_express_ids` to this node's `express_ids` input. The\ntilt check measures the slope magnitude; this node checks that the measured\nslope has the correct sign. Together they verify that, for example, flue-gas\npipes rise continuously in the flow direction.\n\n## Settings\n\n| Setting | Type | Default | Description |\n|---------|------|---------|-------------|\n| Flow direction | `rising` / `falling` | `rising` | `rising` requires the `SOURCE` port above the `SINK` port; `falling` requires it below. |\n\nA rising check passes only when `z(SOURCE) - z(SINK) > 0`; a falling check passes\nonly when `z(SOURCE) - z(SINK) < 0`. Equal elevations fail both directions.\nElevation differences are rounded to 0.1 mm (4 decimal places in metres)\nbefore comparison, so differences smaller than 0.05 mm round to `0.0` and fail\nboth directions. Port elevations are read from `ObjectPlacement` and converted\nfrom the model's project length unit into metres.\n\n## Inputs\n\n- **Express IDs** (required): qualified element references (`<slug>:expr:<id>`).\n  Typically bound to `tilt_of_components.passed_express_ids`. An empty bound list\n  produces zero elements.\n\n## Outputs\n\nThe node reuses the harmonized check schema shared with `tilt_of_components` and\n`loi_check`, so `bcf_output` can consume the result directly:\n\n- `summary_element_count`, `summary_passed_count`, `summary_failed_count`,\n  `summary_check_count`\n- `passed_express_ids`, `failed_express_ids`\n- `elements`: one harmonized element per input reference, each with a check per\n  `SOURCE`/`SINK` pair:\n  - `key`: `sink_<sink_id>_source_<source_id>`\n  - `check_parameter`: `\"elevation difference\"`\n  - `actual_value`: signed `z(SOURCE) - z(SINK)` in metres\n  - `unit`: `\"m\"`\n  - `expected_value`: e.g. `\"SOURCE more than 0 m above SINK\"`\n\n## Behavior and edge cases\n\n- Any IFC entity with `SOURCE`/`SINK` ports is supported, including straight pipe\n  segments and fittings such as bends, tees, and crosses.\n- Ports attached through `IfcRelNests` or `IfcRelConnectsPortToElement` are\n  supported. Port positions come from `ObjectPlacement` and are converted\n  from the model's project length unit into metres.\n- For elements with multiple ports, every `SOURCE` \u00d7 `SINK` combination is\n  checked separately; the element passes only if every pair passes. This is a\n  net port-elevation check, not a continuous path check; local slope and sag\n  along fittings are covered by `tilt_of_components` (`pipe_fittings`).\n- Ports with `NOTDEFINED` or `SOURCEANDSINK` flow direction are ignored.\n- Missing or unknown entities, missing ports, missing/invalid port placements,\n  and elements without at least one `SOURCE` and one `SINK` port fail closed\n  with one synthetic `unmeasurable` check (key `flow_unknown_entity`,\n  `flow_missing_ports`, or `flow_missing_placement`). Unmeasurable elements\n  count as failed and contribute one check to `summary_check_count`.\n- A horizontal pair fails for both directions because the elevation difference\n  must be strictly positive or negative. Differences below 0.05 mm round to\n  `0.0` and are treated as equal."
+    }
+  },
+  "properties": {
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "flow_direction": {
+          "default": "rising",
+          "description": "'rising' requires the SOURCE port (flow exits) to be strictly above the SINK port (flow enters); 'falling' requires it strictly below. Equal elevations fail both directions.",
+          "enum": [
+            "rising",
+            "falling"
+          ],
+          "title": "Flow direction",
+          "type": "string"
+        }
+      },
+      "title": "PipePortFlowCheckSettings",
+      "type": "object"
+    },
+    "result": {
+      "additionalProperties": false,
+      "properties": {
+        "summary_element_count": {
+          "description": "Number of elements processed.",
+          "title": "Element count",
+          "type": "integer"
+        },
+        "summary_passed_count": {
+          "description": "Number of elements whose checks all passed.",
+          "title": "Passed count",
+          "type": "integer"
+        },
+        "summary_failed_count": {
+          "description": "Number of elements with at least one failed check, including unmeasurable elements.",
+          "title": "Failed count",
+          "type": "integer"
+        },
+        "summary_check_count": {
+          "description": "Total number of checks across all elements, including synthetic unmeasurable checks.",
+          "title": "Check count",
+          "type": "integer"
+        },
+        "passed_express_ids": {
+          "default": [],
+          "description": "Qualified references of elements whose checks all passed.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Passed express IDs",
+          "type": "array"
+        },
+        "failed_express_ids": {
+          "default": [],
+          "description": "Qualified references of elements with at least one failed check, including unmeasurable elements.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed express IDs",
+          "type": "array"
+        },
+        "elements": {
+          "default": [],
+          "description": "Ordered list of elements with their port flow checks.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "express_ids": {
+                "description": "The element reference(s) this element carries. Usually a single raw reference (`<slug>:expr:<id>`, an `inter:intersection_...` helper key, or a `_`-joined distance pair) that bcf_output expands into IFC member objects for viewpoints.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Express IDs",
+                "type": "array"
+              },
+              "class_name": {
+                "description": "IFC entity class (e.g. IFCWALL) or 'unknown' for missing entities.",
+                "title": "Class name",
+                "type": "string"
+              },
+              "failed": {
+                "description": "True if at least one check on this element failed.",
+                "title": "Failed",
+                "type": "boolean"
+              },
+              "checks": {
+                "default": [],
+                "description": "List of check results for this element.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "description": "Stable identifier for this check (e.g. a property key or 'surface_0').",
+                      "title": "Key",
+                      "type": "string"
+                    },
+                    "check_parameter": {
+                      "description": "The parameter being checked (e.g. the property name, or 'angle').",
+                      "title": "Check parameter",
+                      "type": "string"
+                    },
+                    "expected_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Expected value"
+                    },
+                    "actual_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Actual value"
+                    },
+                    "unit": {
+                      "default": "",
+                      "description": "Measurement unit of the compared value, or empty when unknown.",
+                      "title": "Unit",
+                      "type": "string"
+                    },
+                    "missing": {
+                      "default": false,
+                      "description": "True when the value is not present / could not be measured.",
+                      "title": "Missing",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "Whether the check passed.",
+                      "title": "Passed",
+                      "type": "boolean"
+                    },
+                    "expected_value_condition": {
+                      "default": "",
+                      "description": "The comparison operator that was applied (empty for checks with none).",
+                      "title": "Expected value condition",
+                      "type": "string"
+                    },
+                    "expected_value_min": {
+                      "default": "",
+                      "description": "Lower barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value min",
+                      "type": "string"
+                    },
+                    "expected_value_max": {
+                      "default": "",
+                      "description": "Upper barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value max",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "check_parameter",
+                    "passed"
+                  ],
+                  "title": "HarmonizedCheckResult",
+                  "type": "object"
+                },
+                "title": "Checks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "express_ids",
+              "class_name",
+              "failed"
+            ],
+            "title": "HarmonizedElement",
+            "type": "object"
+          },
+          "title": "Elements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary_element_count",
+        "summary_passed_count",
+        "summary_failed_count",
+        "summary_check_count"
+      ],
+      "title": "PipePortFlowCheckResult",
+      "type": "object"
+    },
+    "inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "express_ids": {
+          "description": "Qualified element references (`<slug>:expr:<id>`) to check. Bind tilt_of_components.passed_express_ids to check only slope-sufficient elements; an ifc_element_filter output can check all matching elements.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Express IDs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "express_ids"
+      ],
+      "title": "PipePortFlowCheckInputs",
+      "type": "object"
+    }
+  },
+  "required": [
+    "result",
+    "settings",
+    "inputs"
+  ],
+  "additionalProperties": false
+}

@@ -125,6 +125,7 @@ const nodeNameToComponent: Record<string, string> = {
   measurement: 'Measurement',
   opening_surface: 'OpeningSurface',
   opening_surface_ifc_generator: 'OpeningSurfaceIfcGenerator',
+  pipe_port_flow_check: 'PipePortFlowCheck',
   set_3d_position_rotation: 'Set3DPositionRotation',
   subworkflow: 'SubworkflowNode',
   subworkflow_input: 'SubworkflowInput',

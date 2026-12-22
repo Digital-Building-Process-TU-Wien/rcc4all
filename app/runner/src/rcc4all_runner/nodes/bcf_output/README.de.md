@@ -14,16 +14,18 @@ geschrieben und enthält einen **Viewpoint** für jedes auflösbare betroffene
 Element.
 
 Der Node ermittelt selbst keine Daten; er liest die **harmonisierte**
-`elements`-Ausgabe, die LOI-Check, Tilt of Components und Comparison teilen,
+`elements`-Ausgabe, die LOI-Check, Tilt of Components, Pipe Port Flow Check
+und Comparison teilen,
 und löst GlobalId, Name und IFC-Entität des Elements nur zur Referenzierung
 auf — aus dem Modell, das in der Referenz (bzw. den Referenzen) des Elements
 genannt ist.
 
 ## Anwendungsbeispiel
 
-Führen Sie `loi_check`, `tilt_of_components` oder `comparison` aus, verbinden
-Sie dessen `elements`-Ausgabe mit diesem Node, wählen Sie eine Titel- und
-Beschreibungsschablone (siehe unten) und führen Sie den Workflow aus — im
+Führen Sie `loi_check`, `tilt_of_components`, `pipe_port_flow_check` oder
+`comparison` aus, verbinden Sie dessen `elements`-Ausgabe mit diesem Node,
+wählen Sie eine Titel- und Beschreibungsschablone (siehe unten) und führen
+Sie den Workflow aus — im
 Ausgabeverzeichnis des Workflows wird eine BCF-Datei gespeichert (Standard
 `check-results.bcf`).
 
@@ -117,8 +119,13 @@ Description:  Element {guid} ({class_name} {name}) hat {check_parameter}={actual
 
 - **Elements** (erforderlich): die harmonisierte Elementliste aus `loi_check`
   (`LOI-Check.elements`), `tilt_of_components`
-  (`Tilt-of-Components.elements`) oder `comparison`
-  (`Comparison.elements`); ohne Binding wird der Workflow abgelehnt.
+  (`Tilt-of-Components.elements`), `pipe_port_flow_check`
+  (`Pipe Port Flow Check.elements`) oder `comparison`
+  (`Comparison.elements`); ohne Binding wird der Workflow abgelehnt. Ein
+  einzelnes Binding speist die BCF-Datei, sodass in einer Prüfkette nur die
+  Fehler des verbundenen Nodes gemeldet werden; verwenden Sie für jeden
+  Prüfnod einen eigenen BCF-Node (oder die zukünftige Mehrfach-Eingabe-
+  Unterstützung von BCF), um auch stromaufwärtige Fehler zu melden.
 - **Verbindung erforderlich**: Wählen Sie die Quelle im Eingabebindungen-Panel.
   Der Runner rät nicht; fehlt das Binding, schlägt das Laden fehl, bevor eine
   IFC-Datei geöffnet wird.

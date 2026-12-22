@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 150">
+  <defs>
+    <clipPath id="falling-pipe-interior">
+      <polygon points="36.37,42.28 208.37,84.28 203.63,103.72 31.63,61.72" />
+    </clipPath>
+    <linearGradient id="falling-water-gradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+  </defs>
+
+  <!-- Pipe: outline, wall, interior -->
+  <line
+    x1="34"
+    y1="52"
+    x2="206"
+    y2="94"
+    stroke="#94a3b8"
+    stroke-width="34"
+    stroke-linecap="butt"
+  />
+  <line
+    x1="34"
+    y1="52"
+    x2="206"
+    y2="94"
+    stroke="#e2e8f0"
+    stroke-width="28"
+    stroke-linecap="butt"
+  />
+  <line
+    x1="34"
+    y1="52"
+    x2="206"
+    y2="94"
+    stroke="#f8fafc"
+    stroke-width="20"
+    stroke-linecap="butt"
+  />
+
+  <!-- Flanges -->
+  <line
+    x1="39.2"
+    y1="30.6"
+    x2="28.8"
+    y2="73.4"
+    stroke="#64748b"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+  <line
+    x1="211.2"
+    y1="72.6"
+    x2="200.8"
+    y2="115.4"
+    stroke="#64748b"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+
+  <!-- Water filling the bottom half of the pipe -->
+  <g clip-path="url(#falling-pipe-interior)">
+    <path
+      d="M 20 49 C 44 58 64 57 86 65 C 108 73 130 70 152 78 C 174 86 194 86 218 95 L 218 150 L 20 150 Z"
+      fill="url(#falling-water-gradient)"
+    />
+    <path
+      d="M 20 49 C 44 58 64 57 86 65 C 108 73 130 70 152 78 C 174 86 194 86 218 95"
+      fill="none"
+      stroke="#bae6fd"
+      stroke-width="2.5"
+      stroke-linecap="round"
+    />
+    <circle cx="64" cy="66" r="2" fill="#e0f2fe" opacity="0.95" />
+    <circle cx="96" cy="72" r="2.5" fill="#e0f2fe" opacity="0.95" />
+    <circle cx="128" cy="79" r="2" fill="#e0f2fe" opacity="0.95" />
+    <circle cx="160" cy="87" r="2.5" fill="#e0f2fe" opacity="0.95" />
+    <circle cx="186" cy="93" r="2" fill="#e0f2fe" opacity="0.95" />
+  </g>
+
+  <!-- Large flow arrow inside the pipe -->
+  <line
+    x1="86"
+    y1="64.7"
+    x2="146.5"
+    y2="79.5"
+    stroke="#075985"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+  <polygon
+    points="164,83.7 144.6,87.2 148.4,71.7"
+    fill="#075985"
+  />
+
+  <!-- Big water drop -->
+  <path
+    d="M 209 102 C 223 122 223 142 209 142 C 195 142 195 122 209 102 Z"
+    fill="url(#falling-water-gradient)"
+  />
+  <path
+    d="M 206 116 C 204 123 205 130 208 136"
+    fill="none"
+    stroke="#e0f2fe"
+    stroke-width="2.5"
+    stroke-linecap="round"
+    opacity="0.9"
+  />
+</svg>
