@@ -16,15 +16,15 @@ export interface PipePortFlowCheckNodeSchema {
      */
     summary_element_count: number
     /**
-     * Number of checked elements whose port pairs all passed.
+     * Number of elements whose checks all passed.
      */
     summary_passed_count: number
     /**
-     * Number of checked elements with at least one failed port pair.
+     * Number of elements with at least one failed check, including unmeasurable elements.
      */
     summary_failed_count: number
     /**
-     * Total number of SOURCE/SINK pair checks across all elements.
+     * Total number of checks across all elements, including synthetic unmeasurable checks.
      */
     summary_check_count: number
     /**
@@ -32,7 +32,7 @@ export interface PipePortFlowCheckNodeSchema {
      */
     passed_express_ids?: string[]
     /**
-     * Qualified references of elements with at least one failed check.
+     * Qualified references of elements with at least one failed check, including unmeasurable elements.
      */
     failed_express_ids?: string[]
     /**
@@ -64,13 +64,13 @@ export interface PipePortFlowCheckNodeSchema {
          */
         check_parameter: string
         /**
-         * Expected value as a string (empty for is_true / is_false and range checks).
+         * Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.
          */
-        expected_value?: string
+        expected_value?: (string | number | boolean | number | null)
         /**
-         * Measured/read value as a string, or empty if the value is missing.
+         * Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.
          */
-        actual_value?: string
+        actual_value?: (string | number | boolean | number | null)
         /**
          * Measurement unit of the compared value, or empty when unknown.
          */

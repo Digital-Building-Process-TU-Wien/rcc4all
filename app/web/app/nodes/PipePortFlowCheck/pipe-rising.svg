@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 150">
+  <defs>
+    <clipPath id="rising-pipe-interior">
+      <polygon points="31.63,80.28 203.63,38.28 208.37,57.72 36.37,99.72" />
+    </clipPath>
+    <linearGradient id="rising-fume-gradient" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#cbd5e1" />
+      <stop offset="55%" stop-color="#e2e8f0" />
+      <stop offset="100%" stop-color="#f8fafc" />
+    </linearGradient>
+  </defs>
+
+  <!-- Pipe: outline, wall, interior -->
+  <line
+    x1="34"
+    y1="90"
+    x2="206"
+    y2="48"
+    stroke="#94a3b8"
+    stroke-width="34"
+    stroke-linecap="butt"
+  />
+  <line
+    x1="34"
+    y1="90"
+    x2="206"
+    y2="48"
+    stroke="#e2e8f0"
+    stroke-width="28"
+    stroke-linecap="butt"
+  />
+  <line
+    x1="34"
+    y1="90"
+    x2="206"
+    y2="48"
+    stroke="#f8fafc"
+    stroke-width="20"
+    stroke-linecap="butt"
+  />
+
+  <!-- Flanges -->
+  <line
+    x1="28.8"
+    y1="68.6"
+    x2="39.2"
+    y2="111.4"
+    stroke="#64748b"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+  <line
+    x1="200.8"
+    y1="26.6"
+    x2="211.2"
+    y2="69.4"
+    stroke="#64748b"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+
+  <!-- Fume filling the top half of the pipe -->
+  <g clip-path="url(#rising-pipe-interior)">
+    <path
+      d="M 24 94 C 46 86 64 88 86 79 C 108 70 128 72 150 63 C 172 54 192 55 214 47 L 214 0 L 24 0 Z"
+      fill="url(#rising-fume-gradient)"
+    />
+    <path
+      d="M 24 94 C 46 86 64 88 86 79 C 108 70 128 72 150 63 C 172 54 192 55 214 47"
+      fill="none"
+      stroke="#94a3b8"
+      stroke-width="2.5"
+      stroke-linecap="round"
+    />
+    <path
+      d="M 42 81 C 64 75 82 74 104 66 C 126 58 146 57 168 50"
+      fill="none"
+      stroke="#94a3b8"
+      stroke-width="2"
+      stroke-linecap="round"
+      opacity="0.75"
+    />
+    <path
+      d="M 64 73 C 82 69 100 63 118 58"
+      fill="none"
+      stroke="#f8fafc"
+      stroke-width="2"
+      stroke-linecap="round"
+      opacity="0.9"
+    />
+  </g>
+
+  <!-- Large flow arrow inside the pipe -->
+  <line
+    x1="86"
+    y1="77.3"
+    x2="146.5"
+    y2="62.6"
+    stroke="#334155"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+  <polygon
+    points="164,58.3 148.4,70.3 144.6,54.8"
+    fill="#334155"
+  />
+
+  <!-- Fume plume rising quickly above the outlet -->
+  <path
+    d="M 200 44 C 201 34 205 27 210 22 C 206 16 211 9 219 10 C 224 4 235 4 241 9 C 249 8 255 14 254 22 C 259 27 258 35 252 39 C 250 45 243 48 237 45 C 232 49 224 48 220 43 C 216 47 210 48 206 47 Z"
+    fill="url(#rising-fume-gradient)"
+    stroke="#94a3b8"
+    stroke-width="2.5"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M 207 38 C 209 30 214 23 220 18"
+    fill="none"
+    stroke="#94a3b8"
+    stroke-width="2"
+    stroke-linecap="round"
+  />
+  <path
+    d="M 224 41 C 228 35 234 31 241 29"
+    fill="none"
+    stroke="#94a3b8"
+    stroke-width="2"
+    stroke-linecap="round"
+  />
+</svg>

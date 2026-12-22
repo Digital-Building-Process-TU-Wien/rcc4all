@@ -14,23 +14,27 @@ export interface TiltOfComponentsNodeSchema {
      */
     comparison_method?: ('greater_than_lower' | 'less_than_upper' | 'inside_interval' | 'outside_interval' | 'exact_value')
     /**
-     * Tilt is flagged when it exceeds this value (comparison_method = greater_than_lower).
+     * Unit of the comparison limits (lower_limit, upper_limit, interval_lower, interval_upper and exact_value). 'deg' uses degrees; 'slope_percent' uses percent slope (rise over horizontal run x 100) and is converted to degrees before comparison. Tolerance and horizontal_separation_angle always use degrees. Results are always reported in degrees.
+     */
+    limit_unit?: ('deg' | 'slope_percent')
+    /**
+     * Tilt is flagged when it exceeds this value (comparison_method = greater_than_lower). Interpreted in limit_unit.
      */
     lower_limit?: number
     /**
-     * Tilt is flagged when it is below this value (comparison_method = less_than_upper).
+     * Tilt is flagged when it is below this value (comparison_method = less_than_upper). Interpreted in limit_unit.
      */
     upper_limit?: number
     /**
-     * Lower barrier used for inside_interval / outside_interval.
+     * Lower barrier used for inside_interval / outside_interval. Interpreted in limit_unit.
      */
     interval_lower?: number
     /**
-     * Upper barrier used for inside_interval / outside_interval.
+     * Upper barrier used for inside_interval / outside_interval. Interpreted in limit_unit.
      */
     interval_upper?: number
     /**
-     * Target value used by exact_value. The tilt is flagged when it deviates from this value by more than the tolerance.
+     * Target value used by exact_value. The tilt is flagged when it deviates from this value by more than the tolerance. Interpreted in limit_unit.
      */
     exact_value?: number
     /**
@@ -42,7 +46,7 @@ export interface TiltOfComponentsNodeSchema {
      */
     sag_tolerance?: number
     /**
-     * Shared tolerance added/subtracted to the limits when flagging.
+     * Shared tolerance added/subtracted to the angle limits when flagging. Does not apply to the pipe_fittings sag check (see sag_tolerance).
      */
     tolerance?: number
   }
@@ -52,15 +56,15 @@ export interface TiltOfComponentsNodeSchema {
      */
     summary_element_count: number
     /**
-     * Number of checked elements with no flagged surface/axis.
+     * Number of checked elements with no flagged surface/axis/path.
      */
     summary_passed_count: number
     /**
-     * Number of checked elements with at least one flagged surface/axis.
+     * Number of checked elements with at least one flagged surface/axis/path.
      */
     summary_failed_count: number
     /**
-     * Total number of surface/axis checks across all elements.
+     * Total number of surface/axis/path checks across all elements.
      */
     summary_check_count: number
     /**

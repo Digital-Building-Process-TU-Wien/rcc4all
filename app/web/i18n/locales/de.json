@@ -692,12 +692,12 @@
       "comparisonInsideInterval": "Innerhalb des Intervalls",
       "comparisonOutsideInterval": "Außerhalb des Intervalls",
       "comparisonExactValue": "Exakter Wert",
-      "lowerLimit": "Maximalwinkel (°)",
-      "upperLimit": "Mindestwinkel (°)",
-      "interval": "Intervall (°)",
+      "lowerLimit": "Maximalwinkel",
+      "upperLimit": "Mindestwinkel",
+      "interval": "Intervall",
       "lowerPlaceholder": "Untergrenze",
       "upperPlaceholder": "Obergrenze",
-      "exactValue": "Exakter Wert (°)",
+      "exactValue": "Exakter Wert",
       "termSurface": "einer Fläche",
       "termAxis": "einer Achse",
       "termPath": "eines Achsverlaufs",
@@ -718,7 +718,12 @@
       "sagTolerance": "Durchhangtoleranz (m)",
       "sagToleranceHelp1": "Maximale Tiefe einer lokalen Senke entlang des nachvollzogenen Formstückverlaufs.",
       "sagToleranceHelp2": "Eine tiefere Senke wird gekennzeichnet, selbst wenn das Gesamtgefälle ausreicht. Wird nur von der Kategorie Rohrformstücke verwendet.",
-      "decimalTooltip": "Dezimalwerte verwenden einen Punkt: z. B. 0.25. Ein Komma wird nicht akzeptiert."
+      "decimalTooltip": "Dezimalwerte verwenden einen Punkt: z. B. 0.25. Ein Komma wird nicht akzeptiert.",
+      "limitUnit": "Grenzwerteinheit",
+      "limitUnitDegrees": "Grad (°)",
+      "limitUnitPercentSlope": "Prozentiges Gefälle (%)",
+      "limitUnitHelp": "Prozentiges Gefälle bedeutet Steigung über horizontalen Lauf x 100 (1 % ≈ 0,5729°, 100 % = 45°). Grenzwerte werden vor der Prüfung in Grad umgerechnet; Ergebnisse werden immer in Grad angegeben. Toleranz und horizontaler Trennungswinkel verwenden immer Grad.",
+      "limitUnitVerticalError": "Ein aktiver Grenzwert von 90° kann nicht als endliches prozentiges Gefälle ausgedrückt werden. Verwenden Sie für senkrechte Grenzwerte Grad."
     },
     "pipePortFlowCheck": {
       "title": "Prüfung der Rohr-Flussrichtung",
@@ -727,8 +732,7 @@
       "flowDirectionHelpRising": "Steigend verlangt den Auslauf strikt über dem Einlauf. Gleiche Höhen bestehen nicht.",
       "flowDirectionHelpFalling": "Fallend verlangt den Auslauf strikt unter dem Einlauf. Gleiche Höhen bestehen nicht.",
       "rising": "Steigend (Auslauf über Einlauf)",
-      "falling": "Fallend (Auslauf unter Einlauf)",
-      "decimalTooltip": "Dezimalwerte verwenden einen Punkt: z. B. 0.25. Ein Komma wird nicht akzeptiert."
+      "falling": "Fallend (Auslauf unter Einlauf)"
     },
     "filterElementsByAdjacentSpaces": {
       "title": "Elemente nach angrenzenden Räumen filtern",

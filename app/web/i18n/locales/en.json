@@ -692,12 +692,12 @@
       "comparisonInsideInterval": "Inside interval",
       "comparisonOutsideInterval": "Outside interval",
       "comparisonExactValue": "Exact value",
-      "lowerLimit": "Maximum tilt (°)",
-      "upperLimit": "Minimum tilt (°)",
-      "interval": "Interval (°)",
+      "lowerLimit": "Maximum tilt",
+      "upperLimit": "Minimum tilt",
+      "interval": "Interval",
       "lowerPlaceholder": "Lower",
       "upperPlaceholder": "Upper",
-      "exactValue": "Exact value (°)",
+      "exactValue": "Exact value",
       "termSurface": "a surface",
       "termAxis": "an axis",
       "termPath": "the traced path",
@@ -718,7 +718,12 @@
       "sagTolerance": "Sag tolerance (m)",
       "sagToleranceHelp1": "Maximum depth of a local dip along the traced fitting path.",
       "sagToleranceHelp2": "A deeper dip is flagged even if the overall slope is sufficient. Only used by the pipe fittings category.",
-      "decimalTooltip": "Decimal values use a point: e.g. 0.25. A comma is not accepted."
+      "decimalTooltip": "Decimal values use a point: e.g. 0.25. A comma is not accepted.",
+      "limitUnit": "Limit unit",
+      "limitUnitDegrees": "Degrees (°)",
+      "limitUnitPercentSlope": "Percent slope (%)",
+      "limitUnitHelp": "Percent slope means rise over horizontal run x 100 (1 % ≈ 0.5729°, 100 % = 45°). Limits are converted to degrees before checking; results are always reported in degrees. Tolerance and the horizontal separation angle always use degrees.",
+      "limitUnitVerticalError": "An active limit of 90° cannot be expressed as a finite percent slope. Use degrees for vertical limits."
     },
     "pipePortFlowCheck": {
       "title": "Pipe Port Flow Check",
@@ -727,8 +732,7 @@
       "flowDirectionHelpRising": "Rising requires the outlet strictly above the inlet. Equal elevations fail.",
       "flowDirectionHelpFalling": "Falling requires the outlet strictly below the inlet. Equal elevations fail.",
       "rising": "Rising (outlet above inlet)",
-      "falling": "Falling (outlet below inlet)",
-      "decimalTooltip": "Decimal values use a point: e.g. 0.25. A comma is not accepted."
+      "falling": "Falling (outlet below inlet)"
     },
     "filterElementsByAdjacentSpaces": {
       "title": "Filter Elements by Adjacent Spaces",

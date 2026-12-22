@@ -1,10 +1,10 @@
 ---
 title: Prüfung der Rohr-Flussrichtung
-description: Prüft, ob die IFC-Anschlussstellen SOURCE/SINK die konfigurierte Flusrichtung erfüllen — bei „steigend“ liegt SOURCE über SINK, bei „fallend“ darunter.
+description: Prüft, ob die IFC-Anschlussstellen SOURCE/SINK die konfigurierte Flussrichtung erfüllen — bei „steigend“ liegt SOURCE über SINK, bei „fallend“ darunter.
 categories: geometry
 ---
 
-Der `pipe_port_flow_check`-Node prüft die Flusrichtung von IFC-Elementen anhand
+Der `pipe_port_flow_check`-Node prüft die Flussrichtung von IFC-Elementen anhand
 der Welthöhen ihrer `IfcDistributionPort`-Paare. In IFC bedeutet `SOURCE`, dass
 Strömung das Element **verlässt**, und `SINK`, dass Strömung **eintritt**.
 
@@ -18,11 +18,15 @@ Abgasrohre in Fließrichtung kontinuierlich steigen.
 
 | Einstellung | Typ | Standard | Beschreibung |
 |-------------|-----|----------|--------------|
-| Flusrichtung | `rising` / `falling` | `rising` | `rising` verlangt, dass die `SOURCE`-Anschlussstelle über der `SINK`-Anschlussstelle liegt; `falling` darunter. |
+| Flussrichtung | `rising` / `falling` | `rising` | `rising` verlangt, dass die `SOURCE`-Anschlussstelle über der `SINK`-Anschlussstelle liegt; `falling` darunter. |
 
 Eine steigende Prüfung besteht nur bei `z(SOURCE) - z(SINK) > 0`; eine fallende
 Prüfung besteht nur bei `z(SOURCE) - z(SINK) < 0`. Gleiche Höhen bestehen in
-beiden Richtungen nicht.
+beiden Richtungen nicht. Die Höhendifferenz wird vor dem Vergleich auf
+0,1 mm (4 Dezimalstellen in Metern) gerundet, sodass Differenzen unter
+0,05 mm als `0.0` gerundet werden und in beiden Richtungen nicht bestehen.
+Die Anschlussstellen-Höhen stammen aus `ObjectPlacement` und werden aus der
+Projekteinheit des Modells in Meter umgerechnet.
 
 ## Eingaben
 
@@ -52,24 +56,22 @@ direkt verarbeiten kann:
 - Unterstützt werden alle IFC-Elemente mit `SOURCE`/`SINK`-Anschlussstellen,
   einschließlich Rohrstrecken und Formstücke wie Bögen, T-Stücke und Kreuze.
 - Anschlussstellen über `IfcRelNests` oder `IfcRelConnectsPortToElement` werden
-  unterstützt. Die Positionen stammen aus `ObjectPlacement`.
+  unterstützt. Die Positionen stammen aus `ObjectPlacement` und werden aus der
+  Projekteinheit des Modells in Meter umgerechnet.
 - Bei Elementen mit mehreren Anschlussstellen wird jede `SOURCE` × `SINK`-
   Kombination einzeln geprüft; das Element besteht nur, wenn jedes Paar besteht.
-- Anschlussstellen mit Flusrichtung `NOTDEFINED` oder `SOURCEANDSINK` werden
+  Dies ist eine Prüfung der Nett-Höhe der Anschlussstellen, kein
+  durchgehender Verlaufstest; lokale Neigung und Durchhang von Formstücken
+  prüft `tilt_of_components` (`pipe_fittings`).
+- Anschlussstellen mit Flussrichtung `NOTDEFINED` oder `SOURCEANDSINK` werden
   ignoriert.
 - Fehlende oder unbekannte Elemente, fehlende Anschlussstellen, fehlende oder
   ungültige Anschlussstellen-Platzierungen und Elemente ohne mindestens eine
-  `SOURCE`- und eine `SINK`-Anschlussstelle schlagen mit einer
-  `unmeasurable`-Prüfung fehl.
+  `SOURCE`- und eine `SINK`-Anschlussstelle schlagen mit einer synthetischen
+  `unmeasurable`-Prüfung fehl (Schlüssel `flow_unknown_entity`,
+  `flow_missing_ports` oder `flow_missing_placement`). Unmessbare Elemente
+  gelten als fehlgeschlagen und tragen eine Prüfung zu `summary_check_count`
+  bei.
 - Ein waagerechtes Paar besteht in beiden Richtungen nicht, da die
-  Höhendifferenz strikt positiv oder negativ sein muss.
-
-## Beispiel
-
-TRVB-H-105-Abgasrohre sollen in Fließrichtung steigen. Konfigurieren Sie einen
-`tilt_of_components`-Node stromaufwärts mit Kategorie `1d`, Vergleichsmethode
-`less_than_upper` und Obergrenze `1°`, binden Sie dessen
-`passed_express_ids`-Ausgang an diesen Node und wählen Sie `flow_direction =
-rising`. Rohre mit zu geringem Gefälle werden stromaufwärts
-gefiltert; Rohre, deren `SOURCE`-Anschlussstelle unter ihrer `SINK`-Anschlussstelle
-liegt, werden hier beanstandet.
+  Höhendifferenz strikt positiv oder negativ sein muss. Differenzen unter
+  0,05 mm werden als `0.0` gerundet und gelten als gleich.

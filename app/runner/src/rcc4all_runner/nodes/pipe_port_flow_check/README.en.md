@@ -22,6 +22,10 @@ pipes rise continuously in the flow direction.
 
 A rising check passes only when `z(SOURCE) - z(SINK) > 0`; a falling check passes
 only when `z(SOURCE) - z(SINK) < 0`. Equal elevations fail both directions.
+Elevation differences are rounded to 0.1 mm (4 decimal places in metres)
+before comparison, so differences smaller than 0.05 mm round to `0.0` and fail
+both directions. Port elevations are read from `ObjectPlacement` and converted
+from the model's project length unit into metres.
 
 ## Inputs
 
@@ -50,21 +54,18 @@ The node reuses the harmonized check schema shared with `tilt_of_components` and
 - Any IFC entity with `SOURCE`/`SINK` ports is supported, including straight pipe
   segments and fittings such as bends, tees, and crosses.
 - Ports attached through `IfcRelNests` or `IfcRelConnectsPortToElement` are
-  supported. Port positions come from `ObjectPlacement`.
+  supported. Port positions come from `ObjectPlacement` and are converted
+  from the model's project length unit into metres.
 - For elements with multiple ports, every `SOURCE` × `SINK` combination is
-  checked separately; the element passes only if every pair passes.
+  checked separately; the element passes only if every pair passes. This is a
+  net port-elevation check, not a continuous path check; local slope and sag
+  along fittings are covered by `tilt_of_components` (`pipe_fittings`).
 - Ports with `NOTDEFINED` or `SOURCEANDSINK` flow direction are ignored.
-- Missing or unknown entities, missing ports, missing/invalid port placements, and
-  elements without at least one `SOURCE` and one `SINK` port fail closed with one
-  `unmeasurable` check.
+- Missing or unknown entities, missing ports, missing/invalid port placements,
+  and elements without at least one `SOURCE` and one `SINK` port fail closed
+  with one synthetic `unmeasurable` check (key `flow_unknown_entity`,
+  `flow_missing_ports`, or `flow_missing_placement`). Unmeasurable elements
+  count as failed and contribute one check to `summary_check_count`.
 - A horizontal pair fails for both directions because the elevation difference
-  must be strictly positive or negative.
-
-## Example
-
-TRVB H 105 flue-gas pipes should rise in the flow direction. Configure an
-upstream `tilt_of_components` Node with category `1d`, comparison method
-`less_than_upper`, and upper limit `1°`, then bind its `passed_express_ids`
-output to this node with `flow_direction = rising`. Pipes that
-are too flat are already filtered upstream; pipes whose `SOURCE` port is below
-their `SINK` port are flagged here.
+  must be strictly positive or negative. Differences below 0.05 mm round to
+  `0.0` and are treated as equal.

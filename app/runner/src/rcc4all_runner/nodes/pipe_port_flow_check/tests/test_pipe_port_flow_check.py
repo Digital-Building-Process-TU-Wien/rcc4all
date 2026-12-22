@@ -1,12 +1,24 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import ifcopenshell
+import numpy as np
+import pytest
 
 from conftest import main_ref as _ref
 from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.nodes.bcf_output.bcf_output import (
+    BcfOutputInputs,
+    BcfOutputSettings,
+    bcf_output,
+)
+from rcc4all_runner.nodes.pipe_port_flow_check import (
+    pipe_port_flow_check as module,
+)
 from rcc4all_runner.nodes.pipe_port_flow_check.pipe_port_flow_check import (
     PipePortFlowCheckInputs,
     PipePortFlowCheckResult,
@@ -27,7 +39,9 @@ def _model() -> ifcopenshell.file:
     return ifcopenshell.file(schema="IFC4")
 
 
-def _placement(model: ifcopenshell.file, z: float) -> Any:
+def _placement(
+    model: ifcopenshell.file, z: float, parent: Any | None = None
+) -> Any:
     axis = model.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, 1.0])
     reference_direction = model.create_entity(
         "IfcDirection", DirectionRatios=[1.0, 0.0, 0.0]
@@ -40,9 +54,20 @@ def _placement(model: ifcopenshell.file, z: float) -> Any:
     )
     return model.create_entity(
         "IfcLocalPlacement",
-        PlacementRelTo=None,
+        PlacementRelTo=parent,
         RelativePlacement=axis2_placement,
     )
+
+
+def _assign_length_unit(model: ifcopenshell.file, prefix: str) -> None:
+    project = model.create_entity(
+        "IfcProject", GlobalId=_global_id(), Name="test", UnitsInContext=None
+    )
+    unit = model.create_entity(
+        "IfcSIUnit", UnitType="LENGTHUNIT", Prefix=prefix, Name="METRE"
+    )
+    assignment = model.create_entity("IfcUnitAssignment", Units=[unit])
+    project.UnitsInContext = assignment
 
 
 def _add_element(
@@ -296,7 +321,7 @@ def test_missing_port_placement_is_unmeasurable() -> None:
 
     assert result.summary_failed_count == 1
     assert result.elements[0].failed is True
-    assert check.key == "flow"
+    assert check.key == "flow_missing_placement"
     assert check.actual_value == "unmeasurable"
     assert check.missing is True
     assert check.passed is False
@@ -309,7 +334,43 @@ def test_missing_ports_are_unmeasurable() -> None:
     result = _run(model, [element.id()])
 
     assert result.summary_failed_count == 1
+    assert result.summary_check_count == 1
+    assert result.elements[0].checks[0].key == "flow_missing_ports"
     assert result.elements[0].checks[0].actual_value == "unmeasurable"
+
+
+def test_only_source_ports_are_unmeasurable() -> None:
+    model = _model()
+    element = _add_element(model, ports=[("SOURCE", 1.0)])
+
+    result = _run(model, [element.id()])
+
+    assert result.summary_failed_count == 1
+    assert result.elements[0].checks[0].key == "flow_missing_ports"
+    assert result.failed_express_ids == [_ref(element.id())]
+
+
+def test_only_sink_ports_are_unmeasurable() -> None:
+    model = _model()
+    element = _add_element(model, ports=[("SINK", 0.0)])
+
+    result = _run(model, [element.id()])
+
+    assert result.summary_failed_count == 1
+    assert result.elements[0].checks[0].key == "flow_missing_ports"
+    assert result.failed_express_ids == [_ref(element.id())]
+
+
+def test_ports_without_flow_direction_are_unmeasurable() -> None:
+    model = _model()
+    element = _add_element(
+        model, ports=[("NOTDEFINED", 0.0), ("SOURCEANDSINK", 1.0)]
+    )
+
+    result = _run(model, [element.id()])
+
+    assert result.summary_failed_count == 1
+    assert result.elements[0].checks[0].key == "flow_missing_ports"
 
 
 def test_unknown_entity_is_unmeasurable() -> None:
@@ -319,8 +380,184 @@ def test_unknown_entity_is_unmeasurable() -> None:
 
     assert result.summary_element_count == 1
     assert result.summary_failed_count == 1
+    assert result.summary_check_count == 1
     assert result.elements[0].class_name == "unknown"
+    assert result.elements[0].checks[0].key == "flow_unknown_entity"
     assert result.elements[0].checks[0].actual_value == "unmeasurable"
+
+
+def test_sub_resolution_difference_fails_and_reports_zero() -> None:
+    model = _model()
+    rising_element = _add_element(model, ports=[("SINK", 0.0), ("SOURCE", 0.00004)])
+    falling_element = _add_element(
+        model, ports=[("SINK", 0.0), ("SOURCE", -0.00004)]
+    )
+
+    rising = _run(model, [rising_element.id()])
+    falling = _run(
+        model,
+        [falling_element.id()],
+        PipePortFlowCheckSettings(flow_direction="falling"),
+    )
+
+    # Differences below half a rounding step round to 0.0 and must not pass.
+    assert rising.elements[0].checks[0].passed is False
+    assert rising.elements[0].checks[0].actual_value == "0.0"
+    assert falling.elements[0].checks[0].passed is False
+    assert falling.elements[0].checks[0].actual_value == "0.0"
+
+
+def test_resolution_difference_passes() -> None:
+    model = _model()
+    rising_element = _add_element(model, ports=[("SINK", 0.0), ("SOURCE", 0.0001)])
+    falling_element = _add_element(
+        model, ports=[("SINK", 0.0), ("SOURCE", -0.0001)]
+    )
+
+    rising = _run(model, [rising_element.id()])
+    falling = _run(
+        model,
+        [falling_element.id()],
+        PipePortFlowCheckSettings(flow_direction="falling"),
+    )
+
+    assert rising.elements[0].checks[0].passed is True
+    assert rising.elements[0].checks[0].actual_value == "0.0001"
+    assert falling.elements[0].checks[0].passed is True
+    assert falling.elements[0].checks[0].actual_value == "-0.0001"
+
+
+def test_millimetre_model_is_reported_in_metres() -> None:
+    model = _model()
+    _assign_length_unit(model, "MILLI")
+    element = _add_element(model, ports=[("SINK", 1000.0), ("SOURCE", 2000.0)])
+
+    result = _run(model, [element.id()])
+
+    assert result.elements[0].checks[0].passed is True
+    assert result.elements[0].checks[0].actual_value == "1.0"
+    assert result.elements[0].checks[0].unit == "m"
+
+
+def test_relative_port_placements_are_composed_into_world_elevation() -> None:
+    model = _model()
+    element = model.create_entity(
+        "IfcPipeSegment",
+        GlobalId=_global_id(),
+        OwnerHistory=None,
+        Name="segment",
+        Description=None,
+        ObjectType="Abgasrohr",
+        ObjectPlacement=_placement(model, 10.0),
+        Representation=None,
+        Tag=None,
+        PredefinedType="RIGIDSEGMENT",
+    )
+    ports = [
+        model.create_entity(
+            "IfcDistributionPort",
+            GlobalId=_global_id("1"),
+            OwnerHistory=None,
+            Name=flow_direction,
+            Description=None,
+            ObjectPlacement=_placement(
+                model, relative_z, parent=element.ObjectPlacement
+            ),
+            Representation=None,
+            FlowDirection=flow_direction,
+            PredefinedType=None,
+            SystemType=None,
+        )
+        for flow_direction, relative_z in [("SINK", 0.0), ("SOURCE", 1.0)]
+    ]
+    model.create_entity(
+        "IfcRelNests",
+        GlobalId=_global_id("2"),
+        OwnerHistory=None,
+        Name=None,
+        Description=None,
+        RelatingObject=element,
+        RelatedObjects=ports,
+    )
+
+    result = _run(model, [element.id()])
+
+    assert result.elements[0].checks[0].passed is True
+    assert result.elements[0].checks[0].actual_value == "1.0"
+
+
+def test_failing_pipe_result_produces_bcf_topic(tmp_path: Path) -> None:
+    model = _model()
+    element = _add_element(model, ports=[("SINK", 1.0), ("SOURCE", 0.0)])
+    result = _run(model, [element.id()])
+    context = ExecutionContext(
+        ifc_model=cast(Any, model), node_outputs={}, output_dir=tmp_path
+    )
+
+    output = asyncio.run(
+        bcf_output(
+            BcfOutputSettings(
+                included_elements="failed",
+                title_template="{class_name} {name} failed {check_parameter}",
+                description_template="Element #{id} failed because {failure_reason}",
+            ),
+            BcfOutputInputs(elements=result.elements),
+            context,
+        )
+    )
+
+    assert output.topic_count == 1
+    assert output.viewpoint_count == 1
+    assert output.failure_count == 1
+    assert output.processed_result_count == 1
+    assert output.topics[0].guids == [element.GlobalId]
+    assert Path(output.output_path).exists()
+
+
+def test_passing_pipe_result_produces_empty_bcf_with_failed_filter(
+    tmp_path: Path,
+) -> None:
+    model = _model()
+    element = _add_element(model, ports=[("SINK", 0.0), ("SOURCE", 1.0)])
+    result = _run(model, [element.id()])
+    context = ExecutionContext(
+        ifc_model=cast(Any, model), node_outputs={}, output_dir=tmp_path
+    )
+
+    output = asyncio.run(
+        bcf_output(
+            BcfOutputSettings(included_elements="failed"),
+            BcfOutputInputs(elements=result.elements),
+            context,
+        )
+    )
+
+    assert output.topic_count == 0
+    assert output.failure_count == 0
+    assert output.processed_result_count == 0
+    assert output.element_count == 1
+    assert Path(output.output_path).exists()
+
+
+def test_port_elevation_rejects_non_finite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_placement(placement: Any) -> np.ndarray:
+        return np.array(
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, float("nan")],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        )
+
+    monkeypatch.setattr(module, "get_local_placement", fake_placement)
+
+    assert (
+        module._port_elevation(SimpleNamespace(ObjectPlacement=object()), 1.0)
+        is None
+    )
 
 
 def test_empty_input_produces_empty_result() -> None:

@@ -12,14 +12,16 @@ the IfcOpenShell ecosystem `bcf-client` package and includes a viewpoint for
 each resolvable affected element.
 
 The node never queries data itself; it reads the harmonized `elements` output
-shared by LOI-Check, Tilt of Components and Comparison, and resolves each
+shared by LOI-Check, Tilt of Components, Pipe Port Flow Check and Comparison,
+and resolves each
 element's GlobalId, Name and IFC entity from the model named inside the
 element's reference(s) — only to reference it.
 
 ## Use-case example
 
-Run `loi_check`, `tilt_of_components` or `comparison`, connect its `elements`
-output here, pick a title and description template (below), then run — a BCF
+Run `loi_check`, `tilt_of_components`, `pipe_port_flow_check` or `comparison`,
+connect its `elements` output here, pick a title and description template
+(below), then run — a BCF
 file is saved into the workflow's output directory (default `check-results.bcf`).
 
 ## Settings
@@ -110,8 +112,13 @@ Description:  Element {guid} ({class_name} {name}) has {check_parameter}={actual
 
 - **Elements** (required): the harmonized element list from `loi_check`
   (`LOI-Check.elements`), `tilt_of_components`
-  (`Tilt-of-Components.elements`) or `comparison`
+  (`Tilt-of-Components.elements`), `pipe_port_flow_check`
+  (`Pipe Port Flow Check.elements`) or `comparison`
   (`Comparison.elements`); the workflow is rejected if it is not bound.
+  A single binding feeds the BCF, so in a chain of checking nodes only the
+  connected node's failures are reported; use a separate BCF node per
+  checking node (or future multi-input BCF support) to report upstream
+  failures as well.
 - **Binding required**: pick the source in the Input Bindings panel. The runner
   never guesses, so a missing binding fails the load before any IFC file is
   opened.

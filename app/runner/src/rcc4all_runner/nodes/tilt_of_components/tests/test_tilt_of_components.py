@@ -11,37 +11,30 @@ from shapely.geometry import Polygon
 
 from conftest import main_ref as _ref
 from rcc4all_runner.nodes.base import ExecutionContext
+from rcc4all_runner.nodes.tilt_of_components import _fittings
+from rcc4all_runner.nodes.tilt_of_components._fittings import (
+    _dip_depth as dip_depth,
+)
+from rcc4all_runner.nodes.tilt_of_components._fittings import (
+    _Socket,
+    _trace_two_socket_path,
+    _TracedPath,
+)
 from rcc4all_runner.nodes.tilt_of_components.tilt_of_components import (
     TiltOfComponentsInputs,
     TiltOfComponentsResult,
     TiltOfComponentsSettings,
+    _limit_to_degrees,
+    _resolve_limits,
     tilt_of_components,
-)
-from rcc4all_runner.nodes.tilt_of_components.tilt_of_components import (
-    _dip_depth as dip_depth,
 )
 from rcc4all_runner.util.geometry import cache_mesh, resolve_mesh
 
 
-class _FakeRelAggregates:
-    def __init__(self, related_objects: list[_FakeEntity]) -> None:
-        self._is_a = "IfcRelAggregates"
-        self.RelatedObjects = related_objects
-
-    def is_a(self) -> str:
-        return self._is_a
-
-
 class _FakeEntity:
-    def __init__(
-        self,
-        express_id: int,
-        is_a: str,
-        decomposed: list[_FakeRelAggregates] | None = None,
-    ) -> None:
+    def __init__(self, express_id: int, is_a: str) -> None:
         self._id = express_id
         self._is_a = is_a
-        self.IsDecomposedBy = decomposed or []
 
     def id(self) -> int:
         return self._id
@@ -60,13 +53,6 @@ class _FakeModel:
         if entity is None:
             raise RuntimeError(f"No entity for {express_id}")
         return entity
-
-    def by_type(self, entity_type: str) -> list[_FakeEntity]:
-        if entity_type == "IfcElement":
-            return list(self._entities.values())
-        if entity_type == "IfcProject":
-            return []
-        return [e for e in self._entities.values() if e.is_a() == entity_type]
 
 
 class _FakeHeader:
@@ -129,6 +115,54 @@ def _open_swept_tube(
         keep &= np.abs(tube.face_normals @ tangent) <= 0.99
     tube.update_faces(keep)
     return tube
+
+
+def _open_tube_rings(
+    radius: float, height: float, n_along: int, sections: int = 24
+) -> trimesh.Trimesh:
+    """Open tube along Z with ``n_along`` rings spread over its length."""
+    angles = np.linspace(0.0, 2.0 * math.pi, sections, endpoint=False)
+    ring = np.column_stack([radius * np.cos(angles), radius * np.sin(angles)])
+    vertices = np.vstack(
+        [
+            np.column_stack(
+                [
+                    ring,
+                    np.full(sections, -height / 2 + height * i / (n_along - 1)),
+                ]
+            )
+            for i in range(n_along)
+        ]
+    )
+    faces = []
+    for ring_index in range(n_along - 1):
+        for i in range(sections):
+            j = (i + 1) % sections
+            base = ring_index * sections
+            faces.append([base + i, base + j, base + sections + i])
+            faces.append([base + j, base + sections + j, base + sections + i])
+    return trimesh.Trimesh(vertices=vertices, faces=np.asarray(faces), process=False)
+
+
+def _open_tube_pair(radius_outer: float, radius_inner: float, height: float) -> trimesh.Trimesh:
+    """Two concentric open tubes with no connecting faces.
+
+    Each mouth then has an inner and an outer boundary ring, as a fitting
+    modelled with wall thickness would.
+    """
+    outer = _open_tube(radius_outer, height)
+    inner = _open_tube(radius_inner, height)
+    vertices = np.vstack([outer.vertices, inner.vertices])
+    faces = np.vstack([outer.faces, inner.faces + len(outer.vertices)])
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+
+
+def _straight_rising_pipe(
+    angle_deg: float, length: float = 0.9, radius: float = 0.05
+) -> trimesh.Trimesh:
+    """Open tube rising by ``angle_deg`` over a horizontal run of ``length``."""
+    rise = length * math.tan(math.radians(angle_deg))
+    return _open_swept_tube(radius, [[0, 0, 0], [length, 0, rise]])
 
 
 def _open_frustum(
@@ -384,6 +418,7 @@ def test_1d_stubby_pipe_is_unmeasurable_and_failed() -> None:
     check = element.checks[0]
     assert check.key == "axis"
     assert check.actual_value == "unmeasurable"
+    assert check.missing is True
     assert check.passed is False
     assert check.expected_value == "less than or equal to 1"
     assert check.unit == "deg"
@@ -405,6 +440,189 @@ def test_1d_short_pipe_measures_cleanly_when_above_eigenvalue_threshold() -> Non
             lower_limit=1.0,
         ),
         TiltOfComponentsInputs(express_ids=[_ref(16)]),
+        context,
+    )
+
+    check = result.elements[0].checks[0]
+    assert check.actual_value == "0.0"
+    assert check.passed is True
+
+
+@pytest.mark.parametrize("n_along", [2, 5, 10])
+def test_1d_tilt_is_independent_of_tessellation_density(n_along: int) -> None:
+    context = _context()
+    # length (0.4) = 4x the diameter (0.1): clearly measurable for any ring count
+    _add_element(
+        context, 17, _rotate_about_y(_open_tube_rings(0.05, 0.4, n_along), 90.0)
+    )
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="1d",
+            comparison_method="greater_than_lower",
+            lower_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(17)]),
+        context,
+    )
+
+    check = result.elements[0].checks[0]
+    assert check.actual_value == "0.0"
+    assert check.passed is True
+
+
+def test_1d_tilted_tube_measures_with_many_rings() -> None:
+    context = _context()
+    # 5-degree rise with 8 rings along the length
+    _add_element(context, 18, _rotate_about_y(_open_tube_rings(0.05, 0.4, 8), 85.0))
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="1d",
+            comparison_method="greater_than_lower",
+            lower_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(18)]),
+        context,
+    )
+
+    check = result.elements[0].checks[0]
+    assert check.actual_value == "5.0"
+    assert check.passed is False
+
+
+# --- limit units: degrees vs percent slope -----------------------------------
+
+
+def test_percent_slope_limit_is_converted_to_degrees_before_comparison() -> None:
+    context = _context()
+    # 0.5-degree rise: passes a 1 % minimum (≈ 0.5729°, less the 0.1° tolerance)
+    # but would fail if 1 % were mistaken for 1°.
+    _add_element(context, 21, _rotate_about_y(_open_tube_rings(0.05, 0.4, 8), 89.5))
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="1d",
+            comparison_method="less_than_upper",
+            limit_unit="slope_percent",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(21)]),
+        context,
+    )
+
+    check = result.elements[0].checks[0]
+    assert check.actual_value == "0.5"
+    assert check.unit == "deg"
+    assert check.expected_value == "greater than or equal to 0.5729386977"
+    assert check.passed is True
+
+
+def test_percent_slope_below_resolved_limit_is_flagged() -> None:
+    context = _context()
+    _add_element(context, 22, _rotate_about_y(_open_tube_rings(0.05, 0.4, 8), 89.5))
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="1d",
+            comparison_method="less_than_upper",
+            limit_unit="slope_percent",
+            upper_limit=2.0,  # ≈ 1.1458°, so 0.5° is below 1.1458° - 0.1° tolerance
+            tolerance=0.1,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(22)]),
+        context,
+    )
+
+    check = result.elements[0].checks[0]
+    assert check.actual_value == "0.5"
+    assert check.passed is False
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "expected"),
+    [
+        (0.0, "slope_percent", 0.0),
+        (1.0, "slope_percent", math.degrees(math.atan(0.01))),
+        (100.0, "slope_percent", 45.0),
+        (45.0, "deg", 45.0),
+    ],
+)
+def test_limit_to_degrees(value: float, unit: str, expected: float) -> None:
+    assert _limit_to_degrees(value, unit) == pytest.approx(expected)  # type: ignore[arg-type]
+
+
+def test_resolve_limits_keeps_tolerance_in_degrees() -> None:
+    resolved = _resolve_limits(
+        TiltOfComponentsSettings(
+            comparison_method="inside_interval",
+            limit_unit="slope_percent",
+            interval_lower=1.0,
+            interval_upper=100.0,
+            tolerance=0.25,
+        )
+    )
+    assert resolved.interval_lower == pytest.approx(math.degrees(math.atan(0.01)))
+    assert resolved.interval_upper == pytest.approx(45.0)
+    assert resolved.tolerance == 0.25
+
+
+def test_resolve_limits_rejects_reversed_interval_in_percent() -> None:
+    with pytest.raises(ValueError, match="interval_lower"):
+        _resolve_limits(
+            TiltOfComponentsSettings(
+                comparison_method="inside_interval",
+                limit_unit="slope_percent",
+                interval_lower=10.0,
+                interval_upper=1.0,
+            )
+        )
+
+
+@pytest.mark.parametrize("n_along", [2, 10])
+def test_1d_stubby_tube_is_unmeasurable_for_any_ring_count(n_along: int) -> None:
+    context = _context()
+    # length (0.15) = 1.5x the diameter (0.1): no dominant elongation direction
+    _add_element(
+        context, 19, _rotate_about_y(_open_tube_rings(0.05, 0.15, n_along), 90.0)
+    )
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="1d",
+            comparison_method="greater_than_lower",
+            lower_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(19)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is True
+    check = element.checks[0]
+    assert check.actual_value == "unmeasurable"
+    assert check.missing is True
+    assert check.passed is False
+
+
+def test_1d_unreferenced_vertices_do_not_bias_axis() -> None:
+    context = _context()
+    mesh = _rotate_about_y(_open_tube(0.05, 0.4), 90.0)
+    stray = np.asarray(
+        [[5.0, 5.0, 5.0], [-5.0, 0.0, 0.0], [0.0, -5.0, 0.0]] * 4
+    )
+    mesh = trimesh.Trimesh(
+        vertices=np.vstack([mesh.vertices, stray]), faces=mesh.faces, process=False
+    )
+    _add_element(context, 20, mesh)
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="1d",
+            comparison_method="greater_than_lower",
+            lower_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(20)]),
         context,
     )
 
@@ -796,6 +1014,7 @@ def test_fittings_single_socket_stub_is_unmeasurable_and_failed() -> None:
     check = element.checks[0]
     assert check.key == "path"
     assert check.actual_value == "unmeasurable"
+    assert check.missing is True
     assert check.passed is False
     assert result.failed_express_ids == [_ref(55)]
 
@@ -819,6 +1038,7 @@ def test_fittings_missing_geometry_is_unmeasurable_and_failed() -> None:
     check = element.checks[0]
     assert check.key == "path"
     assert check.actual_value == "unmeasurable"
+    assert check.missing is True
     assert check.passed is False
     assert result.failed_express_ids == [_ref(999)]
 
@@ -883,6 +1103,92 @@ def test_fittings_dip_depth_is_unmeasurable_without_candidates() -> None:
     assert dip_depth(points, anchors, candidates) is None
 
 
+def test_fittings_inner_and_outer_socket_rings_merge_into_one_socket() -> None:
+    context = _context()
+    # wall-thickness pipe rising 5 degrees: inner and outer ring per mouth
+    _add_element(
+        context, 61, _rotate_about_y(_open_tube_pair(0.06, 0.04, 0.6), 85.0)
+    )
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(61)]),
+        context,
+    )
+
+    element = result.elements[0]
+    assert element.failed is False
+    assert len(element.checks) == 2
+    slope, sag = element.checks
+    assert float(slope.actual_value) == pytest.approx(5.0, abs=0.5)
+    assert slope.passed is True
+    assert sag.passed is True
+
+
+def test_fittings_slope_is_rounded_before_comparison() -> None:
+    context = _context()
+    # 0.996 degrees rounds to 1.0 and passes a strict 1-degree minimum;
+    # 0.994 degrees rounds to 0.99 and fails it.
+    _add_element(context, 62, _straight_rising_pipe(0.996))
+    _add_element(context, 63, _straight_rising_pipe(0.994))
+
+    result = _run(
+        TiltOfComponentsSettings(
+            element_category="pipe_fittings",
+            comparison_method="less_than_upper",
+            upper_limit=1.0,
+            tolerance=0.0,
+        ),
+        TiltOfComponentsInputs(express_ids=[_ref(62), _ref(63)]),
+        context,
+    )
+
+    rounded_up = result.elements[0].checks[0]
+    assert rounded_up.actual_value == "1.0"
+    assert rounded_up.passed is True
+    rounded_down = result.elements[1].checks[0]
+    assert rounded_down.actual_value == "0.99"
+    assert rounded_down.passed is False
+
+
+def test_two_socket_path_uses_single_completed_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    socket_a = _Socket(
+        index=0,
+        centroid=np.zeros(3),
+        radius=0.05,
+        normal=np.array([1.0, 0.0, 0.0]),
+    )
+    socket_b = _Socket(
+        index=1,
+        centroid=np.array([0.6, 0.0, 0.05]),
+        radius=0.05,
+        normal=np.array([-1.0, 0.0, 0.0]),
+    )
+    points = np.asarray([[0.0, 0.0, 0.0], [0.3, 0.0, 0.025], [0.6, 0.0, 0.05]])
+    traced = _TracedPath(
+        points=points,
+        contaminated=np.array([False, False, False]),
+        start_socket=socket_a,
+        end_socket=socket_b,
+    )
+
+    def fake_trace(mesh: Any, socket: _Socket, sockets: list[_Socket], **_: Any) -> Any:
+        return traced if socket.index == 0 else None
+
+    monkeypatch.setattr(_fittings, "_trace_from_socket", fake_trace)
+
+    arms = _trace_two_socket_path(object(), [socket_a, socket_b])
+    assert arms is not None
+    assert len(arms) == 1
+    assert np.allclose(arms[0].points, points)
+
+
 def test_fittings_tee_result_is_independent_of_mesh_face_order() -> None:
     context = _context()
     tee = _tee_mesh()
@@ -933,6 +1239,7 @@ def test_fittings_watertight_mesh_is_unmeasurable_and_failed() -> None:
     check = element.checks[0]
     assert check.key == "path"
     assert check.actual_value == "unmeasurable"
+    assert check.missing is True
     assert check.passed is False
     assert check.expected_value == "greater than or equal to 1"
     assert result.failed_express_ids == [_ref(47)]
@@ -1229,114 +1536,3 @@ def test_unbound_express_ids_fails_validation() -> None:
     with pytest.raises(ValidationError, match="express_ids"):
         TiltOfComponentsInputs.model_validate({})
 
-
-def _add_decomposed(
-    context: ExecutionContext,
-    parent_id: int,
-    parent_is_a: str,
-    children: list[_FakeEntity],
-) -> None:
-    model = cast(Any, context.ifc_model)
-    parent = _FakeEntity(parent_id, parent_is_a, [_FakeRelAggregates(children)])
-    model._entities[parent_id] = parent
-    for child in children:
-        model._entities[child.id()] = child
-
-
-# --- decomposed / composite elements ------------------------------------------
-
-
-def test_decomposed_parent_without_body_measured_from_part_meshes() -> None:
-    context = _context()
-    child_a = _FakeEntity(2, "IFCBUILDINGELEMENTPART")
-    child_b = _FakeEntity(3, "IFCBUILDINGELEMENTPART")
-    _add_decomposed(context, 1, "IFCWALL", [child_a, child_b])
-    cache_mesh(context, _box([4.0, 0.2, 3.0]), express_id=2)
-    cache_mesh(context, _box([4.0, 0.2, 3.0]), express_id=3)
-
-    result = _run(
-        TiltOfComponentsSettings(element_category="2d"),
-        TiltOfComponentsInputs(express_ids=[_ref(1)]),
-        context,
-    )
-
-    element = result.elements[0]
-    assert element.class_name == "IFCWALL"
-    assert len(element.checks) == 2
-    for check in element.checks:
-        assert check.actual_value == "90.0"
-    assert result.summary_check_count == 2
-
-
-def test_recursive_nested_decomposition_collects_descendant_meshes() -> None:
-    context = _context()
-    grandchild = _FakeEntity(3, "IFCBUILDINGELEMENTPART")
-    child = _FakeEntity(2, "IFCBUILDINGELEMENTPART", [_FakeRelAggregates([grandchild])])
-    _add_decomposed(context, 1, "IFCWALL", [child])
-    cache_mesh(context, _box([4.0, 0.2, 3.0]), express_id=3)
-
-    result = _run(
-        TiltOfComponentsSettings(element_category="2d"),
-        TiltOfComponentsInputs(express_ids=[_ref(1)]),
-        context,
-    )
-
-    assert len(result.elements[0].checks) == 2
-    for check in result.elements[0].checks:
-        assert check.actual_value == "90.0"
-
-
-def test_decomposed_parent_and_parts_all_measured() -> None:
-    context = _context()
-    child_a = _FakeEntity(2, "IFCBUILDINGELEMENTPART")
-    child_b = _FakeEntity(3, "IFCBUILDINGELEMENTPART")
-    _add_decomposed(context, 1, "IFCWALL", [child_a, child_b])
-    cache_mesh(context, _box([4.0, 0.2, 3.0]), express_id=2)
-    cache_mesh(context, _box([4.0, 0.2, 3.0]), express_id=3)
-
-    result = _run(
-        TiltOfComponentsSettings(element_category="2d"),
-        TiltOfComponentsInputs(express_ids=[_ref(1), _ref(2), _ref(3)]),
-        context,
-    )
-
-    assert result.summary_element_count == 3
-    assert result.summary_check_count == 6
-    classes = {element.class_name for element in result.elements}
-    assert classes == {"IFCWALL", "IFCBUILDINGELEMENTPART"}
-
-
-def test_parent_with_own_body_ignores_decomposition() -> None:
-    context = _context()
-    child = _FakeEntity(2, "IFCBUILDINGELEMENTPART")
-    _add_decomposed(context, 1, "IFCWALL", [child])
-    # own body = horizontal slab (tilt 0); child = vertical (tilt 90)
-    cache_mesh(context, _box([4.0, 3.0, 0.2]), express_id=1)
-    cache_mesh(context, _box([4.0, 0.2, 3.0]), express_id=2)
-
-    result = _run(
-        TiltOfComponentsSettings(element_category="2d"),
-        TiltOfComponentsInputs(express_ids=[_ref(1)]),
-        context,
-    )
-
-    for check in result.elements[0].checks:
-        assert check.actual_value == "0.0"
-
-
-def test_decomposition_cycle_does_not_loop() -> None:
-    context = _context()
-    child = _FakeEntity(2, "IFCBUILDINGELEMENTPART", [])
-    parent = _FakeEntity(1, "IFCWALL", [_FakeRelAggregates([child])])
-    child.IsDecomposedBy = [_FakeRelAggregates([parent])]
-    cast(Any, context.ifc_model)._entities[1] = parent
-    cast(Any, context.ifc_model)._entities[2] = child
-
-    result = _run(
-        TiltOfComponentsSettings(element_category="2d"),
-        TiltOfComponentsInputs(express_ids=[_ref(1)]),
-        context,
-    )
-
-    assert result.summary_element_count == 1
-    assert result.elements[0].checks == []
