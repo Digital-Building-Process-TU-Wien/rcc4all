@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import ifcopenshell
 import ifcopenshell.geom
@@ -18,7 +18,9 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
     GetElementCreationPositionDoorInputs,
     GetElementCreationPositionDoorResult,
     GetElementCreationPositionDoorSettings,
+    _bottom_vertices,  # pyright: ignore[reportPrivateUsage]
     _center_position,  # pyright: ignore[reportPrivateUsage]
+    _circle_fit_centre,  # pyright: ignore[reportPrivateUsage]
     _clip_edge,  # pyright: ignore[reportPrivateUsage]
     _clip_opening_to_wall_polygon,  # pyright: ignore[reportPrivateUsage]
     _collect_descendant_shapes,  # pyright: ignore[reportPrivateUsage]
@@ -42,7 +44,10 @@ from rcc4all_runner.util.geometry import (
     build_geometry_cache,
     reshape_flat,
 )
-from rcc4all_runner.util.openings import build_opening_to_wall_map
+from rcc4all_runner.util.openings import (
+    build_door_to_opening_map,
+    build_opening_to_wall_map,
+)
 from rcc4all_runner.util.references import expr_key
 from rcc4all_runner.util.spaces import (
     build_space_boundary_map,
@@ -2186,11 +2191,14 @@ def test_space_selection_non_parallel_space_direction_emits_error(
 
 
 # =============================================================================
-# CURVED-WALL DETECTION (step 3a)
+# CURVED-WALL DOORS (step 3a: detection + step 3b: sector placement)
 # =============================================================================
-# Doors in a round (faceted) host wall are reported per element until the
-# curved footprint path lands: the gate replaces the silent flat-wall OBB
-# degradation with the "curved wall door placement not yet supported" error.
+# A door in a round (faceted) host wall is a radial wedge: its opening has a
+# fanned base with fewer than 4 bottom vertices, so the flat-wall OBB footprint
+# cannot reproduce it. The node reconstructs the annular-sector footprint from
+# the host wall band and anchors P1-P7 to it; the
+# "curved wall door footprint cannot be reconstructed" error is kept only for
+# purely degenerate geometry that cannot be reconstructed at all.
 
 
 def _round_wall_mesh(
@@ -2274,42 +2282,448 @@ def test_curved_host_analysis_empty_mesh_is_none() -> None:
     assert _curved_host_at_cutter(None, np.zeros((1, 3))) is False
 
 
-def test_curved_wall_door_side_mode_reports_not_yet_supported(
-    context: ExecutionContext,
-) -> None:
-    """A door in a round (faceted) host wall is reported per element instead of
-    silently degrading to the flat-wall OBB path. Wall 28175 (Wand-001) hosts
-    door 28699; its host mesh is replaced with a round wall whose curved
-    surface reaches the opening's cutter."""
-    wall = context.ifc_model.by_id(28175)
-    context.geometry_cache[expr_key("main", wall.id())] = _round_wall_mesh(
-        center=(2.688, 0.0, 1.0)
-    )
+class TestCurvedWallDoorRoundWallPlacement:
+    """A flat-box opening on a round host is now placed as a sector (not an error).
 
-    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+    Wall 28175 (Wand-001) hosts door 28699; its host mesh is replaced by a round
+    wall, which trips the curved-host detection. With the wall-anchored
+    reconstruction the node derives the annular-sector footprint from the host
+    wall band instead of emitting the curved placeholder error, so every point
+    mode now returns a real footprint.
+    """
 
-    assert result.elements == []
-    assert len(result.errors) == 1
-    error = result.errors[0]
-    assert error.error == "curved wall door placement not yet supported"
-    assert error.element_type == "IfcDoor"
-    assert error.point_index == 1
+    EXPECTED: ClassVar[dict[int, list[float]]] = {
+        1: [2.872, 1.186, 0.0],
+        2: [2.862, -1.187, 0.0],
+        3: [2.833, -0.989, 0.0],
+        4: [2.841, 0.988, 0.0],
+        5: [3.888, -0.005, 0.0],
+        6: [3.688, -0.004, 0.0],
+        7: [1.588, 0.005, 0.0],
+    }
+
+    @pytest.fixture
+    def round_wall_context(self, context: ExecutionContext) -> ExecutionContext:
+        wall = context.ifc_model.by_id(28175)
+        context.geometry_cache[expr_key("main", wall.id())] = _round_wall_mesh(
+            center=(2.688, 0.0, 1.0)
+        )
+        return context
+
+    @pytest.mark.parametrize("point_index", [1, 2, 3, 4, 5, 6, 7])
+    def test_curved_wall_door_places_on_round_wall(
+        self,
+        round_wall_context: ExecutionContext,
+        point_index: Literal[1, 2, 3, 4, 5, 6, 7],
+    ) -> None:
+        result = _run_door_node(
+            round_wall_context, ["main:expr:28699"], None, point_index
+        )
+
+        assert result.errors == []
+        assert len(result.elements) == 1
+        element = result.elements[0]
+        assert element.element_type == "IfcDoor"
+        assert element.point_index == point_index
+        assert element.position == self.EXPECTED[point_index]
 
 
-def test_curved_wall_door_center_mode_reports_not_yet_supported(
-    context: ExecutionContext,
-) -> None:
-    """The center mode (P7) gates curved-wall doors the same way."""
-    wall = context.ifc_model.by_id(28175)
-    context.geometry_cache[expr_key("main", wall.id())] = _round_wall_mesh(
-        center=(2.688, 0.0, 1.0)
-    )
+def _polar_angle(point: list[float], centre: np.ndarray) -> float:
+    """Plan angle (radians) of ``point`` about ``centre``."""
+    return float(np.arctan2(point[1] - centre[1], point[0] - centre[0]))
 
-    result = _run_door_node(context, ["main:expr:28699"], None, 7)
 
-    assert result.elements == []
-    assert len(result.errors) == 1
-    error = result.errors[0]
-    assert error.error == "curved wall door placement not yet supported"
-    assert error.element_type == "IfcDoor"
-    assert error.point_index == 7
+def _on_short_arc(angle: float, a: float, b: float) -> bool:
+    """Whether ``angle`` lies strictly (not at the endpoints) between ``a`` and ``b``."""
+    delta = (angle - a) % (2 * np.pi)
+    span = (b - a) % (2 * np.pi)
+    return 1e-6 < delta < span - 1e-6
+
+
+def _between_on_minor_arc(angle: float, a: float, b: float) -> bool:
+    """Whether ``angle`` sits on the shorter arc between ``a`` and ``b``."""
+    return _on_short_arc(angle, a, b) or _on_short_arc(angle, b, a)
+
+
+class TestCurvedWallDoorPlacement:
+    """Annular-sector footprint placement for doors in curved host walls.
+
+    A curved host's opening is a wedge/fanned base with fewer than 4 bottom
+    vertices, so the flat-wall OBB footprint cannot reproduce it: the node
+    reconstructs the annular-sector corners (wall-centre circle fit, outer/inner
+    radii from the host wall band within the opening's angular span) and anchors
+    P1-P7 to it. P1-P4/P7 are the sector corners and their centre point; P5/P6
+    sit on the arc (angular bisector at the shared radius) rather than on the
+    straight jamb chord. P7 lies at the radial mid-depth ``(r_in + r_out) / 2``
+    on the angular bisector.
+    """
+
+    # Real model: wall 9461 (round, share 0.47) hosts doors 7217 and 7723;
+    # wall 7879 (share 0.69) hosts door 8816. Each opening is a wedge base.
+    MODEL_PATH = TEST_DATA_DIR.parent / "specific" / "Testmodel-WallOpenings-Complex.ifc"
+    CURVED_DOORS: ClassVar[list[int]] = [7217, 7723, 8816]
+
+    EXPECTED: ClassVar[dict[int, dict[int, list[float]]]] = {
+        7217: {
+            1: [5.762, -22.125, 0.0],
+            2: [6.519, -22.767, 0.0],
+            3: [6.171, -23.085, 0.0],
+            4: [5.506, -22.52, 0.0],
+            5: [6.161, -22.422, 0.0],
+            6: [5.856, -22.781, 0.0],
+            7: [6.009, -22.602, 0.0],
+        },
+        7723: {
+            1: [7.086, -25.043, 0.0],
+            2: [6.89, -24.193, 0.0],
+            3: [7.333, -24.03, 0.0],
+            4: [7.557, -24.995, 0.0],
+            5: [7.015, -24.612, 0.0],
+            6: [7.475, -24.505, 0.0],
+            7: [7.245, -24.558, 0.0],
+        },
+        8816: {
+            1: [1.751, -28.379, 0.0],
+            2: [2.677, -28.009, 0.0],
+            3: [2.802, -28.493, 0.0],
+            4: [1.993, -28.815, 0.0],
+            5: [2.202, -28.165, 0.0],
+            6: [2.387, -28.628, 0.0],
+            7: [2.295, -28.396, 0.0],
+        },
+    }
+
+    @pytest.fixture
+    def curved_wall_context(self) -> ExecutionContext:
+        model = ifcopenshell.open(str(self.MODEL_PATH))
+        cache = build_geometry_cache(model, slug="main")
+        return ExecutionContext(models={"main": model}, geometry_cache=cache)
+
+    @pytest.mark.parametrize("door_id", CURVED_DOORS)
+    @pytest.mark.parametrize("point_index", [1, 2, 3, 4, 5, 6, 7])
+    def test_curved_wall_door_placement(
+        self,
+        curved_wall_context: ExecutionContext,
+        door_id: int,
+        point_index: Literal[1, 2, 3, 4, 5, 6, 7],
+    ) -> None:
+        result = _run_door_node(
+            curved_wall_context, [f"main:expr:{door_id}"], None, point_index
+        )
+
+        assert result.errors == []
+        assert len(result.elements) == 1
+        element = result.elements[0]
+        assert element.element_type == "IfcDoor"
+        assert element.point_index == point_index
+        assert element.position == self.EXPECTED[door_id][point_index]
+
+    def test_curved_wall_door_placement_all_modes_are_anchored_to_the_wall_band(
+        self, curved_wall_context: ExecutionContext
+    ) -> None:
+        """Every sector point spans a real plan footprint (not degenerate)."""
+        point_indices: list[Literal[1, 2, 3, 4, 5, 6, 7]] = [1, 2, 3, 4, 5, 6, 7]
+        for door_id in self.CURVED_DOORS:
+            all_points = [
+                _run_door_node(
+                    curved_wall_context,
+                    [f"main:expr:{door_id}"],
+                    None,
+                    point_index,
+                ).elements[0].position
+                for point_index in point_indices
+            ]
+            assert all(len(p) == 3 for p in all_points)
+            # Non-degenerate: the reconstructed sector spans a real (x, y) area.
+            xs = [p[0] for p in all_points]
+            ys = [p[1] for p in all_points]
+            assert max(xs) - min(xs) > 0.1
+            assert max(ys) - min(ys) > 0.1
+
+    def test_curved_wall_door_p5_p6_p7_sit_on_the_arc(
+        self, curved_wall_context: ExecutionContext
+    ) -> None:
+        """P5/P6 lie on the arc, P7 at the radial mid-depth on the bisector.
+
+        Independent of the pinned coordinates: P1/P2 are the two corners of one
+        face (both on a circle about the fitted wall centre) and P5 is the
+        angular bisector of that circle — so it must sit at the same radius as
+        P1/P2 and angularly between them. A chord midpoint would fall inside the
+        arc (smaller radius) and fail the radius check. P7, the centre point,
+        sits at the radial mid-depth ``(r_in + r_out) / 2`` along the sector
+        bisector (the P1/P2 direction sum). The wall centre is refit from the
+        host mesh, exactly as the node does.
+        """
+        model = curved_wall_context.models["main"]
+        door_to_opening = build_door_to_opening_map(model)
+        opening_to_wall = build_opening_to_wall_map(model)
+        for door_id in self.CURVED_DOORS:
+            opening = door_to_opening[door_id]
+            wall = opening_to_wall[opening.id()]
+            host_mesh = curved_wall_context.geometry_cache[expr_key("main", wall.id())]
+            vertices = np.asarray(host_mesh.vertices, dtype=np.float64)
+            host_bottom = _bottom_vertices(vertices)
+            assert host_bottom is not None
+            cx, cy = _circle_fit_centre(host_bottom[:, :2])
+            centre = np.array([cx, cy])
+
+            point_indices: list[Literal[1, 2, 3, 4, 5, 6, 7]] = [1, 2, 3, 4, 5, 6, 7]
+            points = {
+                point_index: _run_door_node(
+                    curved_wall_context,
+                    [f"main:expr:{door_id}"],
+                    None,
+                    point_index,
+                ).elements[0].position
+                for point_index in point_indices
+            }
+            p1, p2, p3, p4 = points[1], points[2], points[3], points[4]
+            radius_front = np.linalg.norm(np.array(p1[:2]) - centre)
+            radius_back = np.linalg.norm(np.array(p3[:2]) - centre)
+
+            # P5 at the front face's radius, P6 at the back face's radius.
+            assert np.isclose(
+                np.linalg.norm(np.array(points[5][:2]) - centre),
+                radius_front,
+                atol=5e-3,
+            )
+            assert np.isclose(
+                np.linalg.norm(np.array(points[6][:2]) - centre),
+                radius_back,
+                atol=5e-3,
+            )
+            # ... and angularly between their face's corner pair.
+            assert _between_on_minor_arc(
+                _polar_angle(points[5], centre),
+                _polar_angle(p1, centre),
+                _polar_angle(p2, centre),
+            )
+            assert _between_on_minor_arc(
+                _polar_angle(points[6], centre),
+                _polar_angle(p3, centre),
+                _polar_angle(p4, centre),
+            )
+
+            # P7 at the radial mid-depth on the sector bisector (P1/P2 pair).
+            p7_vec = np.array(points[7][:2]) - centre
+            assert np.isclose(
+                np.linalg.norm(p7_vec),
+                0.5 * (radius_front + radius_back),
+                atol=5e-3,
+            )
+            bisector = (np.array(p1[:2]) - centre) + (np.array(p2[:2]) - centre)
+            bd_unit = bisector / np.linalg.norm(bisector)
+            p7_unit = p7_vec / np.linalg.norm(p7_vec)
+            # Collinear (same direction): the 2D scalar cross is sin(angle).
+            assert abs(p7_unit[0] * bd_unit[1] - p7_unit[1] * bd_unit[0]) < 1e-2
+            assert float(np.dot(p7_unit, bd_unit)) > 0.0
+            # ... and on the floor with the other sector points.
+            assert points[7][2] == points[1][2]
+
+
+class TestCurvedWallDoorSpacePlacement:
+    """Annular-sector placement for a curved host with bound spaces.
+
+    Model ``Testmodel-Space-Complex.ifc``: the near-full ring wall 652 hosts the
+    curved doors 1004/1236/1329 (the other doors sit on flat walls and run the
+    flat path). Spaces 367 (06) and 485 (05) bound these doors. The wall-anchored
+    sector reconstruction places every point mode on the host wall band (no
+    pierce-through), and the space mode resolves a radial front axis so both
+    room sides emit one entry each with the matching ``adjacent_space_ref``.
+    """
+
+    MODEL_PATH = TEST_DATA_DIR.parent / "specific" / "Testmodel-Space-Complex.ifc"
+    CURVED_DOORS: ClassVar[list[int]] = [1004, 1236, 1329]
+    SPACES: ClassVar[list[int]] = [367, 485]
+
+    # Door-only sector corners (z = 0.1, the door floor).
+    EXPECTED: ClassVar[dict[int, dict[int, list[float]]]] = {
+        1004: {
+            1: [-3.394, 1.177, 0.1],
+            2: [-3.065, 2.135, 0.1],
+            3: [-2.799, 1.995, 0.1],
+            4: [-3.097, 1.124, 0.1],
+            5: [-3.266, 1.668, 0.1],
+            6: [-2.981, 1.571, 0.1],
+            7: [-3.124, 1.62, 0.1],
+        },
+        1236: {
+            1: [2.648, -0.698, 0.1],
+            2: [2.912, 0.238, 0.1],
+            3: [3.211, 0.204, 0.1],
+            4: [2.92, -0.825, 0.1],
+            5: [2.818, -0.241, 0.1],
+            6: [3.107, -0.323, 0.1],
+            7: [2.962, -0.282, 0.1],
+        },
+        1329: {
+            1: [-3.198, -0.676, 0.1],
+            2: [-3.432, 0.291, 0.1],
+            3: [-3.132, 0.317, 0.1],
+            4: [-2.919, -0.562, 0.1],
+            5: [-3.351, -0.201, 0.1],
+            6: [-3.059, -0.13, 0.1],
+            7: [-3.205, -0.166, 0.1],
+        },
+    }
+
+    # P7 (centre) is space-independent: same position and no adjacent-space ref.
+    EXPECTED_P7: ClassVar[dict[int, list[float]]] = {
+        1004: [-3.124, 1.62, 0.1],
+        1236: [2.962, -0.282, 0.1],
+        1329: [-3.205, -0.166, 0.1],
+    }
+
+    # Space-mode corners P1-P6, keyed by door then bound space. P2/P3 and the
+    # P5/P6 pair swap sides as the facing room flips; the P1 corner stays on the
+    # space-facing arc.
+    EXPECTED_SPACE: ClassVar[dict[int, dict[int, dict[int, list[float]]]]] = {
+        1004: {
+            367: {
+                1: [-3.394, 1.177, 0.1],
+                2: [-3.065, 2.135, 0.1],
+                3: [-2.799, 1.995, 0.1],
+                4: [-3.097, 1.124, 0.1],
+                5: [-3.266, 1.668, 0.1],
+                6: [-2.981, 1.571, 0.1],
+            },
+            485: {
+                1: [-2.799, 1.995, 0.1],
+                2: [-3.097, 1.124, 0.1],
+                3: [-3.394, 1.177, 0.1],
+                4: [-3.065, 2.135, 0.1],
+                5: [-2.981, 1.571, 0.1],
+                6: [-3.266, 1.668, 0.1],
+            },
+        },
+        1236: {
+            367: {
+                1: [3.211, 0.204, 0.1],
+                2: [2.92, -0.825, 0.1],
+                3: [2.648, -0.698, 0.1],
+                4: [2.912, 0.238, 0.1],
+                5: [3.107, -0.323, 0.1],
+                6: [2.818, -0.241, 0.1],
+            },
+            485: {
+                1: [2.648, -0.698, 0.1],
+                2: [2.912, 0.238, 0.1],
+                3: [3.211, 0.204, 0.1],
+                4: [2.92, -0.825, 0.1],
+                5: [2.818, -0.241, 0.1],
+                6: [3.107, -0.323, 0.1],
+            },
+        },
+        1329: {
+            367: {
+                1: [-3.198, -0.676, 0.1],
+                2: [-3.432, 0.291, 0.1],
+                3: [-3.132, 0.317, 0.1],
+                4: [-2.919, -0.562, 0.1],
+                5: [-3.351, -0.201, 0.1],
+                6: [-3.059, -0.13, 0.1],
+            },
+            485: {
+                1: [-3.132, 0.317, 0.1],
+                2: [-2.919, -0.562, 0.1],
+                3: [-3.198, -0.676, 0.1],
+                4: [-3.432, 0.291, 0.1],
+                5: [-3.059, -0.13, 0.1],
+                6: [-3.351, -0.201, 0.1],
+            },
+        },
+    }
+
+    @pytest.fixture
+    def curved_space_context(self) -> ExecutionContext:
+        model = ifcopenshell.open(str(self.MODEL_PATH))
+        cache = build_geometry_cache(model, slug="main")
+        return ExecutionContext(models={"main": model}, geometry_cache=cache)
+
+    @pytest.mark.parametrize("door_id", CURVED_DOORS)
+    @pytest.mark.parametrize("point_index", [1, 2, 3, 4, 5, 6, 7])
+    def test_curved_space_door_placement(
+        self,
+        curved_space_context: ExecutionContext,
+        door_id: int,
+        point_index: Literal[1, 2, 3, 4, 5, 6, 7],
+    ) -> None:
+        result = _run_door_node(
+            curved_space_context, [f"main:expr:{door_id}"], None, point_index
+        )
+
+        assert result.errors == []
+        assert len(result.elements) == 1
+        element = result.elements[0]
+        assert element.element_type == "IfcDoor"
+        assert element.point_index == point_index
+        assert element.position == self.EXPECTED[door_id][point_index]
+
+    @pytest.mark.parametrize("door_id", CURVED_DOORS)
+    @pytest.mark.parametrize("space_id", SPACES)
+    @pytest.mark.parametrize("point_index", [1, 2, 3, 4, 5, 6, 7])
+    def test_curved_space_door_with_space_placement(
+        self,
+        curved_space_context: ExecutionContext,
+        door_id: int,
+        space_id: int,
+        point_index: Literal[1, 2, 3, 4, 5, 6, 7],
+    ) -> None:
+        result = _run_door_node(
+            curved_space_context,
+            [f"main:expr:{door_id}"],
+            [f"main:expr:{space_id}"],
+            point_index,
+        )
+
+        assert result.errors == []
+        assert len(result.elements) == 1
+        element = result.elements[0]
+        assert element.element_type == "IfcDoor"
+        assert element.point_index == point_index
+        if point_index == 7:
+            assert element.adjacent_space_ref is None
+            assert element.position == self.EXPECTED_P7[door_id]
+        else:
+            assert element.adjacent_space_ref == f"main:expr:{space_id}"
+            assert element.position == self.EXPECTED_SPACE[door_id][space_id][point_index]
+
+    def test_curved_space_door_is_anchored_to_the_wall_band(
+        self, curved_space_context: ExecutionContext
+    ) -> None:
+        """No curved-space point pierces radially inside the host wall band."""
+        model = curved_space_context.models["main"]
+        door_to_opening = build_door_to_opening_map(model)
+        opening_to_wall = build_opening_to_wall_map(model)
+        for door_id in self.CURVED_DOORS:
+            opening = door_to_opening[door_id]
+            wall = opening_to_wall[opening.id()]
+            host_mesh = curved_space_context.geometry_cache[expr_key("main", wall.id())]
+            vertices = np.asarray(host_mesh.vertices, dtype=np.float64)
+            host_bottom = _bottom_vertices(vertices)
+            assert host_bottom is not None
+            cx, cy = _circle_fit_centre(host_bottom[:, :2])
+            centre = np.array([cx, cy])
+            wall_inner = float(
+                np.linalg.norm(host_bottom[:, :2] - centre, axis=1).min()
+            )
+            point_indices: tuple[Literal[1, 2, 3, 4, 5, 6, 7], ...] = (
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+            )
+            for point_index in point_indices:
+                result = _run_door_node(
+                    curved_space_context,
+                    [f"main:expr:{door_id}"],
+                    None,
+                    point_index,
+                )
+                assert result.elements
+                point = np.array(result.elements[0].position[:2])
+                radius = float(np.linalg.norm(point - centre))
+                assert radius >= wall_inner - 1e-3

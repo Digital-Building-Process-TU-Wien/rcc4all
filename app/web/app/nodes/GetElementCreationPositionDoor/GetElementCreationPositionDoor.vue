@@ -175,6 +175,7 @@ const ERROR_REASON_KEYS: Record<string, string> = {
   'degenerate footprint': 'node.getElementCreationPositionDoor.errorReasons.degenerateFootprint',
   'wall clipping failed': 'node.getElementCreationPositionDoor.errorReasons.wallClipFailed',
   'footprint points cannot be computed': 'node.getElementCreationPositionDoor.errorReasons.footprintVertices',
+  'curved wall door footprint cannot be reconstructed': 'node.getElementCreationPositionDoor.errorReasons.curvedWallFootprintUnreconstructable',
   'geometry processing failed': 'node.getElementCreationPositionDoor.errorReasons.geometryProcessingFailed',
 }
 

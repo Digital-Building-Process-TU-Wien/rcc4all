@@ -305,7 +305,8 @@
         "degenerateFootprint": "Degenerierter Footprint - die Boden-Vertices erstrecken sich nicht über beide Seiten der Front-Achse.",
         "wallClipFailed": "Die Host-Wand kann nicht geclippt werden - sie benötigt mindestens 4 Boden-Vertices.",
         "footprintVertices": "Fußpunkte können nicht berechnet werden - die geclippte Öffnungsgeometrie ist degeneriert.",
-        "geometryProcessingFailed": "Geometrieverarbeitung fehlgeschlagen."
+        "geometryProcessingFailed": "Geometrieverarbeitung fehlgeschlagen.",
+        "curvedWallFootprintUnreconstructable": "Der Fußpunkt der Tür in der gebogenen Host-Wand kann nicht rekonstruiert werden."
       },
       "adjacentSpaceLabel": "Angrenzender Raum",
       "p7Center": "P7 - Zentrum (Centroid)",

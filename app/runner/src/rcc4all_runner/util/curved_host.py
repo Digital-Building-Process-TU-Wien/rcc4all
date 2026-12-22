@@ -335,12 +335,39 @@ def _host_band_depth(
     if len(offsets) < 2:
         return None
 
+    # A curved (faceted) wall that wraps a large angular span can place facets
+    # radially *opposite* the cap at the same in-plane (u/v) position: the
+    # radial direction runs along the measure axis, so the u/v box cannot tell
+    # the facets backing the opening from the far ring side, and their offsets
+    # span ~2x the ring radius — grossly over-measuring the wall. Keep only the
+    # contiguous band of offsets that sits nearest the cap plane: the backing
+    # wall is offset-contiguous over its own thickness, and any cluster separated
+    # from it by more than the hole's in-plane extent is a far-side band.
+    #
+    # ``cap_off`` is the cap plane's offset along the measure axis; the backing
+    # band lies within one hole-extent of it (a door's depth is bounded by its
+    # width/height), while the far ring side is ~2x the ring radius away.
+    cap_off = float(center @ measure_axis)
+    if len(offsets) > 2:
+        gap_threshold = max(u_max - u_min, v_max - v_min)
+        splits = np.where(np.diff(offsets) > gap_threshold)[0] + 1
+        if len(splits) > 0:
+            cluster_id = np.repeat(
+                np.arange(len(splits) + 1),
+                np.diff(np.concatenate([[0], splits, [len(offsets)]])),
+            )
+            nearest = int(np.argmin(np.abs(offsets - cap_off)))
+            cluster = offsets[cluster_id == cluster_id[nearest]]
+            # Guard a pathological single-facet cluster: fall back to the full
+            # band rather than reporting a zero-thickness wall.
+            if len(cluster) >= 2:
+                offsets = cluster
+
     span = abs(float(offsets[-1]) - float(offsets[0]))
 
     # A cap plane sitting proud of the outer facet centroids stops short of the
     # far wall surface; re-measure from the cap plane out to the innermost host
     # surface, and keep the plain facet span when the cap is near-flush.
-    cap_off = float(center @ measure_axis)
     cap_to_far = max(
         abs(cap_off - float(offsets[0])),
         abs(cap_off - float(offsets[-1])),

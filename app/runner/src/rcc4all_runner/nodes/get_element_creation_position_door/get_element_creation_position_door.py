@@ -82,11 +82,13 @@ _ERROR_DEGENERATE_FOOTPRINT = "degenerate footprint"
 _ERROR_GEOMETRY_FAILED = "geometry processing failed"
 
 
-# A door whose host wall presents a curved (faceted) surface at its opening:
-# the curved footprint path is not implemented yet, so such doors are reported
-# per element instead of silently degrading to the flat-wall OBB path (which
-# loses the curvature and yields geometrically wrong points without an error).
-_CURVED_WALL_DOOR_ERROR = "curved wall door placement not yet supported"
+# A door whose host wall presents a curved (faceted) surface at its opening is
+# placed on a reconstructed annular-sector footprint. This error is the fallback
+# when that reconstruction is impossible (e.g. an unreconstructable sector), so
+# the door is reported per element instead of silently degrading to the flat-wall
+# OBB path (which loses the curvature and yields geometrically wrong points
+# without an error).
+_CURVED_WALL_DOOR_ERROR = "curved wall door footprint cannot be reconstructed"
 
 
 class _ReasonedError(ValueError):
@@ -239,7 +241,8 @@ class ElementPositionError(NodeModel):
             "split), 'space direction not parallel to opening' (room-side "
             "resolution), 'no tessellatable geometry', 'fewer than 4 bottom "
             "vertices', 'no object placement', 'degenerate footprint', "
-            "'wall clipping failed', 'footprint points cannot be computed' "
+            "'wall clipping failed', 'footprint points cannot be computed', "
+            "'curved wall door footprint cannot be reconstructed' "
             "or 'geometry processing failed'."
         ),
     )
@@ -390,6 +393,30 @@ def _tessellate_body_mesh(element: Any) -> trimesh.Trimesh | None:
     return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
 
 
+def _door_host_and_cutter_meshes(
+    context: ExecutionContext,
+    slug: str,
+    wall: Any,
+    opening: Any,
+) -> tuple[trimesh.Trimesh | None, trimesh.Trimesh | None]:
+    """The host wall and opening cutter meshes for curved-host analysis.
+
+    ``host`` = the curved wall, ``cutter`` = the opening void. Falls back from
+    the geometry cache to a Body tessellation and, for multi-layer walls with
+    no body of their own, to the composed body mesh. Either may be ``None`` when
+    no geometry is available, so callers must tolerate a missing mesh.
+    """
+    host_mesh = context.geometry_cache.get(expr_key(slug, wall.id()))
+    if host_mesh is None or len(host_mesh.faces) == 0:
+        host_mesh = _tessellate_body_mesh(wall)
+        if host_mesh is None:
+            host_mesh = _get_composed_body_mesh(wall)
+    cutter_mesh = context.geometry_cache.get(expr_key(slug, opening.id()))
+    if cutter_mesh is None or len(cutter_mesh.faces) == 0:
+        cutter_mesh = _tessellate_body_mesh(opening)
+    return host_mesh, cutter_mesh
+
+
 def _door_host_is_curved(
     context: ExecutionContext,
     slug: str,
@@ -408,25 +435,197 @@ def _door_host_is_curved(
     flat-wall path (no error), matching the node's geometry-availability
     fallbacks.
     """
-    host_mesh = context.geometry_cache.get(expr_key(slug, wall.id()))
-    if host_mesh is None or len(host_mesh.faces) == 0:
-        host_mesh = _tessellate_body_mesh(wall)
-        if host_mesh is None:
-            # Multi-layer walls carry their body in aggregated children and
-            # have no own Body geometry to tessellate.
-            host_mesh = _get_composed_body_mesh(wall)
-    if host_mesh is None:
-        return False
-    cutter_mesh = context.geometry_cache.get(expr_key(slug, opening.id()))
-    if cutter_mesh is None or len(cutter_mesh.faces) == 0:
-        cutter_mesh = _tessellate_body_mesh(opening)
-    if cutter_mesh is None:
+    host_mesh, cutter_mesh = _door_host_and_cutter_meshes(context, slug, wall, opening)
+    if host_mesh is None or cutter_mesh is None:
         return False
     analysis = _curved_host_analysis(host_mesh)
     if analysis is None:
         return False
     return _curved_host_at_cutter(
         analysis, np.asarray(cutter_mesh.vertices, dtype=np.float64)
+    )
+
+
+def _bottom_vertices(vertices: np.ndarray) -> np.ndarray | None:
+    """The vertices at the mesh floor (``min_z`` + tolerance), or ``None``."""
+    if len(vertices) == 0:
+        return None
+    min_z = float(vertices[:, 2].min())
+    return vertices[np.isclose(vertices[:, 2], min_z, atol=FOOTPRINT_Z_TOLERANCE)]
+
+
+def _circle_fit_centre(pts2: np.ndarray) -> tuple[float, float]:
+    """The centre of a least-squares circle fit on planar ``pts2`` (N,2)."""
+    matrix = np.column_stack([2 * pts2[:, 0], 2 * pts2[:, 1], np.ones(len(pts2))])
+    rhs = (pts2**2).sum(axis=1)
+    solution, *_ = np.linalg.lstsq(matrix, rhs, rcond=None)
+    return float(solution[0]), float(solution[1])
+
+
+def _angular_extent(angles: np.ndarray) -> tuple[float, float] | None:
+    """``(start, end)`` of the smallest circular arc covering all ``angles``.
+
+    Wrap-safe (handles the ±180° seam by measuring every angle from the angle
+    just after the largest gap, then taking the forward span). Returns ``None``
+    when fewer than two angles are given.
+    """
+    if len(angles) < 2:
+        return None
+    sorted_angles = np.sort(np.asarray(angles, dtype=np.float64))
+    gaps = np.diff(np.concatenate([sorted_angles, [sorted_angles[0] + 2 * np.pi]]))
+    gap_index = int(np.argmax(gaps))
+    start = float(
+        sorted_angles[(gap_index + 1) % len(sorted_angles)]
+    )
+    span = float(
+        ((np.asarray(angles, dtype=np.float64) - start) % (2 * np.pi)).max()
+    )
+    return start, start + span
+
+
+def _curved_sector_corners(
+    context: ExecutionContext,
+    slug: str,
+    wall: Any,
+    opening: Any,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """The four planar bottom corners of an annular-sector door opening.
+
+    A door in a curved (faceted) host wall is a radial wedge: its opening is a
+    slice through the wall band, so the flat-wall OBB footprint cannot
+    reproduce it. This reconstructs the annular-sector footprint the opening
+    actually spans: the wall centre (least-squares circle fit on the wall's
+    bottom ring), the outer/inner radii from the host wall band within the
+    opening's angular span, and the jamb angular span from the outer-arc
+    vertices.
+
+    Returns ``(corners, centre, centroid)``:
+    - ``corners`` — the four corners ``outer[a0], outer[a1], inner[a0],
+      inner[a1]`` in world coordinates at the opening floor (``z = min_z``);
+    - ``centre`` — the fitted wall centre ``(cx, cy)``, used to place P5/P6 on
+      the arc (their angular bisector) rather than on the jamb chord;
+    - ``centroid`` — the centre point of the sector at the wall band mid-depth
+      (radial) on the angular bisector (the P7 point).
+
+    Returns ``None`` when the sector cannot be reconstructed (degenerate
+    geometry, missing mesh, or an unmeasurable wall band) — the caller then
+    keeps the curved-wall error.
+    """
+    host_mesh, cutter_mesh = _door_host_and_cutter_meshes(context, slug, wall, opening)
+    if host_mesh is None or cutter_mesh is None or len(cutter_mesh.faces) == 0:
+        return None
+
+    host_vertices = np.asarray(host_mesh.vertices, dtype=np.float64)
+    cutter_vertices = np.asarray(cutter_mesh.vertices, dtype=np.float64)
+    host_bottom = _bottom_vertices(host_vertices)
+    cutter_bottom = _bottom_vertices(cutter_vertices)
+    if host_bottom is None or cutter_bottom is None:
+        return None
+    if len(host_bottom) < 3 or len(cutter_bottom) < 3:
+        return None
+
+    centre_x, centre_y = _circle_fit_centre(host_bottom[:, :2])
+    centre = np.array([centre_x, centre_y])
+    cutter_radii = np.linalg.norm(cutter_bottom[:, :2] - centre, axis=1)
+    outer = cutter_radii > 0.5 * cutter_radii.max()
+    if int(outer.sum()) < 2:
+        return None
+    angles = np.arctan2(
+        cutter_bottom[outer][:, 1] - centre_y,
+        cutter_bottom[outer][:, 0] - centre_x,
+    )
+    extent = _angular_extent(angles)
+    if extent is None:
+        return None
+    angle_start, angle_end = extent
+
+    # The sector is bounded by the host wall band, not the (possibly proud or
+    # recessed) opening cutter arc: the outer/inner radii are the host wall's
+    # outer/inner surface within the opening's angular span — the curved-wall
+    # analogue of the flat-wall clip-to-host-slab footprint, and the same
+    # wall-bounding intent as the opening_surface node's host-plane clip.
+    host_radii = np.linalg.norm(host_bottom[:, :2] - centre, axis=1)
+    host_angles = np.arctan2(host_bottom[:, 1] - centre_y, host_bottom[:, 0] - centre_x)
+    angular_span = (angle_end - angle_start) % (2 * np.pi)
+    in_span = (host_angles - angle_start) % (2 * np.pi) <= angular_span + 0.05
+    if int(in_span.sum()) < 2:
+        return None
+    r_out = float(host_radii[in_span].max())
+    r_in = float(host_radii[in_span].min())
+
+    z = float(cutter_bottom[:, 2].min())
+    corners = np.array(
+        [
+            [centre_x + r_out * np.cos(angle_start), centre_y + r_out * np.sin(angle_start), z],
+            [centre_x + r_out * np.cos(angle_end), centre_y + r_out * np.sin(angle_end), z],
+            [centre_x + r_in * np.cos(angle_start), centre_y + r_in * np.sin(angle_start), z],
+            [centre_x + r_in * np.cos(angle_end), centre_y + r_in * np.sin(angle_end), z],
+        ]
+    )
+    centroid = _annular_sector_centroid(
+        centre, r_out, r_in, angle_start, angle_end, z
+    )
+    return corners, centre, centroid
+
+
+def _annular_sector_centroid(
+    centre: np.ndarray,
+    r_out: float,
+    r_in: float,
+    angle_start: float,
+    angle_end: float,
+    z: float,
+) -> np.ndarray:
+    """The centre point of an annular sector at the wall band mid-depth.
+
+    The door's curved (wedge) opening spans a radial band from ``r_in`` to
+    ``r_out`` over the jamb angles ``angle_start``..``angle_end``. Its centre
+    point is taken at the radial mid-depth ``(r_in + r_out) / 2`` on the
+    angular bisector of the sector — the wall band's mid-plane (radial), not the
+    area-weighted centroid. Returns ``[x, y, z]``.
+    """
+    r_mid = 0.5 * (r_out + r_in)
+    bisector = 0.5 * (angle_start + angle_end)
+    return np.array(
+        [
+            centre[0] + r_mid * np.cos(bisector),
+            centre[1] + r_mid * np.sin(bisector),
+            z,
+        ]
+    )
+
+
+def _arc_midpoint(
+    p_a: np.ndarray,
+    p_b: np.ndarray,
+    centre: np.ndarray,
+) -> np.ndarray | None:
+    """The midpoint of the circle arc between two same-radius corners.
+
+    ``p_a`` and ``p_b`` are the two corner points of one (outer or inner) face
+    of an annular sector; both lie on a circle of the same radius about
+    ``centre``. The arc midpoint sits on the angular bisector of the two
+    position vectors, i.e. on the arc itself rather than on the chord between
+    the corners, at that shared radius.
+
+    Returns ``[x, y, z]`` (``z`` taken from ``p_a``), or ``None`` when the two
+    corners are diametrically opposed (their direction vectors cancel), which is
+    not a valid door wedge — the caller then keeps the chord midpoint.
+    """
+    va = np.array([p_a[0] - centre[0], p_a[1] - centre[1]])
+    vb = np.array([p_b[0] - centre[0], p_b[1] - centre[1]])
+    direction = va + vb
+    length = float(np.linalg.norm(direction))
+    if length < 1e-9:
+        return None
+    direction = direction / length
+    radius = 0.5 * (float(np.linalg.norm(va)) + float(np.linalg.norm(vb)))
+    return np.array(
+        [
+            centre[0] + radius * direction[0],
+            centre[1] + radius * direction[1],
+            p_a[2],
+        ]
     )
 
 
@@ -923,13 +1122,31 @@ async def get_element_creation_position_door(
                         context, element_ref.slug, door_wall, door_opening
                     )
                 ):
-                    # Same gate as the side-mode path: no curved footprint
-                    # processing yet, so the door is reported per element
-                    # instead of silently degrading to the flat-wall centroid.
-                    _record_error(
-                        element_ref,
-                        _element_type_label(entity),
-                        _CURVED_WALL_DOOR_ERROR,
+                    sector = _curved_sector_corners(
+                        context, element_ref.slug, door_wall, door_opening
+                    )
+                    if sector is None:
+                        _record_error(
+                            element_ref,
+                            _element_type_label(entity),
+                            _CURVED_WALL_DOOR_ERROR,
+                        )
+                        continue
+                    _, _, sector_centroid = sector
+                    # Center mode (P7): the reconstructed sector's centre point
+                    # at the wall band mid-depth (radial) on the angular
+                    # bisector. This bypasses the wedge/keil _get_element_centroid
+                    # fallback, whose 3D mesh centroid is geometrically wrong
+                    # for a wedge opening.
+                    position = [float(c) for c in sector_centroid]
+                    elements.append(
+                        _position_result(
+                            _element_type_label(entity),
+                            element_ref,
+                            7,
+                            position,
+                            rotation,
+                        )
                     )
                     continue
             try:
@@ -986,16 +1203,44 @@ async def get_element_creation_position_door(
                 )
                 continue
 
-            centroid, bottom_vertices, min_z = _get_element_centroid(
-                opening,
-                return_bottom_vertices=True,
-                model=model,
-                slug=element_ref.slug,
-                geometry_cache=context.geometry_cache,
-            )
-            if centroid is None or bottom_vertices is None or min_z is None:
-                _record_error(element_ref, element_type, "no tessellatable geometry")
-                continue
+            # Curved-wall handling for every side mode (P1-P6), checked before
+            # the 4-vertex footprint gate: a door in a curved host wall gets
+            # its annular-sector footprint reconstructed here. The opening of a
+            # curved host is often a wedge/fanned base with fewer than 4 bottom
+            # vertices, so the check must not sit inside the
+            # ``len(bottom_vertices) >= 4`` branch.
+            wall = opening_to_wall_map.get(opening.id())
+            is_curved = False
+            sector_centre: np.ndarray | None = None
+            if wall is not None and _door_host_is_curved(
+                context, element_ref.slug, wall, opening
+            ):
+                sector = _curved_sector_corners(
+                    context, element_ref.slug, wall, opening
+                )
+                if sector is None:
+                    _record_error(element_ref, element_type, _CURVED_WALL_DOOR_ERROR)
+                    continue
+                sector_corners, sector_centre, _ = sector
+                # A curved host's opening is a wedge/fanned base with fewer
+                # than 4 bottom vertices, so the reconstructed annular-sector
+                # corners take its place as the footprint; the flat-wall
+                # OBB clipping/thickness step is skipped because the footprint
+                # already follows the real curve.
+                bottom_vertices = sector_corners
+                min_z = float(bottom_vertices[:, 2].min())
+                is_curved = True
+            else:
+                centroid, bottom_vertices, min_z = _get_element_centroid(
+                    opening,
+                    return_bottom_vertices=True,
+                    model=model,
+                    slug=element_ref.slug,
+                    geometry_cache=context.geometry_cache,
+                )
+                if centroid is None or bottom_vertices is None or min_z is None:
+                    _record_error(element_ref, element_type, "no tessellatable geometry")
+                    continue
 
             # For openings with 4+ vertices, support all 7 points (P1-P7)
             if len(bottom_vertices) >= 4 and opening.ObjectPlacement:
@@ -1005,20 +1250,11 @@ async def get_element_creation_position_door(
                 # vertices). Record it as a per-element error instead of
                 # failing the whole run.
                 try:
-                    # === Thickness detection & clipping ===
-                    wall = opening_to_wall_map.get(opening.id())
-                    if wall is not None and _door_host_is_curved(
-                        context, element_ref.slug, wall, opening
-                    ):
-                        # The curved footprint path is not implemented yet:
-                        # report it per element instead of silently degrading
-                        # to the flat-wall OBB path.
-                        _record_error(
-                            element_ref, element_type, _CURVED_WALL_DOOR_ERROR
-                        )
-                        continue
-                    wall_bottom_vertices = None
-                    if wall is not None:
+                    # === Thickness detection & clipping (flat hosts only) ===
+                    # The curved-wall gate above substitutes the reconstructed
+                    # annular-sector footprint, so this OBB clipping/thickness
+                    # step runs only for flat hosts.
+                    if not is_curved and wall is not None:
                         wall_bottom_vertices = _wall_bottom_vertices_cached(
                             wall,
                             element_ref.slug,
@@ -1027,20 +1263,20 @@ async def get_element_creation_position_door(
                             wall_footprint_cache,
                         )
 
-                    thickness_info = _get_thickness_info(
-                        bottom_vertices,
-                        wall_bottom_vertices,
-                        tolerance=0.01,
-                    )
-
-                    if (
-                        thickness_info.needs_clipping
-                        and wall_bottom_vertices is not None
-                    ):
-                        bottom_vertices = _clip_opening_to_wall_polygon(
+                        thickness_info = _get_thickness_info(
                             bottom_vertices,
                             wall_bottom_vertices,
+                            tolerance=0.01,
                         )
+
+                        if (
+                            thickness_info.needs_clipping
+                            and wall_bottom_vertices is not None
+                        ):
+                            bottom_vertices = _clip_opening_to_wall_polygon(
+                                bottom_vertices,
+                                wall_bottom_vertices,
+                            )
                     # === End thickness detection & clipping ===
 
                     # === Adjacent-space side selection ===
@@ -1111,6 +1347,27 @@ async def get_element_creation_position_door(
                         all_points = _get_footprint_points(
                             bottom_vertices, ref_placement, front_axis
                         )
+                        # For a curved host the front/back faces are arcs, so
+                        # P5/P6 must sit on the arc (angular bisector at the
+                        # shared radius) rather than on the straight jamb chord
+                        # the generic footprint computes. P1-P4 / P7 stay.
+                        if is_curved and sector_centre is not None:
+                            p5 = _arc_midpoint(
+                                np.asarray(all_points[1]),
+                                np.asarray(all_points[2]),
+                                sector_centre,
+                            )
+                            p6 = _arc_midpoint(
+                                np.asarray(all_points[3]),
+                                np.asarray(all_points[4]),
+                                sector_centre,
+                            )
+                            # Fall back to the chord midpoint on a degenerate
+                            # (diametrically opposed) wedge.
+                            if p5 is not None:
+                                all_points[5] = [float(c) for c in p5]
+                            if p6 is not None:
+                                all_points[6] = [float(c) for c in p6]
                         # _get_footprint_points always returns keys 1-7 and
                         # point_index is a Literal[1..7]: direct lookup.
                         position = all_points[settings.point_index]

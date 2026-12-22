@@ -87,7 +87,7 @@ When **Space express IDs** are bound, the points describe the side facing the ma
 | `express_id` | `str` | The qualified element reference (`<slug>:expr:<id>`) that could not be processed. |
 | `element_type` | `str \| None` | IFC entity type when the element could be resolved; None for unknown references. |
 | `point_index` | `int` | The requested footprint point (1-7). |
-| `error` | `str` | Fixed failure reason: `invalid element reference`, `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `no adjacent space bounds this door` (space-side resolution), `door direction not parallel to opening` (default door-placement split), `space direction not parallel to opening` (room-side resolution), `no tessellatable geometry`, `fewer than 4 bottom vertices`, `no object placement`, `degenerate footprint`, `wall clipping failed`, `footprint points cannot be computed` or `geometry processing failed`. |
+| `error` | `str` | Fixed failure reason: `invalid element reference`, `element not found`, `unsupported element type` (side modes accept doors and walls only), `door has no associated opening`, `no adjacent space bounds this door` (space-side resolution), `door direction not parallel to opening` (default door-placement split), `space direction not parallel to opening` (room-side resolution), `no tessellatable geometry`, `fewer than 4 bottom vertices`, `no object placement`, `degenerate footprint`, `wall clipping failed`, `footprint points cannot be computed`, `curved wall door footprint cannot be reconstructed` or `geometry processing failed`. |
 
 ## Example
 
@@ -180,13 +180,42 @@ selection is skipped entirely. The steps below describe the side-point path:
 8. Rotation: Calculate full placement matrix from `ObjectPlacement`, extract Euler angles (X, Y, Z) and store in result
 9. Return requested point; elements that cannot be processed are collected in `errors` with a reason
 
+## Curved-wall doors (faceted host)
+
+A door whose host wall is a curved (faceted) surface — e.g. a round wall whose
+cylinder band is tessellated into thin facets — is a radial wedge: its opening
+has a fanned base with fewer than 4 bottom vertices, so the flat-wall OBB
+footprint cannot represent it. The node detects this host geometry and
+reconstructs the annular-sector footprint from the host wall band instead:
+
+- **Detection:** the host mesh is grouped into smooth surface regions; a region
+  whose normals span more than ~2° counts as curved. The host is treated as
+  curved for this door when a curved region's bounding box overlaps the opening
+  cutter *and* the curved area share reaches the 25% minimum — a flat wall with a
+  tiny rounded corner near the opening stays on the flat path.
+- **Side modes (P1–P6):** the footprint is replaced by the reconstructed
+  annular-sector corners — outer/inner arc points at the jamb angles, bounded by
+  the host wall band within the opening's angular span. The flat-wall OBB corner
+  extraction and the thickness/clipping step are skipped, because the footprint
+  already follows the real curve. P5/P6 are the arc midpoints (the angular
+  bisector at the shared radius), not the midpoints of the straight jamb chord.
+- **Center mode (P7):** the centroid is the reconstructed sector's centre point at
+  the wall band mid-depth (radial) on the angular bisector — not the 3D mesh
+  centroid, which is geometrically wrong for a wedge opening.
+- **Fallback:** when the sector cannot be reconstructed (missing geometry,
+  insufficient bottom vertices, an unmeasurable wall band) the element is
+  reported per element as `curved wall door footprint cannot be reconstructed`.
+  It is never silently degraded to the flat-wall OBB path, which would lose the
+  curvature and yield geometrically wrong points without an error.
+
 ## Notes
 
 - All express IDs in the input list are processed
-- **Error reporting:** elements that cannot be processed are reported in `errors` (with a fixed reason) and omitted from `elements`: invalid element references (`invalid element reference`), unknown references (`element not found`), unsupported element types (side modes), doors without associated openings, doors with no space boundary at door or opening level (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (boundaries exist but no matching bound space) remains an intentional silent skip, and a wall without any space boundary stays a silent skip in room mode too. A non-parallel resolved room direction is reported as `space direction not parallel to opening`. Degenerate wall clipping is reported per element as `wall clipping failed`, footprint vertex extraction failures as `footprint points cannot be computed` or `degenerate footprint`, and unexpected geometry resolution errors as `geometry processing failed`, instead of failing the entire run
+- **Error reporting:** elements that cannot be processed are reported in `errors` (with a fixed reason) and omitted from `elements`: invalid element references (`invalid element reference`), unknown references (`element not found`), unsupported element types (side modes), doors without associated openings, doors with no space boundary at door or opening level (room mode), missing tessellatable geometry, fewer than 4 bottom vertices, or a missing placement. The room-side filter (boundaries exist but no matching bound space) remains an intentional silent skip, and a wall without any space boundary stays a silent skip in room mode too. A non-parallel resolved room direction is reported as `space direction not parallel to opening`. Degenerate wall clipping is reported per element as `wall clipping failed`, footprint vertex extraction failures as `footprint points cannot be computed` or `degenerate footprint`, an unreconstructable curved-wall sector as `curved wall door footprint cannot be reconstructed`, and unexpected geometry resolution errors as `geometry processing failed`, instead of failing the entire run
 - **P1-P6:** Require at least 4 bottom vertices
 - **P7:** Available for all elements with geometry (including openings with 3 bottom vertices). A door whose hosting opening degenerates to fewer than 4 bottom vertices during wall-clipping is still a per-element error, even in center mode
 - **Geometry fallback:** If tessellation fails for every context type, P1–P6 are derived from the world-axis-aligned bounding-box rectangle — an approximation for rotated elements; P7 (bbox center) stays correct for centrally symmetric shapes
+- **Curved-wall doors:** a door in a curved (faceted) host wall is placed on a reconstructed annular-sector footprint (see “Curved-wall doors (faceted host)”). When the sector cannot be reconstructed the element is reported as `curved wall door footprint cannot be reconstructed`
 - The algorithm supports IFC2x3 and IFC4 schemas
 - Full 3D rotation is supported via placement matrix calculation
 - Corner points run clockwise starting from P1, the left corner of the front side (observer looking along the front direction / toward the bound space)

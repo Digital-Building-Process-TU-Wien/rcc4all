@@ -100,7 +100,7 @@ Typische Verschaltung: Ein `ifc_element_filter` mit `IfcDoor` (oder `IfcWall`) s
 | `express_id` | `str` | Die qualifizierte Referenz (`<slug>:expr:<id>`), die nicht verarbeitet werden konnte. |
 | `element_type` | `str \| None` | IFC-Entitätstyp, wenn das Element aufgelöst werden konnte; `null` bei unbekannten Referenzen. |
 | `point_index` | `int` | Der angeforderte Fußpunkt (1-7). |
-| `error` | `str` | Fester Fehlergrund: `invalid element reference`, `element not found`, `unsupported element type` (Seitenmodi akzeptieren nur Türen und Wände), `door has no associated opening`, `no adjacent space bounds this door` (Raumseiten-Auflösung), `door direction not parallel to opening` (Standard-Tür-Platzierungs-Split), `space direction not parallel to opening` (Raumseiten-Auflösung), `no tessellatable geometry`, `fewer than 4 bottom vertices`, `no object placement`, `degenerate footprint`, `wall clipping failed`, `footprint points cannot be computed` oder `geometry processing failed`. |
+| `error` | `str` | Fester Fehlergrund: `invalid element reference`, `element not found`, `unsupported element type` (Seitenmodi akzeptieren nur Türen und Wände), `door has no associated opening`, `no adjacent space bounds this door` (Raumseiten-Auflösung), `door direction not parallel to opening` (Standard-Tür-Platzierungs-Split), `space direction not parallel to opening` (Raumseiten-Auflösung), `no tessellatable geometry`, `fewer than 4 bottom vertices`, `no object placement`, `degenerate footprint`, `wall clipping failed`, `footprint points cannot be computed`, `curved wall door footprint cannot be reconstructed` oder `geometry processing failed`. |
 
 ## Beispiel
 
@@ -155,13 +155,45 @@ beschreiben den Seitenpunkt-Pfad:
 8. Rotation: Vollständige Placement-Matrix aus `ObjectPlacement` berechnen, Euler-Winkel (X, Y, Z) extrahieren und im Ergebnis speichern
 9. Angeforderten Punkt zurückgeben; Elemente, die nicht verarbeitet werden können, landen mit Grund in `errors`
 
+## Türen in gebogenen Wänden (facettenhafter Host)
+
+Eine Tür, deren Host-Wand eine gebogene (facettenhafte) Oberfläche ist — z. B.
+eine runde Wand, deren Zylinderband in dünne Facetten tesselliert ist — ist ein
+radialer Keil: ihre Öffnung hat eine fächerförmige Basis mit weniger als 4
+Bottom-Vertices, sodass der Flat-Wall-OBB-Footprint sie nicht abbilden kann. Der
+Node erkennt diese Host-Geometrie und rekonstruiert stattdessen den annularen
+Sektor-Footprint aus der Host-Wandbande:
+
+- **Erkennung:** Das Host-Mesh wird in glatte Oberflächenregionen gruppiert;
+  eine Region, deren Normalen mehr als ~2° aufspannen, gilt als gebogen. Der
+  Host gilt für diese Tür als gebogen, wenn die Bounding-Box einer gebogenen
+  Region den Opening-Cutter schneidet *und* der gebogene Flächenanteil das
+  25%-Minimum erreicht — eine flache Wand mit einer kleinen gerundeten Ecke in
+  der Nähe der Öffnung bleibt auf dem flachen Pfad.
+- **Seitenmodi (P1–P6):** Der Footprint wird durch die rekonstruierten
+  Sektor-Ecken ersetzt — äußere/innere Bogenpunkte an den Jamb-Winkeln, begrenzt
+  durch die Host-Wandbande innerhalb des Winkelspanns der Öffnung. Der
+  Flat-Wall-OBB-Eckfindungs- und der Thickness-/Clipping-Schritt entfallen, weil
+  der Footprint der realen Kurve bereits folgt. P5/P6 sind die Bogen-Mittelpunkte
+  (die Winkelhalbierende auf dem geteilten Radius), nicht die Mittelpunkte der
+  geraden Jamb-Sehne.
+- **Center-Modus (P7):** Der Centroid ist das Zentrum des rekonstruierten Sektors
+  in der Wandband-Mittentiefe (radial) auf der Winkelhalbierenden — nicht der
+  3D-Mesh-Centroid, der für eine Keil-Öffnung geometrisch falsch ist.
+- **Fallback:** Wenn der Sektor nicht rekonstruiert werden kann (fehlende
+  Geometrie, zu wenige Bottom-Vertices, nicht messbare Wandbande), wird das
+  Element pro Element als `curved wall door footprint cannot be reconstructed`
+  gemeldet. Es wird nie still auf den Flat-Wall-OBB-Pfad degradiert, der die
+  Krümmung verlieren und geometrisch falsche Punkte ohne Fehler liefern würde.
+
 ## Hinweise
 
 - Alle Express-IDs in der Eingabeliste werden verarbeitet
-- **Fehlermeldung:** Elemente, die nicht verarbeitet werden können, werden in `errors` (mit festem Grund) gemeldet und aus `elements` ausgeschlossen: ungültige Elementreferenzen (`invalid element reference`), unbekannte Referenzen (`element not found`), nicht unterstützte Elementtypen (Seitenmodi), Türen ohne zugehörige Öffnung, Türen ohne Space-Boundary auf Tür-/Öffnungs-Ebene (Raummodus), fehlende tessellierbare Geometrie, weniger als 4 Bottom-Vertices oder fehlendes Placement. Der Raumseiten-Filter (Boundaries vorhanden, aber kein matchender gebundener Raum) bleibt ein intentionaler stiller Skip; auch eine Wand ohne jegliche Space-Boundaries im Raummodus bleibt ein stiller Skip. Eine nicht-parallele Raumrichtung wird als `space direction not parallel to opening` gemeldet. Degeneriertes Wand-Clipping wird pro Element als `wall clipping failed` gemeldet, Fußpunkt-Extraktionsfehler als `footprint points cannot be computed` oder `degenerate footprint` und unerwartete Geometrie-Auflösungsfehler als `geometry processing failed`, statt den gesamten Lauf abzubrechen
+- **Fehlermeldung:** Elemente, die nicht verarbeitet werden können, werden in `errors` (mit festem Grund) gemeldet und aus `elements` ausgeschlossen: ungültige Elementreferenzen (`invalid element reference`), unbekannte Referenzen (`element not found`), nicht unterstützte Elementtypen (Seitenmodi), Türen ohne zugehörige Öffnung, Türen ohne Space-Boundary auf Tür-/Öffnungs-Ebene (Raummodus), fehlende tessellierbare Geometrie, weniger als 4 Bottom-Vertices oder fehlendes Placement. Der Raumseiten-Filter (Boundaries vorhanden, aber kein matchender gebundener Raum) bleibt ein intentionaler stiller Skip; auch eine Wand ohne jegliche Space-Boundaries im Raummodus bleibt ein stiller Skip. Eine nicht-parallele Raumrichtung wird als `space direction not parallel to opening` gemeldet. Degeneriertes Wand-Clipping wird pro Element als `wall clipping failed` gemeldet, Fußpunkt-Extraktionsfehler als `footprint points cannot be computed` oder `degenerate footprint`, ein nicht rekonstruierbarer Curved-Wall-Sektor als `curved wall door footprint cannot be reconstructed` und unerwartete Geometrie-Auflösungsfehler als `geometry processing failed`, statt den gesamten Lauf abzubrechen
 - **P1-P6:** Erfordern mindestens 4 Bottom-Vertices
 - **P7:** Verfügbar für alle Elemente mit Geometrie (auch Öffnungen mit 3 Bottom-Vertices). Eine Tür, deren Öffnung beim Wand-Clip auf weniger als 4 Bottom-Vertices degeneriert, bleibt auch im Center-Modus ein Fehler pro Element
 - **Geometrie-Fallback:** Scheitert die Tessellierung für alle Kontexttypen, werden P1–P6 aus dem achsenparallel umschlossenen Bounding-Box-Rechteck abgeleitet — eine Näherung für rotierte Elemente; P7 (BBox-Zentrum) bleibt für zentriersymmetrische Shapes korrekt
+- **Türen in gebogenen Wänden:** Eine Tür in einer gebogenen (facettenhaften) Host-Wand wird auf einem rekonstruierten annularen Sektor-Footprint platziert (siehe „Türen in gebogenen Wänden (facettenhafter Host)"). Wenn der Sektor nicht rekonstruiert werden kann, wird das Element als `curved wall door footprint cannot be reconstructed` gemeldet
 - Der Algorithmus unterstützt IFC2x3 und IFC4-Schemata
 - Vollständige 3D-Rotation wird über Placement-Matrix-Berechnung unterstützt
 - Eckpunkte laufen im Uhrzeigersinn, beginnend mit P1 — der linken Ecke der Vorderseite aus Sicht eines Beobachters entlang der Vorderachse (bzw. zum gebundenen Raum)

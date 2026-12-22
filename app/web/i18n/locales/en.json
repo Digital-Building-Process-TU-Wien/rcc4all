@@ -305,7 +305,8 @@
         "degenerateFootprint": "Degenerate footprint - bottom vertices do not span both sides of the front axis.",
         "wallClipFailed": "Host wall cannot be clipped - it needs at least 4 bottom vertices.",
         "footprintVertices": "Footprint points cannot be computed - the clipped opening geometry is degenerate.",
-        "geometryProcessingFailed": "Geometry processing failed."
+        "geometryProcessingFailed": "Geometry processing failed.",
+        "curvedWallFootprintUnreconstructable": "The curved host wall's door footprint cannot be reconstructed."
       },
       "adjacentSpaceLabel": "Adjacent space",
       "p7Center": "P7 - Center (Centroid)",
