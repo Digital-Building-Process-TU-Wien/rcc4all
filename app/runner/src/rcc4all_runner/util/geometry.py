@@ -406,6 +406,30 @@ def reshape_flat(verts: tuple[float, ...], faces: tuple[int, ...]) -> trimesh.Tr
     return trimesh.Trimesh(vertices=vertices, faces=face_array, process=False)
 
 
+# A plane this close to horizontal (skylights) cannot use the world Z axis as
+# its in-plane vertical reference and falls back to the world Y axis.
+_HORIZONTAL_COS = 0.999
+
+
+def _in_plane_axes(normal: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Right-handed in-plane axes ``(u, v)`` of the plane with ``normal``.
+
+    ``v`` stays as close to the world Z axis as the plane allows, so ``height``
+    is the vertical extent for wall openings; near-horizontal planes
+    (skylights) use the world Y axis instead. The chosen reference is never
+    parallel to ``normal``, so the projection is always non-degenerate.
+    """
+    world_z = np.array([0.0, 0.0, 1.0])
+    if abs(float(normal[2])) < _HORIZONTAL_COS:
+        reference = world_z
+    else:
+        reference = np.array([0.0, 1.0, 0.0])
+    vertical = reference - float(reference @ normal) * normal
+    axis_v = vertical / float(np.linalg.norm(vertical))
+    axis_u = np.cross(axis_v, normal)
+    return axis_u, axis_v
+
+
 def polygons_from_geometry(geometry: BaseGeometry | None) -> list[Polygon]:
     """Return non-empty, non-zero-area polygons from a Shapely geometry.
 

@@ -33,6 +33,10 @@ from rcc4all_runner.nodes.get_element_creation_position_door.get_element_creatio
     _sort_polygon_ccw,  # pyright: ignore[reportPrivateUsage]
     get_element_creation_position_door,
 )
+from rcc4all_runner.util.curved_host import (  # pyright: ignore[reportPrivateUsage]
+    _curved_host_analysis,
+    _curved_host_at_cutter,
+)
 from rcc4all_runner.util.geometry import (
     GEOMETRY_LIBRARY,
     build_geometry_cache,
@@ -2179,3 +2183,133 @@ def test_space_selection_non_parallel_space_direction_emits_error(
     assert error.error == "space direction not parallel to opening"
     assert error.element_type == expected_element_type
     assert error.point_index == 1
+
+
+# =============================================================================
+# CURVED-WALL DETECTION (step 3a)
+# =============================================================================
+# Doors in a round (faceted) host wall are reported per element until the
+# curved footprint path lands: the gate replaces the silent flat-wall OBB
+# degradation with the "curved wall door placement not yet supported" error.
+
+
+def _round_wall_mesh(
+    center: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    r_min: float = 1.0,
+    r_max: float = 1.2,
+    height: float = 3.0,
+    sections: int = 180,
+) -> trimesh.Trimesh:
+    """A faceted full-ring wall (round wall) centred at ``center``.
+
+    The inner and outer cylinder bands are the curved regions (their facet
+    normals span 360°; the 2° facet step keeps each band one smooth region,
+    like the opening_surface tests' ``_sector_wall_mesh`` — without the
+    boolean wedge cut). The top/bottom rings stay flat.
+    """
+    wall = trimesh.creation.annulus(
+        r_min=r_min, r_max=r_max, height=height, sections=sections
+    )
+    wall.apply_translation(center)
+    return wall
+
+
+def _cutter_box(extents: list[float], center: list[float]) -> trimesh.Trimesh:
+    """A box cutter centred at ``center``."""
+    cutter = trimesh.creation.box(extents=extents)
+    cutter.apply_translation(center)
+    return cutter
+
+
+def test_curved_host_analysis_round_wall_is_curved() -> None:
+    """A faceted round wall yields curved regions with a dominant area share."""
+    analysis = _curved_host_analysis(_round_wall_mesh())
+    assert analysis is not None
+    assert analysis.curved_bounds  # the cylinder bands are curved regions
+    # Inner+outer cylinder bands dominate the flat top/bottom rings.
+    assert analysis.curved_area / analysis.total_area >= 0.25
+
+
+def test_curved_host_at_cutter_round_wall_reaches_cutter() -> None:
+    """A cutter inside the round wall's band triggers the curved detection."""
+    analysis = _curved_host_analysis(_round_wall_mesh())
+    cutter = _cutter_box([0.3, 0.5, 0.8], [1.1, 0.0, 0.0])
+    assert analysis is not None
+    assert _curved_host_at_cutter(analysis, cutter.vertices) is True
+
+
+def test_curved_host_at_cutter_flat_wall_is_not_curved() -> None:
+    """A flat box wall has no curved regions and stays on the flat path."""
+    analysis = _curved_host_analysis(trimesh.creation.box(extents=[2.0, 1.4, 0.3]))
+    assert analysis is not None
+    assert analysis.curved_bounds == []
+    cutter = _cutter_box([0.3, 0.5, 0.8], [0.0, 0.0, 0.0])
+    assert _curved_host_at_cutter(analysis, cutter.vertices) is False
+
+
+def test_curved_host_at_cutter_small_curved_share_is_rejected() -> None:
+    """A mostly-flat wall with a small rounded portion stays on the flat path:
+    the curved area share (h / (h + (r_max - r_min)) ≈ 0.09) is below the 25%
+    minimum, exactly like ``_curved_host_caps``' share gate."""
+    wall = _round_wall_mesh(r_min=0.5, r_max=1.5, height=0.1)
+    analysis = _curved_host_analysis(wall)
+    assert analysis is not None
+    assert analysis.curved_bounds  # curved regions exist...
+    assert analysis.curved_area / analysis.total_area < 0.25  # ...but stay minor
+    cutter = _cutter_box([0.3, 0.5, 0.05], [1.0, 0.0, 0.0])
+    assert _curved_host_at_cutter(analysis, cutter.vertices) is False
+
+
+def test_curved_host_at_cutter_cutter_away_from_curve_is_rejected() -> None:
+    """A cutter far from the round wall does not trigger the detection."""
+    analysis = _curved_host_analysis(_round_wall_mesh())
+    cutter = _cutter_box([0.3, 0.5, 0.8], [10.0, 10.0, 10.0])
+    assert analysis is not None
+    assert _curved_host_at_cutter(analysis, cutter.vertices) is False
+
+
+def test_curved_host_analysis_empty_mesh_is_none() -> None:
+    """An empty mesh has no analysis, and detection stays False for it."""
+    assert _curved_host_analysis(trimesh.Trimesh()) is None
+    assert _curved_host_at_cutter(None, np.zeros((1, 3))) is False
+
+
+def test_curved_wall_door_side_mode_reports_not_yet_supported(
+    context: ExecutionContext,
+) -> None:
+    """A door in a round (faceted) host wall is reported per element instead of
+    silently degrading to the flat-wall OBB path. Wall 28175 (Wand-001) hosts
+    door 28699; its host mesh is replaced with a round wall whose curved
+    surface reaches the opening's cutter."""
+    wall = context.ifc_model.by_id(28175)
+    context.geometry_cache[expr_key("main", wall.id())] = _round_wall_mesh(
+        center=(2.688, 0.0, 1.0)
+    )
+
+    result = _run_door_node(context, ["main:expr:28699"], None, 1)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "curved wall door placement not yet supported"
+    assert error.element_type == "IfcDoor"
+    assert error.point_index == 1
+
+
+def test_curved_wall_door_center_mode_reports_not_yet_supported(
+    context: ExecutionContext,
+) -> None:
+    """The center mode (P7) gates curved-wall doors the same way."""
+    wall = context.ifc_model.by_id(28175)
+    context.geometry_cache[expr_key("main", wall.id())] = _round_wall_mesh(
+        center=(2.688, 0.0, 1.0)
+    )
+
+    result = _run_door_node(context, ["main:expr:28699"], None, 7)
+
+    assert result.elements == []
+    assert len(result.errors) == 1
+    error = result.errors[0]
+    assert error.error == "curved wall door placement not yet supported"
+    assert error.element_type == "IfcDoor"
+    assert error.point_index == 7

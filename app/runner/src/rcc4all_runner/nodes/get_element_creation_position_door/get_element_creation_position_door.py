@@ -13,6 +13,10 @@ from pydantic import Field
 from shapely.geometry.base import BaseGeometry
 
 from rcc4all_runner.nodes.base import ExecutionContext, NodeModel, node
+from rcc4all_runner.util.curved_host import (  # pyright: ignore[reportPrivateUsage]
+    _curved_host_analysis,
+    _curved_host_at_cutter,
+)
 from rcc4all_runner.util.geometry import GEOMETRY_LIBRARY
 from rcc4all_runner.util.openings import (
     build_door_to_opening_map,
@@ -76,6 +80,13 @@ _ERROR_WALL_CLIPPING_FAILED = "wall clipping failed"
 _ERROR_FOOTPRINT_POINTS = "footprint points cannot be computed"
 _ERROR_DEGENERATE_FOOTPRINT = "degenerate footprint"
 _ERROR_GEOMETRY_FAILED = "geometry processing failed"
+
+
+# A door whose host wall presents a curved (faceted) surface at its opening:
+# the curved footprint path is not implemented yet, so such doors are reported
+# per element instead of silently degrading to the flat-wall OBB path (which
+# loses the curvature and yields geometrically wrong points without an error).
+_CURVED_WALL_DOOR_ERROR = "curved wall door placement not yet supported"
 
 
 class _ReasonedError(ValueError):
@@ -355,6 +366,67 @@ def _get_composed_body_mesh(element: Any) -> trimesh.Trimesh | None:
         np.asarray(merged_verts, dtype=np.float64),
         np.asarray(merged_faces, dtype=np.int64),
         process=False,
+    )
+
+
+def _tessellate_body_mesh(element: Any) -> trimesh.Trimesh | None:
+    """The element's Body mesh via ``create_shape``, or None when unavailable.
+
+    Same tessellation settings as the centroid fallback chain (world coords,
+    welded vertices, Body context); used where the full mesh — not just its
+    footprint — is needed (curved-wall detection).
+    """
+    settings = ifcopenshell.geom.settings()
+    settings.set("use-world-coords", True)
+    settings.set("weld-vertices", True)
+    settings.set("context-types", ["Body"])
+    try:
+        mesh = _mesh_from_shape(settings, element)
+    except Exception:
+        return None
+    if mesh is None:
+        return None
+    vertices, faces = mesh
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+
+
+def _door_host_is_curved(
+    context: ExecutionContext,
+    slug: str,
+    wall: Any,
+    opening: Any,
+) -> bool:
+    """Whether the door's host wall presents a curved surface at the opening.
+
+    Curved-wall detection gate: the host mesh carries a genuinely curved
+    surface region (area share >= ``_CURVED_HOST_MIN_SHARE``) whose bounding
+    box reaches the opening's cutter. The curved footprint path is not
+    implemented yet, so the node reports such doors per element instead of
+    silently degrading to the flat-wall OBB path.
+
+    A missing host or cutter mesh is tolerated: the caller keeps the existing
+    flat-wall path (no error), matching the node's geometry-availability
+    fallbacks.
+    """
+    host_mesh = context.geometry_cache.get(expr_key(slug, wall.id()))
+    if host_mesh is None or len(host_mesh.faces) == 0:
+        host_mesh = _tessellate_body_mesh(wall)
+        if host_mesh is None:
+            # Multi-layer walls carry their body in aggregated children and
+            # have no own Body geometry to tessellate.
+            host_mesh = _get_composed_body_mesh(wall)
+    if host_mesh is None:
+        return False
+    cutter_mesh = context.geometry_cache.get(expr_key(slug, opening.id()))
+    if cutter_mesh is None or len(cutter_mesh.faces) == 0:
+        cutter_mesh = _tessellate_body_mesh(opening)
+    if cutter_mesh is None:
+        return False
+    analysis = _curved_host_analysis(host_mesh)
+    if analysis is None:
+        return False
+    return _curved_host_at_cutter(
+        analysis, np.asarray(cutter_mesh.vertices, dtype=np.float64)
     )
 
 
@@ -834,6 +906,32 @@ async def get_element_creation_position_door(
             # (kept robust against over-thick openings via wall clipping);
             # anything without an opening falls back to its own footprint
             # instead of being skipped.
+            if entity.is_a("IfcDoor"):
+                door_to_opening_map, opening_to_wall_map = _lookup_maps(
+                    model, element_ref.slug, lookup_map_cache
+                )
+                door_opening = door_to_opening_map.get(entity.id())
+                door_wall = (
+                    opening_to_wall_map.get(door_opening.id())
+                    if door_opening is not None
+                    else None
+                )
+                if (
+                    door_opening is not None
+                    and door_wall is not None
+                    and _door_host_is_curved(
+                        context, element_ref.slug, door_wall, door_opening
+                    )
+                ):
+                    # Same gate as the side-mode path: no curved footprint
+                    # processing yet, so the door is reported per element
+                    # instead of silently degrading to the flat-wall centroid.
+                    _record_error(
+                        element_ref,
+                        _element_type_label(entity),
+                        _CURVED_WALL_DOOR_ERROR,
+                    )
+                    continue
             try:
                 position = _center_position(
                     entity,
@@ -909,6 +1007,16 @@ async def get_element_creation_position_door(
                 try:
                     # === Thickness detection & clipping ===
                     wall = opening_to_wall_map.get(opening.id())
+                    if wall is not None and _door_host_is_curved(
+                        context, element_ref.slug, wall, opening
+                    ):
+                        # The curved footprint path is not implemented yet:
+                        # report it per element instead of silently degrading
+                        # to the flat-wall OBB path.
+                        _record_error(
+                            element_ref, element_type, _CURVED_WALL_DOOR_ERROR
+                        )
+                        continue
                     wall_bottom_vertices = None
                     if wall is not None:
                         wall_bottom_vertices = _wall_bottom_vertices_cached(

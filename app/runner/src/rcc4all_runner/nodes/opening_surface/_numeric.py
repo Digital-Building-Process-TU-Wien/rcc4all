@@ -7,6 +7,10 @@ from typing import Any
 import numpy as np
 import trimesh
 
+from rcc4all_runner.util.geometry import (
+    _in_plane_axes,  # pyright: ignore[reportPrivateUsage]  re-export für node-interne Caller
+)
+
 __all__ = [
     "_face_normals",
     "_group_area",
@@ -80,27 +84,3 @@ def _report_face_ranges(
             report[key] = trimesh.Trimesh(
                 vertices=vertices, faces=faces[start:end], process=False
             )
-
-
-# A plane this close to horizontal (skylights) cannot use the world Z axis as
-# its in-plane vertical reference and falls back to the world Y axis.
-_HORIZONTAL_COS = 0.999
-
-
-def _in_plane_axes(normal: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Right-handed in-plane axes ``(u, v)`` of the plane with ``normal``.
-
-    ``v`` stays as close to the world Z axis as the plane allows, so ``height``
-    is the vertical extent for wall openings; near-horizontal planes
-    (skylights) use the world Y axis instead. The chosen reference is never
-    parallel to ``normal``, so the projection is always non-degenerate.
-    """
-    world_z = np.array([0.0, 0.0, 1.0])
-    if abs(float(normal[2])) < _HORIZONTAL_COS:
-        reference = world_z
-    else:
-        reference = np.array([0.0, 1.0, 0.0])
-    vertical = reference - float(reference @ normal) * normal
-    axis_v = vertical / float(np.linalg.norm(vertical))
-    axis_u = np.cross(axis_v, normal)
-    return axis_u, axis_v
