@@ -27,6 +27,7 @@ src/
             an_example_node.py
             README.en.md
             README.de.md
+            SPEC.md
 tests/ <-- integration tests / multiple nodes / workflows
    testdata/
       demo.json
@@ -36,7 +37,8 @@ tests/ <-- integration tests / multiple nodes / workflows
 - `base.py` defines the shared Pydantic base model (`NodeModel`), the `@node()` decorator, and the dispatcher.
 - `nodes/__init__.py` explicitly imports every node so its `@node()` decorator registers it.
 - Each node is a plain function with optional typed `settings`, `inputs`, and `context` parameters, and one typed result model.
-- Each node provides `README.en.md` and `README.de.md` (with YAML frontmatter `title`, `description`, optional `categories`) for `export-schema`.
+- Each node provides concise user-facing `README.en.md` and `README.de.md` files (with YAML frontmatter `title`, `description`, optional `categories`) for `export-schema`, referring to localized UI labels rather than Python variable names.
+- Technical internals (algorithms, tolerances, cache key formats, edge cases, error taxonomy, and JSON contracts) live in an English-only `SPEC.md` alongside the node and are not exported to the web UI.
 - `ifc_element_filter` filters IFC elements by entity type, predefined type, and property set values; it is the element source of the graph.
 - `concat_string` joins a string list that the workflow resolves before the node is called.
 

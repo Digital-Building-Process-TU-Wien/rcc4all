@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * OIB-RL-3 style light exposure check on opening surfaces; per space the exposed opening area is compared to the floor area against a required ratio raised by overhang and room depth.
+ * OIB-RL-3 daylight exposure check comparing each room's unobstructed opening area against its floor area, including overhang, room depth, and planar clear view checks.
  */
 export interface LightExposureNodeSchema {
   settings: {

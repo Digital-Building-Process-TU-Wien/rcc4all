@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Compute geometric measurements (volume, surface area, component height, minimum distance between elements, distance to reference) of IFC elements or cached geometries.
+ * Compute geometric measurements (volume, surface area, component height, minimum distance, or distance to reference) for IFC elements or generated geometries.
  */
 export interface MeasurementNodeSchema {
   settings: {

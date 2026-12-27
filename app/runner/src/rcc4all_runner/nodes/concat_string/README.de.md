@@ -1,13 +1,16 @@
 ---
 title: Strings verketten
-description: Verkettet eine Liste von aufgelösten String-Werten zu einem Ausgabe-String.
+description: Fügt eine Liste von Textwerten mit einem konfigurierbaren Trennzeichen zu einer Zeichenkette zusammen.
 categories: Demo
 ---
 
-Der `concat_string` Node kombiniert die eingehende `values` Liste zu einem einzigen String.
+Kombiniert die eingehende Liste **Werte** zu einer einzigen Zeichenkette, getrennt durch **Trennzeichen**.
 
-Verwenden Sie diesen Node, wenn ein Workflow mehrere Upstream-Werte in eine lesbare Beschriftung, Zusammenfassung oder Nachricht umwandeln muss.
+## Einstellungen
 
-## Anwendungsbeispiel
+- **Trennzeichen**: Text, der zwischen den einzelnen Einträgen eingefügt wird (z. B. `, ` oder ein Leerzeichen).
 
-Kombinieren Sie Objektnamen aus einem früheren Nachschrittschritt zu einem durch Kommas getrennten Satz für die Anzeige in der Benutzeroberfläche oder für nachgelagerte Berichte.
+## Eingänge & Ausgaben
+
+- **Werte**: Liste der zu verkettenden Textwerte.
+- **Wert**: Einzelne zusammengesetzte Zeichenkette.

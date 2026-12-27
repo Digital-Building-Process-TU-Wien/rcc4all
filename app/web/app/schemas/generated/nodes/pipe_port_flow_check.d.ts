@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Checks whether IFC SOURCE/SINK distribution ports point the configured way — rising keeps the SOURCE above the SINK, falling below.
+ * Checks whether pipe outlets lie strictly above or below their inlets according to the required flow direction.
  */
 export interface PipePortFlowCheckNodeSchema {
   settings: {

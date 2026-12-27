@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Builds a self-contained IFC4X3 model of the light-exposure geometry the light_exposure node computes (the clear-view prism, the best-angle light-incidence prism, the reduced exposed light entry area and the used openings' sight slabs) with ZDB-style data and per-room groups, placed into the source model's spatial structure.
+ * Exports the computed daylight geometry (clear-view prisms, light-incidence prisms, exposed opening areas, and sight slabs) as a standalone IFC4X3 model grouped by room.
  */
 export interface LightExposureIfcGeneratorNodeSchema {
   settings: {

@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Measures the tilt of building components (walls/slabs as 2D surfaces, elongated elements as 1D axes, pipe fittings as traced paths with slope and sag checks) and flags components whose tilt violates the configured comparison threshold.
+ * Measure the tilt of building components relative to the horizontal plane and flag components outside configured angle or slope limits.
  */
 export interface TiltOfComponentsNodeSchema {
   settings: {

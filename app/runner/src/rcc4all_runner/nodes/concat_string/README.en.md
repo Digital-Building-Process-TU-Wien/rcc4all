@@ -1,13 +1,16 @@
 ---
 title: Concatenate Strings
-description: Join a list of resolved string values into one output string.
+description: Join a list of text values into a single string using a configurable separator.
 categories: Demo
 ---
 
-The `concat_string` node combines the incoming `values` list into a single string.
+Combines the incoming **Values** list into one text string separated by **Separator**.
 
-Use this node when a workflow needs to turn several upstream values into a readable label, summary, or message.
+## Settings
 
-## Use case example
+- **Separator**: Text inserted between each item (e.g. `, ` or a space).
 
-Combine object names from an earlier lookup step into a comma-separated sentence for display in the UI or for downstream reporting.
+## Inputs & Outputs
+
+- **Values**: List of text values to join.
+- **Value**: Single combined string.

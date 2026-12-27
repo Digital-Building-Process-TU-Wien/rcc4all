@@ -172,17 +172,11 @@ async function importCsv(event: Event) {
 
 <template>
   <div class="flex flex-col gap-3">
-    <div class="px-2">
-      <div class="text-sm font-bold text-slate-800 uppercase tracking-wide">
-        {{ t('node.getProperty.title') }}
-      </div>
-      <p class="mt-1 text-xs text-slate-500">
-        {{ t('node.getProperty.description') }}
-      </p>
-      <p v-if="filterIndexPending" class="mt-1 text-xs text-slate-400">
+    <div v-if="filterIndexPending || filterIndexError" class="px-2">
+      <p v-if="filterIndexPending" class="text-xs text-slate-400">
         {{ t('node.ifc.loadingIndex') }}
       </p>
-      <p v-else-if="filterIndexError" class="mt-1 text-xs text-red-500">
+      <p v-else-if="filterIndexError" class="text-xs text-red-500">
         {{ t('node.ifc.loadFailed') }}
       </p>
     </div>

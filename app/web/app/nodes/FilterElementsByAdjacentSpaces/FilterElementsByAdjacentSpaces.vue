@@ -235,15 +235,6 @@ function operatorLabel(operator: FilterOperator): string {
 
 <template>
   <div class="flex flex-col gap-3 px-2">
-    <div>
-      <div class="text-sm font-bold text-slate-800 uppercase tracking-wide">
-        {{ t('node.filterElementsByAdjacentSpaces.title') }}
-      </div>
-      <p class="mt-1 text-xs text-slate-500">
-        {{ t('node.filterElementsByAdjacentSpaces.description') }}
-      </p>
-    </div>
-
     <div class="flex flex-col gap-2">
       <label class="text-xs font-semibold uppercase tracking-tight text-slate-600">
         {{ t('node.filterElementsByAdjacentSpaces.strategyHeader') }}

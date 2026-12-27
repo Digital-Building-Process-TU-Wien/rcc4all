@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Refers to an IFC model assigned in the editor and outputs its slug.
+ * Selects an IFC model assigned in the editor's model bar for multi-model workflows.
  */
 export interface FileInputNodeSchema {
   settings: {

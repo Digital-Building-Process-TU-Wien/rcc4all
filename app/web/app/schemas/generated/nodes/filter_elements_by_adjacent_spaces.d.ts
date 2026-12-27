@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Filter IFC elements (e.g. walls) by the properties of the spaces they are adjacent to, discovering the adjacent spaces through IfcRelSpaceBoundary relationships.
+ * Filter IFC elements (e.g. walls) by the properties of their adjacent spaces.
  */
 export interface FilterElementsByAdjacentSpacesNodeSchema {
   settings: {

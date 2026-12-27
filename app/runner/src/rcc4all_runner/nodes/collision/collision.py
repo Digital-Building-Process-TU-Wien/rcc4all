@@ -29,8 +29,8 @@ from rcc4all_runner.util.references import EXPR_KIND, split_expr_key, split_refe
 VOLUME_TOLERANCE = 1e-9
 AGGREGATION_REL_TYPES = ("IfcRelAggregates", "IfcRelNests")
 
-# Planar pipeline: coplanarity classification constants (documented in the
-# README and pinned by boundary tests).
+# Planar pipeline: coplanarity classification constants (documented in
+# SPEC.md and pinned by boundary tests).
 PLANARITY_TOLERANCE = (
     1e-9  # relative: max per-vertex plane distance vs. the mesh's bbox diagonal
 )
@@ -53,7 +53,7 @@ class CollisionSettings(NodeModel):
         description=(
             "'boolean' reports which pairs collide without storing intersection geometry. "
             "'intersection_mesh' additionally stores each collision's intersection mesh in the "
-            "geometry cache under a deterministic key (documented in the README)."
+            "geometry cache under a deterministic key (documented in SPEC.md)."
         ),
     )
 
@@ -340,7 +340,7 @@ def _classify_mesh(mesh: trimesh.Trimesh) -> _PlanarMesh | Literal["volumetric"]
     # Classify by a max per-vertex distance to the best-fit plane rather than
     # SVD's energy-like third singular value: the latter grows with vertex
     # count, so a dense near-planar mesh could read as volumetric. The max is
-    # vertex-count invariant and matches the README planarity spec.
+    # vertex-count invariant and matches the SPEC.md planarity spec.
     normal = np.asarray(vh[2], dtype=np.float64)
     max_off_plane = float(np.max(np.abs((vertices - origin) @ normal)))
     if max_off_plane > PLANARITY_TOLERANCE * diagonal:

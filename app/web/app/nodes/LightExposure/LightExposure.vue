@@ -165,15 +165,6 @@ function passedOf(room: PerRoom, key: string): boolean | undefined {
 </script>
 
 <template>
-  <div class="px-2">
-    <div class="text-sm font-bold text-slate-800 mb-2 uppercase tracking-wide">
-      {{ t('node.lightExposure.title') }}
-    </div>
-    <p class="mt-1 mb-3 text-xs text-slate-500">
-      {{ t('node.lightExposure.description') }}
-    </p>
-  </div>
-
   <div class="flex flex-col gap-3 px-2 pb-2">
     <InputBindingRow
       :node-id="node.id"

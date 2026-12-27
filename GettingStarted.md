@@ -127,7 +127,10 @@ async def template_node(
 
 ### 2.3 Create Documentation (Required!)
 
-Provide both `README.en.md` and `README.de.md` (`export-schema` logs a warning if either locale is missing). In German text, always use **"Node"/"Nodes"** (never "Knoten").
+Node documentation is split by audience:
+
+- **`README.en.md` and `README.de.md`** (required, exported to the web UI): Concise user-facing guide shown in the slideover's **Help** section. YAML frontmatter (`title`, `description`, `categories`) is the single source of truth for the node's title and description in the Node Library and slideover header. Refer to the localized UI labels (settings and port names), not Python `snake_case` variable names. In German text, always use **"Node"/"Nodes"** (never "Knoten").
+- **`SPEC.md`** (optional, English only, not exported): Technical specification for developers — algorithms, tolerances, cache keys, edge cases, error taxonomy, and JSON contracts.
 
 **File**: `app/runner/src/rcc4all_runner/nodes/template_node/README.en.md`
 
@@ -138,23 +141,16 @@ description: A simple node that builds a greeting message.
 categories: Demo
 ---
 
-The `template_node` is a simple example node that demonstrates the basic structure of a node.
-
-## Use case example
-
-Use this node as a starting point for learning how to create new nodes, or as a test node to verify your workflow is working.
+Combines a configurable **Greeting** with an incoming **Name** into a greeting message.
 
 ## Settings
 
-- **Greeting**: The greeting word to use (e.g., "Hello", "Hi", "Welcome")
+- **Greeting**: The greeting word to use (e.g., "Hello", "Hi", "Welcome").
 
-## Inputs
+## Inputs & Outputs
 
-- **Name**: The name to greet
-
-## Outputs
-
-- **Message**: The final greeting message (e.g., "Hello, World!")
+- **Name**: The name to greet.
+- **Message**: The final greeting message (e.g., "Hello, World!").
 ```
 
 **File**: `app/runner/src/rcc4all_runner/nodes/template_node/README.de.md`
@@ -166,23 +162,16 @@ description: Ein einfacher Node, der eine Begrüßungsnachricht erstellt.
 categories: Demo
 ---
 
-Der `template_node` ist ein einfacher Beispiel-Node, der die Grundstruktur eines Nodes demonstriert.
-
-## Anwendungsbeispiel
-
-Verwenden Sie diesen Node als Ausgangspunkt zum Erlernen der Erstellung neuer Nodes oder als Test-Node, um zu überprüfen, ob Ihr Workflow funktioniert.
+Kombiniert ein konfigurierbares **Grußwort** mit einem eingehenden **Namen** zu einer Begrüßungsnachricht.
 
 ## Einstellungen
 
-- **Greeting**: Das zu verwendende Grußwort (z.B. "Hello", "Hi", "Welcome")
+- **Grußwort**: Das zu verwendende Grußwort (z. B. "Hallo", "Hi", "Willkommen").
 
-## Eingaben
+## Eingänge & Ausgaben
 
-- **Name**: Der zu grüßende Name
-
-## Ausgaben
-
-- **Message**: Die endgültige Begrüßungsnachricht (z.B. "Hello, World!")
+- **Name**: Der zu grüßende Name.
+- **Nachricht**: Die fertige Begrüßungsnachricht (z. B. "Hallo, Welt!").
 ```
 
 ### 2.4 Register the Node
@@ -271,28 +260,22 @@ if (!node.value.data.settings) {
 </script>
 
 <template>
-  <div class="px-2">
-    <div class="text-sm font-bold text-slate-800 mb-2 uppercase tracking-wide">
-      {{ t('node.TemplateNode.title') }}
-    </div>
-  </div>
-
   <div class="flex flex-col gap-2">
     <!-- Greeting Setting -->
     <label class="text-xs text-slate-500 font-semibold uppercase tracking-tight">
-      {{ t('node.TemplateNode.greeting') }}
+      {{ t('node.templateNode.greeting') }}
     </label>
     <input
       v-model="node.data.settings!.greeting"
       type="text"
-      :placeholder="t('node.TemplateNode.greetingPlaceholder')"
+      :placeholder="t('node.templateNode.greetingPlaceholder')"
       class="bg-white border border-slate-200 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-blue-500 outline-none text-slate-800 transition-all shadow-sm"
     >
   </div>
 </template>
 ```
 
-Add the matching `node.TemplateNode.*` keys to both `app/web/i18n/locales/en.json` and `app/web/i18n/locales/de.json` (see `app/web/AGENTS.md`).
+The slideover header renders the node's title and description automatically from `README.{en,de}.md` frontmatter, so node components only render their settings. Add the matching `node.templateNode.*` keys (and any new port names under `ports.*` or `node.templateNode.ports.*`) to both `app/web/i18n/locales/en/nodes.json` and `app/web/i18n/locales/de/nodes.json` (see `app/web/AGENTS.md`).
 
 ### 3.2 Register the Component (if non-standard name)
 
@@ -430,12 +413,6 @@ if (!node.value.data.settings) {
 </script>
 
 <template>
-  <div class="px-2">
-    <div class="text-sm font-bold">
-      {{ t('node.MyNode.title') }}
-    </div>
-  </div>
-
   <div class="flex flex-col gap-2">
     <!-- Bind to node.data.settings -->
     <input v-model="node.data.settings!.myValue">
@@ -472,8 +449,12 @@ app/web/
 │   └── generated/           # Generated per-node .d.ts, registry.ts, workflow.d.ts, workflow.zod.ts
 ├── app/utils/nodes.ts       # Optional custom component mapping
 ├── i18n/locales/
-│   ├── en.json              # English UI translations
-│   └── de.json              # German UI translations
+│   ├── en/
+│   │   ├── app.json         # English app UI translations
+│   │   └── nodes.json       # English node UI & port translations
+│   └── de/
+│       ├── app.json         # German app UI translations
+│       └── nodes.json       # German node UI & port translations
 └── scripts/
     └── generate-schemas.ts  # Generates app/schemas/generated/ from shared/schemas/
 
@@ -485,8 +466,9 @@ shared/schemas/
 
 app/runner/src/rcc4all_runner/nodes/my_node/
 ├── my_node.py               # Implementation
-├── README.en.md             # English docs (required)
-├── README.de.md             # German docs (required)
+├── README.en.md             # Concise English user guide (required)
+├── README.de.md             # Concise German user guide (required)
+├── SPEC.md                  # English technical specification (optional, not exported)
 └── tests/
     └── test_my_node.py      # Tests (recommended)
 

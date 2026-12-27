@@ -8,10 +8,8 @@ import {
   arePortsCompatible,
   describeSchema,
   findPortMismatchSchemas,
-  getInputDescription,
   getInputLabel,
   getRequiredNodeInputs,
-  isModelInput,
   resolveScopeContext,
 } from '~/schemas'
 import { matchCompatibleOutput, splitReference } from '~/utils/workflow-bindings'
@@ -32,6 +30,7 @@ const props = withDefaults(defineProps<Props>(), {
 const store = useFlowStore()
 const node = useScopedNode<Node<NodeData>>(props.nodeId)
 const { t } = useI18n()
+const { getPortLabel, getPortHint } = usePortLabel()
 const { getBindingOptions } = useFlowGraph()
 
 const requiredInputs = computed(() => new Set(getRequiredNodeInputs(node.value)))
@@ -57,14 +56,13 @@ watch(() => [props.nodeId, props.inputName], () => {
 
 const currentBindings = computed<Record<string, string>>(() => node.value.data!.input_bindings || {})
 
-/** Friendly, localized labels for the dedicated model input port. */
 function resolveInputLabel(): string {
   if (props.label !== undefined)
     return props.label
-  if (isModelInput(props.inputName))
-    return t('bindings.model')
-  return getInputLabel(node.value, props.inputName)
+  return getPortLabel(node.value.data?.nodeName, props.inputName, getInputLabel(node.value, props.inputName))
 }
+
+const inputHint = computed(() => getPortHint(node.value.data?.nodeName, props.inputName))
 
 function getBindingSource(): string | undefined {
   const binding = currentBindings.value[props.inputName]
@@ -107,7 +105,7 @@ function getOutputOptions(): { label: string, value: string }[] {
     { label: t('bindings.none'), value: NONE_VALUE },
     ...option.outputs
       .filter(output => arePortsCompatible(node.value, props.inputName, option.node, output, scopeContext.value))
-      .map(output => ({ label: output, value: output })),
+      .map(output => ({ label: getPortLabel(option.node.data?.nodeName, output), value: output })),
   ]
 }
 
@@ -244,8 +242,8 @@ function getInputWarning(): string | null {
       <span>{{ getInputWarning() }}</span>
     </div>
 
-    <p class="mt-1 text-xs text-muted">
-      {{ getInputDescription(node, inputName) }}
+    <p v-if="inputHint" class="mt-1 text-xs text-muted">
+      {{ inputHint }}
     </p>
   </div>
 </template>

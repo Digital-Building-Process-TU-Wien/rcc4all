@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Validates the IFC model against one or more IDS specifications.
+ * Validate IFC elements against an IDS (Information Delivery Specification) file.
  */
 export interface IdsCheckerNodeSchema {
   settings: {

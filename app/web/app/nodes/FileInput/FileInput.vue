@@ -38,7 +38,7 @@ function selectModel(value: unknown) {
 <template>
   <div class="flex flex-col gap-2">
     <label class="text-xs font-semibold uppercase tracking-tight text-slate-500">
-      {{ t('node.fileInput.title') }}
+      {{ t('node.fileInput.modelLabel') }}
     </label>
     <USelect
       :model-value="node.data?.settings?.slug ?? 'main'"

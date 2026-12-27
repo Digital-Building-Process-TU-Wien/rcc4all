@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Retrieves per opening a watertight closed surface (envelope) or, depending on the output type, its cap faces (caps) or cut-surface tube / reveal faces (ring), and caches it as generated geometry.
+ * Extracts opening geometry (watertight volume, cap surfaces, or cut surfaces) for every opening in the input host elements.
  */
 export interface OpeningSurfaceNodeSchema {
   settings: {

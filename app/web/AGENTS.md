@@ -139,17 +139,21 @@ updateNodeData(props.id, { ... })
 The node web UI must be fully bilingual (en/de). Never hardcode user-facing strings.
 
 - Translate all UI text through `t()` from the auto-imported `useI18n()`.
-- Add every key to **both** `i18n/locales/en.json` and `de.json` in the same change.
-- Group node keys under `node.<NodeName>.<...>` and reuse existing keys when the wording matches.
+- Locale files are split by concern under `i18n/locales/{en,de}/`:
+  - `app.json` — application chrome, editor, library, slideover, bindings, and execution UI.
+  - `nodes.json` — shared port labels (`ports.<portName>`) and per-node UI strings (`node.<camelCaseNodeName>.<...>`).
+- Add every key to **both** `en` and `de` in the same change.
+- Node titles and descriptions live in `app/runner/.../nodes/<node>/README.{en,de}.md` frontmatter and are rendered automatically in the slideover header — do not duplicate them in `nodes.json` or inside node `.vue` components.
+- Input and output port labels resolve via `usePortLabel()` in order: `node.<camelCaseNodeName>.ports.<portName>` → `ports.<portName>` → fallback. Optional per-port hints use `node.<camelCaseNodeName>.portHints.<portName>`.
 - Align new wording with existing locale text — including the German convention **"Node"/"Nodes"** (never "Knoten").
 
 **✅ Do:**
 ```typescript
 const { t } = useI18n()
-label: t('node.<NodeName>.title')
+label: t('node.myNode.mySetting')
 ```
 
 **❌ Don't:**
 ```typescript
-label: 'Title'
+label: 'My Setting'
 ```

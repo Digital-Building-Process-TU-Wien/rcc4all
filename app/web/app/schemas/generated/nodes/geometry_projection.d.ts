@@ -1,7 +1,7 @@
 /* GENERATED FILE - DO NOT EDIT. Regenerate with `npm run generate:schema`. */
 
 /**
- * Project cached geometries (e.g. element footprints) onto a plane through the world origin and store the flat projected footprint as generated geometry. Does not compute areas.
+ * Project geometries onto a plane through the world origin and store each flat footprint for downstream checks.
  */
 export interface GeometryProjectionNodeSchema {
   settings: {
