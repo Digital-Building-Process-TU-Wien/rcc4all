@@ -77,9 +77,10 @@ curved hosts.
 ## Adjacent-space selection
 
 A **bound** **Space express IDs** input activates per-opening cap selection: the
-node reads the host's `IfcRelSpaceBoundary` records for the bound spaces and
-resolves which side they lie on. An **unbound** input keeps both caps (no
-selection).
+node reads the opening's `IfcRelSpaceBoundary` records — the boundaries of the
+filled window/door first (`IfcRelFillsElement`), then the opening void, then the
+host wall as the fallback — for the bound spaces and resolves which side they lie
+on. An **unbound** input keeps both caps (no selection).
 
 - The cap **facing the matched space** is returned (`selected_surface =
   "front"`), or the opposite one with `space_surface = "opposite"`
@@ -128,7 +129,8 @@ measure a positive volume.
   one cap gets its opposing cap synthesised.
 - Openings are collected from the input elements themselves, not from parts of
   decomposed elements.
-- Adjacent-space selection reads the host's `IfcRelSpaceBoundary` records. Hosts
-  without space boundaries cannot resolve a side; with spaces bound, their
-  openings are skipped. Only planar boundary surfaces (`IfcPlane` bases) are
-  evaluated.
+- Adjacent-space selection reads the opening's `IfcRelSpaceBoundary` records
+  (the filled window/door first, then the opening void, then the host wall).
+  Openings whose boundaries match no bound space cannot resolve a side; with
+  spaces bound, they are skipped. Only planar boundary surfaces (`IfcPlane`
+  bases) are evaluated.

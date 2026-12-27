@@ -210,7 +210,7 @@ const reportFormat = computed({
       <UCheckbox
         v-model="node.data.settings!.generate_detailed_report"
         :label="t('node.idsChecker.report.detailedHelp')"
-        :help="t('node.idsChecker.report.detailedHint')"
+        :description="t('node.idsChecker.report.detailedHint')"
       />
     </div>
 

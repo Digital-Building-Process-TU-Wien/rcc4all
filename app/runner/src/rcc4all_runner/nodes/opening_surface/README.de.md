@@ -86,9 +86,11 @@ veränderliche Dicke) sowie gekrümmte Bauteile.
 
 Ein **gebundener** **Raum-Express-IDs**-Eingang aktiviert eine
 Deckelflächenauswahl pro Öffnung: Der Node liest die
-`IfcRelSpaceBoundary`-Beziehungen des Bauteils für die gebundenen Räume aus und
-ermittelt, auf welcher Seite sie liegen. Ein **ungebundener** Eingang behält
-beide Deckelflächen (keine Auswahl).
+`IfcRelSpaceBoundary`-Beziehungen der Öffnung für die gebundenen Räume aus —
+zuerst die des eingefüllten Fensters/Türs (`IfcRelFillsElement`), dann die der
+Öffnungsaussparung, dann als Fallback die des Bauteils — und ermittelt, auf
+welcher Seite sie liegen. Ein **ungebundener** Eingang behält beide Deckelflächen
+(keine Auswahl).
 
 - Zurückgegeben wird die Deckelfläche, die dem **zugeordneten Raum zugewandt**
   ist (`selected_surface = "front"`), bzw. mit `space_surface = "opposite"` die
@@ -144,7 +146,9 @@ ergeben kein positives Volumen.
   Deckelfläche synthetisiert.
 - Öffnungen werden nur aus den Eingabe-Elementen selbst gesammelt, nicht aus
   Teilen zerlegter Elemente.
-- Die Raumauswahl liest die `IfcRelSpaceBoundary`-Beziehungen des Bauteils.
-  Bauteile ohne Raumbegrenzungen können keine Seite ermitteln; mit gebundenen
-  Räumen werden ihre Öffnungen übersprungen. Nur planare Begrenzungsflächen
-  (`IfcPlane`-Basen) werden ausgewertet.
+- Die Raumauswahl liest die `IfcRelSpaceBoundary`-Beziehungen der Öffnung
+  (zuerst das eingefüllte Fenster/Tür, dann die Öffnungsaussparung, dann das
+  Bauteil). Öffnungen, deren Begrenzungen mit keinem gebundenen Raum überein­
+  stimmen, können keine Seite ermitteln; mit gebundenen Räumen werden sie
+  übersprungen. Nur planare Begrenzungsflächen (`IfcPlane`-Basen) werden
+  ausgewertet.

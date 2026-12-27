@@ -37,15 +37,23 @@ class HarmonizedCheckResult(NodeModel):
         title="Check parameter",
         description="The parameter being checked (e.g. the property name, or 'angle').",
     )
-    expected_value: str = Field(
-        default="",
+    expected_value: str | float | bool | int | None = Field(
+        default=None,
         title="Expected value",
-        description="Expected value as a string (empty for is_true / is_false and range checks).",
+        description=(
+            "Expected value as a string, number or boolean (empty for is_true / "
+            "is_false and range checks). Values stay typed here; the bcf_output "
+            "node formats them into display strings when rendering topics."
+        ),
     )
-    actual_value: str = Field(
-        default="",
+    actual_value: str | float | bool | int | None = Field(
+        default=None,
         title="Actual value",
-        description="Measured/read value as a string, or empty if the value is missing.",
+        description=(
+            "Measured/read value as a string, number or boolean, or empty if the "
+            "value is missing. Values stay typed here; the bcf_output node "
+            "formats them into display strings when rendering topics."
+        ),
     )
     unit: str = Field(
         default="",

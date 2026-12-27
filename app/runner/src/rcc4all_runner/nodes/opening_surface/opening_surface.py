@@ -46,6 +46,30 @@ __all__ = [
 ]
 
 
+def _opening_boundaries(
+    boundary_map: dict[int, list[tuple[Any, np.ndarray]]],
+    opening_entity: Any,
+    host: Any,
+) -> list[tuple[Any, np.ndarray]]:
+    """The adjacent-space boundaries of one opening (window/door first).
+
+    The model records opening ``IfcRelSpaceBoundary`` entries against the filled
+    window/door product (``IfcRelFillsElement``), not the host wall, so a wall
+    spanning several rooms must not over-assign an opening to rooms the
+    window/door itself does not bound (e.g. a door in a long interior wall).
+    Prefer the filled product's boundaries, then the opening void's own, then
+    the host wall's as the fallback.
+    """
+    for fills in getattr(opening_entity, "HasFillings", ()) or ():
+        product = getattr(fills, "RelatedBuildingElement", None)
+        if product is None:
+            continue
+        product_bounds = boundary_map.get(product.id())
+        if product_bounds:
+            return product_bounds
+    return boundary_map.get(opening_entity.id()) or boundary_map.get(host.id(), [])
+
+
 @node()
 async def opening_surface(
     settings: OpeningSurfaceSettings,
@@ -76,11 +100,8 @@ async def opening_surface(
         space_ids: set[int] | None = None
         if selection_active:
             space_ids = space_ids_by_slug.get(element.slug, set())
-        boundaries: list[tuple[Any, np.ndarray]] = []
-        if space_ids is not None:
-            if element.slug not in boundary_maps:
-                boundary_maps[element.slug] = build_space_boundary_map(model)
-            boundaries = boundary_maps[element.slug].get(host.id(), [])
+        if space_ids is not None and element.slug not in boundary_maps:
+            boundary_maps[element.slug] = build_space_boundary_map(model)
 
         for opening_entity in _iter_openings(host):
             opening_ref = expr_key(element.slug, opening_entity.id())
@@ -93,6 +114,11 @@ async def opening_surface(
                 guid=str(getattr(opening_entity, "GlobalId", "") or ""),
                 host_ref=element.reference,
                 entity=opening_entity,
+            )
+            boundaries = (
+                _opening_boundaries(boundary_maps[element.slug], opening_entity, host)
+                if space_ids is not None
+                else []
             )
             entries = _opening_surface(
                 context,
@@ -146,10 +172,12 @@ def _opening_surface(
 
     With ``space_ids`` bound (space selection active) the caps output carries
     only the selected cap: the one facing the matched adjacent space, or the
-    opposite one per ``space_surface``. An opening whose host no given space
-    bounds is skipped (empty list); spaces on both sides of the host yield one
-    entry per side, each carrying the cap selected against its own matched
-    space. Space selection with another output type is a configuration error.
+    opposite one per ``space_surface``. The adjacent space comes from the
+    opening's boundaries (the filled window/door first, then the opening void,
+    then the host wall); an opening whose boundaries match no given space is
+    skipped (empty list), and spaces on both sides yield one entry per side,
+    each carrying the cap selected against its own matched space. Space
+    selection with another output type is a configuration error.
     """
     if space_ids is not None and output_type != "caps":
         return [
