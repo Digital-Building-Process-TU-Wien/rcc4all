@@ -11,6 +11,7 @@ import type {
   CmsUserRecord,
 } from '../db/schema'
 import { createHash, randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { sanitizeUploadFilename } from '../../shared/utils/cms-refs'
 import { fileEntries, fileRevisions, projects } from '../db/schema'
@@ -325,4 +326,137 @@ export async function resolveAccessibleFileRevisionPath(
   const { revision, entry } = await getAccessibleFileRevision(db, actor, revisionId)
   const absolutePath = await resolveCmsFilePath(revision.storagePath, uploadDir)
   return { absolutePath, revision, entry }
+}
+
+const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
+const TEXT_MIME_HINTS = ['json', 'text/', 'xml', 'csv', 'yaml', 'javascript']
+const TEXT_EXTENSIONS = ['.json', '.jsonl', '.csv', '.txt', '.md', '.xml', '.ids', '.log']
+
+function isPreviewableText(revision: CmsFileRevisionRecord): boolean {
+  const mime = revision.mimeType.toLowerCase()
+  if (TEXT_MIME_HINTS.some(hint => mime.includes(hint)))
+    return true
+  const filename = revision.filename.toLowerCase()
+  return TEXT_EXTENSIONS.some(ext => filename.endsWith(ext))
+}
+
+function isPreviewableImage(revision: CmsFileRevisionRecord): boolean {
+  const mime = revision.mimeType.toLowerCase()
+  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/webp' || mime === 'image/gif')
+    return true
+  const filename = revision.filename.toLowerCase()
+  return ['.png', '.jpg', '.jpeg', '.webp', '.gif'].some(ext => filename.endsWith(ext))
+}
+
+/**
+ * Returns a browser-safe inline preview for text, JSON, CSV, and raster images.
+ * Binary formats (IFC, BCF, ...) return `unsupported` and stay download-only.
+ */
+export async function getFileRevisionPreview(
+  db: CmsDb,
+  actor: CmsUserRecord | null,
+  revisionId: number,
+  uploadDir?: string,
+): Promise<{
+  revision: CmsFileRevisionDto
+  kind: 'text' | 'image' | 'unsupported' | 'too-large'
+  content?: string
+  dataUrl?: string
+  mimeType: string
+  filesize: number
+}> {
+  const { revision } = await getAccessibleFileRevision(db, actor, revisionId)
+  const dto = toFileRevisionDto(revision)
+  const base = { revision: dto, mimeType: revision.mimeType, filesize: revision.filesize }
+
+  if (revision.filesize > MAX_PREVIEW_BYTES)
+    return { ...base, kind: 'too-large' }
+
+  const absolutePath = await resolveCmsFilePath(revision.storagePath, uploadDir)
+  const bytes = await readFile(absolutePath)
+
+  if (isPreviewableText(revision)) {
+    let content = new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+    if (content.charCodeAt(0) === 0xFEFF)
+      content = content.slice(1)
+    return { ...base, kind: 'text', content }
+  }
+
+  if (isPreviewableImage(revision)) {
+    const mime = revision.mimeType.toLowerCase().startsWith('image/')
+      ? revision.mimeType
+      : 'image/png'
+    return { ...base, kind: 'image', dataUrl: `data:${mime};base64,${bytes.toString('base64')}` }
+  }
+
+  return { ...base, kind: 'unsupported' }
+}
+
+function ensureWorkflowEntryKey(entryKey: string): string {
+  const trimmed = entryKey.trim()
+  return trimmed.toLowerCase().endsWith('.json') ? trimmed : `${trimmed}.json`
+}
+
+export async function copyWorkflowRevisionToProject(
+  db: CmsDb,
+  actor: CmsUserRecord | null,
+  sourceRevisionId: number,
+  targetProjectId: number,
+  options: { entryKey?: string } = {},
+  uploadDir?: string,
+): Promise<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto, projectId: number }> {
+  const { revision, entry } = await getAccessibleFileRevision(db, actor, sourceRevisionId)
+  if (entry.type !== 'Workflow JSON')
+    throw new CmsServiceError(400, 'Only workflow files can be copied')
+
+  const absolutePath = await resolveCmsFilePath(revision.storagePath, uploadDir)
+  const data = await readFile(absolutePath)
+  const entryKey = ensureWorkflowEntryKey(options.entryKey?.trim() || entry.entryKey)
+  const filename = ensureWorkflowEntryKey(options.entryKey?.trim() || revision.filename)
+
+  const uploaded = await uploadProjectFile(
+    db,
+    actor,
+    targetProjectId,
+    {
+      entryKey,
+      type: 'Workflow JSON',
+      filename,
+      mimeType: 'application/json',
+      data,
+    },
+    uploadDir,
+  )
+  return { ...uploaded, projectId: targetProjectId }
+}
+
+export async function addTemplateToProject(
+  db: CmsDb,
+  actor: CmsUserRecord | null,
+  templateId: number,
+  projectId: number,
+  options: { entryKey?: string } = {},
+  uploadDir?: string,
+): Promise<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }> {
+  // Imported lazily to avoid a circular module dependency at module init time.
+  const { getOwnedTemplate } = await import('./templates')
+  const template = await getOwnedTemplate(db, actor, templateId)
+  const entryKey = ensureWorkflowEntryKey(
+    options.entryKey?.trim() || template.name.trim() || 'workflow',
+  )
+  const data = new TextEncoder().encode(`${JSON.stringify(template.workflow, null, 2)}\n`)
+
+  return await uploadProjectFile(
+    db,
+    actor,
+    projectId,
+    {
+      entryKey,
+      type: 'Workflow JSON',
+      filename: entryKey,
+      mimeType: 'application/json',
+      data,
+    },
+    uploadDir,
+  )
 }

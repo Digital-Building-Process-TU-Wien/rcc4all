@@ -36,6 +36,7 @@ export interface WorkflowPayload {
 
 export interface WorkflowExecutionMeta {
   cmsProjectId?: number
+  cmsWorkflowRevisionId?: number
   cmsRevisionIds?: Record<string, number>
 }
 

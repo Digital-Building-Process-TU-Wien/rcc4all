@@ -34,6 +34,7 @@ function parseExecutionMeta(raw: unknown): WorkflowExecutionMeta {
 
   const candidate = raw as Record<string, unknown>
   const cmsProjectId = parsePositiveInt(candidate.cmsProjectId) ?? undefined
+  const cmsWorkflowRevisionId = parsePositiveInt(candidate.cmsWorkflowRevisionId) ?? undefined
 
   let cmsRevisionIds: Record<string, number> | undefined
   if (candidate.cmsRevisionIds && typeof candidate.cmsRevisionIds === 'object' && !Array.isArray(candidate.cmsRevisionIds)) {
@@ -47,7 +48,7 @@ function parseExecutionMeta(raw: unknown): WorkflowExecutionMeta {
       cmsRevisionIds = parsed
   }
 
-  return { cmsProjectId, cmsRevisionIds }
+  return { cmsProjectId, cmsWorkflowRevisionId, cmsRevisionIds }
 }
 
 function parseExecutionRequest(body: unknown): {
@@ -165,6 +166,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const runnerDir = join(process.cwd(), '..', 'runner')
+  const startedAt = Date.now()
   const runner = spawn('uv', ['run', 'rcc4all-runner', 'run', workflowPath], {
     cwd: runnerDir,
   })
@@ -286,6 +288,8 @@ export default defineEventHandler(async (event) => {
             stagedRevisionIds,
             success,
             exitCode: code,
+            workflowRevisionId: parsed.executionMeta.cmsWorkflowRevisionId ?? null,
+            durationMs: Date.now() - startedAt,
             workflowPath,
             resultsPath,
             outputDir: workdir,

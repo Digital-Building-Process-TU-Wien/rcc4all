@@ -64,10 +64,13 @@ export const useFlowStore = defineStore('flow', () => {
   const cmsProject = ref<{ id: number, title?: string } | null>(null)
   const activeWorkflowPath = ref<string | null>(null)
   const activeWorkflowSource = ref<'local' | 'cms' | 'browser' | null>(null)
+  const activeWorkflowRevisionId = ref<number | null>(null)
   const isWorkflowDirty = ref(false)
   let suppressDirtyTracking = false
   // Execution-only CMS revision pins keyed by plain filename (never exported to runner JSON).
   const cmsRevisionIds = ref<Record<string, number>>({})
+  // Display-only revision metadata for assigned project files (never exported).
+  const cmsRevisionInfo = ref<Record<string, { number: number, createdAt: string }>>({})
   // The `main` slot is always present but starts unassigned; no file is implied.
   const files = ref<ModelFile[]>([{ slug: 'main', path: '', hash: '' }])
   const scopeStack = ref<ScopeFrame[]>([
@@ -156,6 +159,31 @@ export const useFlowStore = defineStore('flow', () => {
       )
     }
     edges.value = [...newEdges]
+  }
+
+  /** Ensure a visible edge exists for a binding chosen in the settings panel. */
+  function ensureBindingEdge(sourceId: string, targetId: string) {
+    if (sourceId === targetId)
+      return
+    if (edges.value.some(edge => edge.source === sourceId && edge.target === targetId))
+      return
+    const sourceNode = nodesById.value[sourceId] as Node<NodeData> | undefined
+    const targetNode = nodesById.value[targetId] as Node<NodeData> | undefined
+    if (!sourceNode || !targetNode)
+      return
+    const sourcePort = sourceNode.data?.nodeName === 'subworkflow_input'
+      ? readPort(sourceNode.data)
+      : null
+    const targetPort = targetNode.data?.nodeName === 'subworkflow_output'
+      ? readPort(targetNode.data)
+      : null
+    addEdges({
+      id: nanoid(),
+      source: sourceId,
+      target: targetId,
+      sourceHandle: sourcePort ? `${OUTPUT_HANDLE_PREFIX}${sourcePort.name}` : 'output',
+      targetHandle: targetPort ? `${INPUT_HANDLE_PREFIX}${targetPort.name}` : 'input',
+    })
   }
 
   /**
@@ -323,6 +351,8 @@ export const useFlowStore = defineStore('flow', () => {
       // Loading a file replaces the canvas, so inherited model slots must not linger.
       files.value = hydrated.files
       cmsRevisionIds.value = {}
+      cmsRevisionInfo.value = {}
+      activeWorkflowRevisionId.value = null
       isWorkflowDirty.value = false
     }
     finally {
@@ -504,7 +534,9 @@ export const useFlowStore = defineStore('flow', () => {
       ]
       activeWorkflowPath.value = null
       activeWorkflowSource.value = null
+      activeWorkflowRevisionId.value = null
       cmsRevisionIds.value = {}
+      cmsRevisionInfo.value = {}
       isWorkflowDirty.value = false
     }
     finally {
@@ -516,6 +548,10 @@ export const useFlowStore = defineStore('flow', () => {
 
   function markWorkflowSaved() {
     isWorkflowDirty.value = false
+  }
+
+  function markWorkflowDirty() {
+    isWorkflowDirty.value = true
   }
 
   watch(
@@ -537,12 +573,18 @@ export const useFlowStore = defineStore('flow', () => {
     activeWorkflowSource.value = source
   }
 
+  function setActiveWorkflowRevisionId(revisionId: number | null) {
+    activeWorkflowRevisionId.value = revisionId
+  }
+
   function setCmsProject(project: { id: number, title?: string } | null) {
     const previousId = cmsProject.value?.id ?? null
     const nextId = project?.id ?? null
     cmsProject.value = project
     if (previousId !== nextId) {
       cmsRevisionIds.value = {}
+      cmsRevisionInfo.value = {}
+      activeWorkflowRevisionId.value = null
     }
   }
 
@@ -560,11 +602,27 @@ export const useFlowStore = defineStore('flow', () => {
   }
 
   function clearCmsRevisionId(refPath: string) {
-    if (!refPath || !(refPath in cmsRevisionIds.value))
+    if (!refPath)
       return
-    const next = { ...cmsRevisionIds.value }
-    delete next[refPath]
-    cmsRevisionIds.value = next
+    if (refPath in cmsRevisionIds.value) {
+      const next = { ...cmsRevisionIds.value }
+      delete next[refPath]
+      cmsRevisionIds.value = next
+    }
+    if (refPath in cmsRevisionInfo.value) {
+      const nextInfo = { ...cmsRevisionInfo.value }
+      delete nextInfo[refPath]
+      cmsRevisionInfo.value = nextInfo
+    }
+  }
+
+  function setCmsRevisionInfo(refPath: string, info: { number: number, createdAt: string }) {
+    if (!refPath)
+      return
+    cmsRevisionInfo.value = {
+      ...cmsRevisionInfo.value,
+      [refPath]: info,
+    }
   }
 
   function setWorkflowData(data: ExportedWorkflow) {
@@ -676,6 +734,7 @@ export const useFlowStore = defineStore('flow', () => {
     addEdges,
     setEdges,
     syncEdges,
+    ensureBindingEdge,
     connectNodes,
     updateNodeData,
     updateNodePosition,
@@ -692,17 +751,22 @@ export const useFlowStore = defineStore('flow', () => {
     extractToSubworkflow,
     activeWorkflowPath,
     activeWorkflowSource,
+    activeWorkflowRevisionId,
     isWorkflowDirty,
     cmsProject,
     executionMeta,
     cmsRevisionIds,
+    cmsRevisionInfo,
     setActiveWorkflowPath,
     setActiveWorkflowSource,
+    setActiveWorkflowRevisionId,
     markWorkflowSaved,
+    markWorkflowDirty,
     setCmsProject,
     setExecutionMeta,
     setCmsRevisionId,
     clearCmsRevisionId,
+    setCmsRevisionInfo,
     setWorkflowData,
     getWorkflowData,
     addFile,

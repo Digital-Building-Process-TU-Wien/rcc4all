@@ -9,12 +9,13 @@
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
+    "dev:cms": "nuxt dev --dotenv .env --dotenv .env.cms",
     "generate": "nuxt generate",
     "lint": "eslint . --cache --cache-strategy content --fix",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "test:unit": "tsx --tsconfig .nuxt/tsconfig.json --test tests/dev-paths.test.ts tests/port-labels.test.ts tests/workflow-schema.test.ts tests/workflow-bindings.test.ts tests/workflow-graph.test.ts tests/cms/access.test.ts tests/cms/access-user.test.ts tests/cms/files-and-runs.test.ts tests/cms/execution-hooks.test.ts",
+    "test:unit": "tsx --tsconfig .nuxt/tsconfig.json --test tests/dev-paths.test.ts tests/i18n.test.ts tests/port-labels.test.ts tests/workflow-schema.test.ts tests/workflow-bindings.test.ts tests/workflow-graph.test.ts tests/cms/access.test.ts tests/cms/access-user.test.ts tests/cms/files-and-runs.test.ts tests/cms/execution-hooks.test.ts tests/cms/templates-and-preview.test.ts tests/check-report.test.ts tests/editor-utils.test.ts tests/starter-templates.test.ts",
     "cms:seed": "tsx cms-layer/scripts/seed-cms.ts",
     "check": "npm run lint && npm run typecheck",
     "generate:schema": "uv run --directory ../runner rcc4all-runner export-schema ../../shared/schemas && tsx scripts/generate-schemas.ts"

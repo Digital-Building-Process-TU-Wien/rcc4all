@@ -104,6 +104,8 @@ export const workflowRuns = sqliteTable('workflow_runs', {
   projectId: integer('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
   status: text('status').$type<CmsWorkflowRunStatus>().notNull().default('completed'),
   exitCode: integer('exit_code'),
+  workflowRevisionId: integer('workflow_revision_id'),
+  durationMs: integer('duration_ms'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 }, table => [
@@ -118,9 +120,24 @@ export const workflowRunFiles = sqliteTable('workflow_run_files', {
   primaryKey({ columns: [table.workflowRunId, table.fileRevisionId, table.direction] }),
 ])
 
+export const workflowTemplates = sqliteTable('workflow_templates', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  ownerId: integer('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  description: text('description'),
+  sourceProjectId: integer('source_project_id'),
+  sourceRevisionId: integer('source_revision_id'),
+  workflow: text('workflow', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  index('workflow_templates_owner_idx').on(table.ownerId),
+])
+
 export type CmsUserRecord = typeof users.$inferSelect
 export type CmsGroupRecord = typeof groups.$inferSelect
 export type CmsProjectRecord = typeof projects.$inferSelect
 export type CmsFileEntryRecord = typeof fileEntries.$inferSelect
 export type CmsFileRevisionRecord = typeof fileRevisions.$inferSelect
 export type CmsWorkflowRunRecord = typeof workflowRuns.$inferSelect
+export type CmsWorkflowTemplateRecord = typeof workflowTemplates.$inferSelect

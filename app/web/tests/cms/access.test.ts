@@ -398,11 +398,32 @@ describe('CMS Access Control, Group Hierarchy & Guard Tests', () => {
     assert.ok(updatedUser.roles.includes('group-admin'))
   })
 
-  it('Anonymous group reads hide user PII and private subgroups named "public" stay private', async () => {
-    // Add an admin & member to the root public group, then fetch anonymously
-    await addGroupMember(handle.db, superAdmin, publicGroupId, superAdmin.id, 'admin')
+  it('Super-admins are implicit-only and cannot be added as explicit group members', async () => {
     await addGroupMember(handle.db, superAdmin, publicGroupId, regularUser.id, 'member')
 
+    const rejected = await expectCmsError(
+      () => addGroupMember(handle.db, superAdmin, publicGroupId, superAdmin.id, 'admin'),
+      400,
+    )
+    assert.match(rejected.message, /Super-admins/)
+
+    const created = await createGroup(handle.db, superAdmin, {
+      title: 'Super Admin Filtered',
+      adminIds: [superAdmin.id, rootAdmin.id],
+      userIds: [superAdmin.id, regularUser.id],
+    })
+    assert.deepEqual(created.admins.map(user => user.id), [rootAdmin.id])
+    assert.deepEqual(created.users.map(user => user.id), [regularUser.id])
+
+    const allGroups = await listGroups(handle.db, superAdmin)
+    for (const group of allGroups) {
+      assert.ok(!group.admins.some(user => user.id === superAdmin.id))
+      assert.ok(!group.users.some(user => user.id === superAdmin.id))
+      assert.ok(!group.inheritedAdmins.some(item => item.user.id === superAdmin.id))
+    }
+  })
+
+  it('Anonymous group reads hide user PII and private subgroups named "public" stay private', async () => {
     const anonGroups = await listGroups(handle.db, null)
     const anonPublic = anonGroups.find(g => g.id === publicGroupId)
     assert.ok(anonPublic)

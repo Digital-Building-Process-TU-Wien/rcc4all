@@ -8,7 +8,7 @@ import { useFlowStore } from '~/stores/flow'
 // app/runner/src/rcc4all_runner/workflow/model.py (MODEL_SLUG_PATTERN).
 const MODEL_SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const store = useFlowStore()
 const cmsEnabled = useCmsEnabled()
 
@@ -46,6 +46,41 @@ function modelLabel(slug: string): string {
 
 function fileDisplayLabel(path: string): string {
   return path || t('library.noFileAssigned')
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024)
+    return `${bytes} B`
+  if (bytes < 1024 * 1024)
+    return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime()))
+    return ''
+  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'short' }).format(date)
+}
+
+function itemSubtitle(item: EditorFileItem): string {
+  if (item.revisionNumber === undefined)
+    return item.subtitle ?? ''
+  const parts = [`Rev ${item.revisionNumber}`]
+  if (item.createdAt)
+    parts.push(formatDate(item.createdAt))
+  if (item.fileSize !== undefined)
+    parts.push(formatFileSize(item.fileSize))
+  if (item.subtitle)
+    parts.push(item.subtitle)
+  return parts.join(' · ')
+}
+
+function revisionMeta(path: string): string {
+  const info = store.cmsRevisionInfo[path]
+  if (!info)
+    return ''
+  return `Rev ${info.number} · ${formatDate(info.createdAt)}`
 }
 
 // The reserved `main` slot is pinned to the left; added models follow it.
@@ -203,28 +238,29 @@ async function confirm() {
     <div
       v-for="file in orderedFiles"
       :key="file.slug"
-      class="flex h-16 w-64 shrink-0 items-center gap-2 rounded-xl border border-default bg-default px-3"
+      class="flex h-16 shrink-0 items-center gap-2 rounded-xl border border-default bg-default px-3"
+      :class="file.path ? 'w-64' : 'w-72 border-dashed'"
     >
       <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-elevated">
-        <Icon name="i-lucide-file" class="size-4 text-muted" />
+        <Icon :name="file.path ? 'i-lucide-file' : 'i-lucide-file-plus'" class="size-4 text-muted" />
       </div>
       <div class="min-w-0 flex-1">
-        <p class="flex items-center gap-1.5 text-sm text-highlighted">
-          <span class="truncate font-medium">{{ modelLabel(file.slug) }}</span>
-          <UBadge
-            v-if="file.slug === 'main'"
-            color="primary"
-            variant="subtle"
-            size="xs"
-          >
-            {{ t('library.mainBadge') }}
-          </UBadge>
+        <p class="truncate text-sm font-medium text-highlighted">
+          {{ modelLabel(file.slug) }}
         </p>
-        <p class="truncate text-xs text-muted" :title="file.path || undefined">
-          {{ fileDisplayLabel(file.path) }}
+        <template v-if="file.path">
+          <p class="truncate text-xs text-muted" :title="file.path">
+            {{ fileDisplayLabel(file.path) }}
+          </p>
+          <p v-if="revisionMeta(file.path)" class="truncate text-xs text-muted">
+            {{ revisionMeta(file.path) }}
+          </p>
+        </template>
+        <p v-else class="truncate text-xs text-muted">
+          {{ t('modelBar.emptyMainHint') }}
         </p>
       </div>
-      <div class="flex shrink-0 flex-col items-center gap-1">
+      <div v-if="file.path" class="flex shrink-0 flex-col items-center gap-1">
         <UButton
           color="neutral"
           variant="ghost"
@@ -242,6 +278,16 @@ async function confirm() {
           @click="openReplace(file)"
         />
       </div>
+      <UButton
+        v-else
+        color="primary"
+        variant="soft"
+        size="xs"
+        icon="i-lucide-plus"
+        :label="t('modelBar.chooseMain')"
+        :title="t('modelBar.chooseMain')"
+        @click="open"
+      />
     </div>
 
     <button
@@ -310,8 +356,8 @@ async function confirm() {
                   <Icon name="i-lucide-file" class="size-4 shrink-0 text-muted" />
                   <span class="min-w-0 flex-1">
                     <span class="block truncate">{{ file.label }}</span>
-                    <span v-if="file.subtitle" class="block truncate text-xs text-muted">
-                      {{ file.subtitle }}
+                    <span v-if="itemSubtitle(file)" class="block truncate text-xs text-muted">
+                      {{ itemSubtitle(file) }}
                     </span>
                   </span>
                   <Icon

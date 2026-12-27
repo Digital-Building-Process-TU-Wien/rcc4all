@@ -4,16 +4,21 @@ import { getAvailableNodes } from '~/utils/nodes'
 
 interface Props {
   hasNodes: boolean
+  hasMainModel: boolean
   nodeCount: number
   isRunning?: boolean
   insideSubworkflow?: boolean
   hasSubworkflowOutput?: boolean
+  backTarget?: string
+  backLabel?: string
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   isRunning: false,
   insideSubworkflow: false,
   hasSubworkflowOutput: false,
+  backTarget: '/',
+  backLabel: '',
 })
 
 const emit = defineEmits<{
@@ -23,6 +28,8 @@ const emit = defineEmits<{
   runWorkflow: []
   clearCanvas: []
 }>()
+
+const canRun = computed(() => props.hasNodes && props.hasMainModel && !props.isRunning)
 
 const { locale, t } = useI18n()
 
@@ -58,7 +65,8 @@ const filteredNodes = computed(() => {
 
   return availableNodes.value.filter(node =>
     node.label.toLowerCase().includes(query)
-    || node.nodeName.toLowerCase().includes(query),
+    || node.nodeName.toLowerCase().includes(query)
+    || (node.description?.toLowerCase().includes(query) ?? false),
   )
 })
 
@@ -72,6 +80,7 @@ const nodesByCategory = computed(() => {
     if (query) {
       nodeMatches = node.label.toLowerCase().includes(query)
         || node.nodeName.toLowerCase().includes(query)
+        || (node.description?.toLowerCase().includes(query) ?? false)
     }
 
     if (!nodeMatches)
@@ -159,21 +168,18 @@ function handleAddNode(node: AvailableNode) {
 </script>
 
 <template>
-  <UDashboardSidebar class="border-r border-default bg-elevated/50 flex" style="min-width: 20rem">
+  <UDashboardSidebar class="flex min-h-0 border-r border-default bg-elevated/50" style="min-width: 20rem">
     <template #header>
       <div class="flex w-full items-center gap-2">
         <UButton
-          to="/"
+          :to="backTarget"
           color="neutral"
           variant="ghost"
           icon="i-lucide-arrow-left"
-          :label="t('library.backHome')"
-          :title="t('library.backHome')"
-          class="justify-start"
+          :label="backLabel || t('library.backHome')"
+          :title="backLabel || t('library.backHome')"
+          class="min-w-0 justify-start"
         />
-        <div class="ml-auto">
-          <LocaleSwitcher />
-        </div>
       </div>
     </template>
 
@@ -292,14 +298,20 @@ function handleAddNode(node: AvailableNode) {
     <template #footer>
       <div class="flex flex-col gap-2 px-3 pb-4">
         <UButton
-          color="primary"
-          variant="solid"
+          :color="hasNodes && hasMainModel ? 'primary' : 'neutral'"
+          :variant="hasNodes && hasMainModel ? 'solid' : 'outline'"
           icon="i-lucide-play"
           :label="isRunning ? t('library.running') : t('library.runWorkflow')"
-          :disabled="!hasNodes || isRunning"
+          :disabled="!canRun"
+          :title="hasMainModel ? undefined : t('library.runNeedsModel')"
+          :class="!hasNodes || !hasMainModel ? 'bg-elevated! text-muted! opacity-100! ring-default!' : ''"
           block
           @click="emit('runWorkflow')"
         />
+        <p v-if="!hasMainModel" class="flex items-start gap-1.5 text-xs text-muted">
+          <Icon name="i-lucide-info" class="mt-0.5 size-3.5 shrink-0" />
+          <span>{{ t('library.runNeedsModel') }}</span>
+        </p>
         <UButton
           color="neutral"
           variant="outline"

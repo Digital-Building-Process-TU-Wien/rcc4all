@@ -23,9 +23,10 @@ const props = withDefaults(defineProps<NodeSocketProps>(), {
           ? 'bg-blue-600!'
           : 'bg-green-600!',
       $slots.default
-        ? 'inline-flex! items-center! justify-center! w-auto! h-5! px-0.5!'
-        : 'w-4! h-4!',
+        ? 'inline-flex! items-center! justify-center! w-auto! h-5! px-1.5!'
+        : 'w-5! h-5!',
     ]"
+    @click.stop
   >
     <slot />
   </Handle>
@@ -33,16 +34,23 @@ const props = withDefaults(defineProps<NodeSocketProps>(), {
 
 <style scoped>
 .node-socket {
-  border-radius: 4px;
+  border-radius: 6px;
+}
+
+.node-socket::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 8px;
 }
 
 .node-socket.vue-flow__handle-left {
-  left: -4px;
+  left: -6px;
   transform: translate(-100%, -50%);
 }
 
 .node-socket.vue-flow__handle-right {
-  right: -4px;
+  right: -6px;
   transform: translate(100%, -50%);
 }
 </style>

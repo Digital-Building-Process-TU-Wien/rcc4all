@@ -178,7 +178,9 @@
       "includedAll": "Alle",
       "includedFailed": "Fehlgeschlagen",
       "includedPassed": "Bestanden",
-      "outputMode": "Ausgabemodus"
+      "outputMode": "Ausgabemodus",
+      "topicHelp": "Ein BCF-Thema ist ein Mangel/Issue, das in BCF-fähigen Programmen wie Revit, Solibri oder BIMcollab geöffnet werden kann.",
+      "applyProjectDefaults": "Projektwerte übernehmen"
     },
     "ifc": {
       "loadingIndex": "IFC-4.3-Auswahlliste wird geladen...",
@@ -201,6 +203,9 @@
       "max": "Max",
       "decimalTooltip": "Dezimalwerte verwenden einen Punkt: z. B. 0.25. Ein Komma wird nicht akzeptiert.",
       "condition": {
+        "is_filled": "ist gefüllt",
+        "is_empty": "ist leer",
+        "is_present": "ist vorhanden",
         "equals": "gleich (=)",
         "not_equals": "ungleich (≠)",
         "lt": "kleiner als (<)",
@@ -208,12 +213,16 @@
         "gt": "größer als (>)",
         "ge": "größer oder gleich (≥)",
         "contains": "enthält",
-        "one_of": "einer von (∈)",
+        "one_of": "eines von",
         "between": "zwischen",
         "outside": "außerhalb",
         "is_true": "ist wahr",
         "is_false": "ist falsch"
-      }
+      },
+      "presetPlaceholder": "Schnellvorlage hinzufügen…",
+      "presetRequired": "Pflichtfeld",
+      "presetMin": "Mindestwert",
+      "presetAllowed": "Erlaubte Werte"
     },
     "getProperty": {
       "entityHeader": "Entität",

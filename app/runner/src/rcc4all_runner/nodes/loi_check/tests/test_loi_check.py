@@ -531,6 +531,58 @@ def test_missing_property_fails_all(monkeypatch: pytest.MonkeyPatch) -> None:
         assert check.passed is False
 
 
+def test_filled_empty_and_present_conditions_with_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    storey = FakeEntity(900, "IFCBUILDINGSTOREY", Name="EG")
+    wall = FakeEntity(
+        101,
+        Name="Wall A",
+        ContainedInStructure=[SimpleNamespace(RelatingStructure=storey)],
+        psets={"Pset_A": {"Filled": "x", "Empty": "   ", "Blank": ""}},
+    )
+    result = _run(
+        monkeypatch,
+        FakeIfcModel({101: wall}),
+        [
+            ComparisonRow(property_set="Pset_A", property_name="Filled", condition="is_filled"),
+            ComparisonRow(property_set="Pset_A", property_name="Empty", condition="is_filled"),
+            ComparisonRow(property_set="Pset_A", property_name="Empty", condition="is_empty"),
+            ComparisonRow(property_set="Pset_A", property_name="Blank", condition="is_empty"),
+            ComparisonRow(property_set="Pset_A", property_name="Missing", condition="is_present"),
+            ComparisonRow(property_set="Pset_A", property_name="Empty", condition="is_present"),
+            ComparisonRow(property_set="Pset_A", property_name="Missing", condition="is_empty"),
+        ],
+        [101],
+    )
+
+    element = result.elements[0]
+    assert element.element_name == "Wall A"
+    assert element.storey_name == "EG"
+    assert [check.passed for check in element.checks] == [
+        True,
+        False,
+        True,
+        True,
+        False,
+        True,
+        True,
+    ]
+    assert [check.value_state for check in element.checks] == [
+        "present",
+        "empty",
+        "empty",
+        "empty",
+        "missing",
+        "empty",
+        "missing",
+    ]
+    assert element.checks[4].missing is True
+    assert element.checks[1].missing is False
+
+
 def test_entity_type_filters_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     wall = FakeEntity(101, entity_type="IFCWALL", psets={"Pset_A": {"X": "1"}})
     door = FakeEntity(202, entity_type="IFCDOOR", psets={"Pset_A": {"X": "2"}})

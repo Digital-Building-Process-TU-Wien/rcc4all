@@ -19,6 +19,8 @@ export interface CreateWorkflowRunInput {
   timestamp?: string
   status?: CmsWorkflowRunStatus
   exitCode?: number | null
+  workflowRevisionId?: number | null
+  durationMs?: number | null
   inputRevisionIds?: number[]
   outputRevisionIds?: number[]
 }
@@ -129,6 +131,8 @@ export async function createWorkflowRun(
   const outputIds = Array.from(new Set(input.outputRevisionIds ?? []))
 
   await enforceProjectScopedRevisions(db, projectId, [...inputIds, ...outputIds])
+  if (input.workflowRevisionId)
+    await enforceProjectScopedRevisions(db, projectId, [input.workflowRevisionId])
 
   const now = new Date().toISOString()
   const timestamp = input.timestamp?.trim() || now
@@ -143,6 +147,8 @@ export async function createWorkflowRun(
         projectId,
         status,
         exitCode: input.exitCode ?? null,
+        workflowRevisionId: input.workflowRevisionId ?? null,
+        durationMs: input.durationMs ?? null,
         createdAt: now,
         updatedAt: now,
       })

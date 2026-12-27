@@ -7,7 +7,7 @@
   "categories": [
     "IFC"
   ],
-  "markdownDescription": "Evaluates each input element against the property rules in the comparison table and produces results ready for **BCF Output**.\n\n## Settings\n\nAdd one rule per row in the table (or use **Import CSV** / **Export CSV**):\n\n- **Component** (optional): Limit the rule to an IFC class (e.g. `IFCWALL`). Leaving **Any Element** on any row tests all input elements.\n- **Pset** (optional): PropertySet name; leave as **Any PSET** to search all property sets.\n- **Property** (required): Property name to check.\n- **Condition**: String (`equals`, `not equals`, `contains`, `one of`), numeric (`<`, `\u2264`, `>`, `\u2265`, `between`, `outside`), or boolean (`is true`, `is false`).\n- **Target value**: Expected value (use a dot for decimals, e.g. `0.25`). For **between** / **outside**, set **Min**, **Max**, and inclusivity.\n\n## Inputs & Outputs\n\n- **Elements** (required): Elements to check from **Ifc Element Filter**.\n- **Elements** (output): Structured check results ready for **BCF Output**, alongside **Passed elements**, **Failed elements**, and summary counts.",
+  "markdownDescription": "Evaluates each input element against the property rules in the comparison table and produces results ready for **BCF Output**.\n\n## Settings\n\nAdd one rule per row in the table (or use **Import CSV** / **Export CSV**):\n\n- **Component** (optional): Limit the rule to an IFC class (e.g. `IFCWALL`). Leaving **Any Element** on any row tests all input elements.\n- **Pset** (optional): PropertySet name; leave as **Any PSET** to search all property sets.\n- **Property** (required): Property name to check.\n- **Condition**: String (`equals`, `not equals`, `contains`, `one of`), numeric (`<`, `\u2264`, `>`, `\u2265`, `between`, `outside`), boolean (`is true`, `is false`), or presence (`is filled`, `is empty`, `is present`).\n- **Target value**: Expected value (use a dot for decimals, e.g. `0.25`). For **between** / **outside**, set **Min**, **Max**, and inclusivity.\n\n## Inputs & Outputs\n\n- **Elements** (required): Elements to check from **Ifc Element Filter**.\n- **Elements** (output): Structured check results ready for **BCF Output**, alongside **Passed elements**, **Failed elements**, and summary counts.",
   "locales": {
     "de": {
       "title": "LOI-Check",
@@ -15,7 +15,7 @@
       "categories": [
         "IFC"
       ],
-      "markdownDescription": "Pr\u00fcft jedes Eingabeelement gegen die Eigenschaftsregeln in der Tabelle und erzeugt Ergebnisse, die direkt an **BCF-Ausgabe** weitergegeben werden k\u00f6nnen.\n\n## Einstellungen\n\nF\u00fcgen Sie pro Zeile eine Regel hinzu (oder nutzen Sie **CSV importieren** / **CSV exportieren**):\n\n- **Komponente** (optional): Begrenzt die Regel auf eine IFC-Klasse (z. B. `IFCWALL`). Ist mindestens eine Zeile auf **Beliebiges Element** gesetzt, werden alle Eingabeelemente gepr\u00fcft.\n- **Pset** (optional): Name des PropertySets; **Beliebige PSET** durchsucht alle PropertySets.\n- **Eigenschaft** (erforderlich): Name der zu pr\u00fcfenden Eigenschaft.\n- **Bedingung**: Text (**gleich**, **ungleich**, **enth\u00e4lt**, **einer von**), numerisch (**<**, **\u2264**, **>**, **\u2265**, **zwischen**, **au\u00dferhalb**) oder boolesch (**ist wahr**, **ist falsch**).\n- **Zielwert**: Erwarteter Wert (Dezimalzahlen mit Punkt, z. B. `0.25`). Bei **zwischen** / **au\u00dferhalb** legen Sie **Min**, **Max** und Inklusivit\u00e4t fest.\n\n## Eing\u00e4nge & Ausgaben\n\n- **Elemente** (erforderlich): Zu pr\u00fcfende Elemente aus **Ifc Element Filter**.\n- **Elemente** (Ausgabe): Strukturierte Pr\u00fcfergebnisse f\u00fcr **BCF-Ausgabe**, zus\u00e4tzlich **Bestandene Elemente**, **Fehlgeschlagene Elemente** und Zusammenfassungsz\u00e4hler."
+      "markdownDescription": "Pr\u00fcft jedes Eingabeelement gegen die Eigenschaftsregeln in der Tabelle und erzeugt Ergebnisse, die direkt an **BCF-Ausgabe** weitergegeben werden k\u00f6nnen.\n\n## Einstellungen\n\nF\u00fcgen Sie pro Zeile eine Regel hinzu (oder nutzen Sie **CSV importieren** / **CSV exportieren**):\n\n- **Komponente** (optional): Begrenzt die Regel auf eine IFC-Klasse (z. B. `IFCWALL`). Ist mindestens eine Zeile auf **Beliebiges Element** gesetzt, werden alle Eingabeelemente gepr\u00fcft.\n- **Pset** (optional): Name des PropertySets; **Beliebige PSET** durchsucht alle PropertySets.\n- **Eigenschaft** (erforderlich): Name der zu pr\u00fcfenden Eigenschaft.\n- **Bedingung**: Text (**gleich**, **ungleich**, **enth\u00e4lt**, **einer von**), numerisch (**<**, **\u2264**, **>**, **\u2265**, **zwischen**, **au\u00dferhalb**), boolesch (**ist wahr**, **ist falsch**) oder Vorhandensein (**ist gef\u00fcllt**, **ist leer**, **ist vorhanden**).\n- **Zielwert**: Erwarteter Wert (Dezimalzahlen mit Punkt, z. B. `0.25`). Bei **zwischen** / **au\u00dferhalb** legen Sie **Min**, **Max** und Inklusivit\u00e4t fest.\n\n## Eing\u00e4nge & Ausgaben\n\n- **Elemente** (erforderlich): Zu pr\u00fcfende Elemente aus **Ifc Element Filter**.\n- **Elemente** (Ausgabe): Strukturierte Pr\u00fcfergebnisse f\u00fcr **BCF-Ausgabe**, zus\u00e4tzlich **Bestandene Elemente**, **Fehlgeschlagene Elemente** und Zusammenfassungsz\u00e4hler."
     },
     "en": {
       "title": "LOI-Check",
@@ -23,7 +23,7 @@
       "categories": [
         "IFC"
       ],
-      "markdownDescription": "Evaluates each input element against the property rules in the comparison table and produces results ready for **BCF Output**.\n\n## Settings\n\nAdd one rule per row in the table (or use **Import CSV** / **Export CSV**):\n\n- **Component** (optional): Limit the rule to an IFC class (e.g. `IFCWALL`). Leaving **Any Element** on any row tests all input elements.\n- **Pset** (optional): PropertySet name; leave as **Any PSET** to search all property sets.\n- **Property** (required): Property name to check.\n- **Condition**: String (`equals`, `not equals`, `contains`, `one of`), numeric (`<`, `\u2264`, `>`, `\u2265`, `between`, `outside`), or boolean (`is true`, `is false`).\n- **Target value**: Expected value (use a dot for decimals, e.g. `0.25`). For **between** / **outside**, set **Min**, **Max**, and inclusivity.\n\n## Inputs & Outputs\n\n- **Elements** (required): Elements to check from **Ifc Element Filter**.\n- **Elements** (output): Structured check results ready for **BCF Output**, alongside **Passed elements**, **Failed elements**, and summary counts."
+      "markdownDescription": "Evaluates each input element against the property rules in the comparison table and produces results ready for **BCF Output**.\n\n## Settings\n\nAdd one rule per row in the table (or use **Import CSV** / **Export CSV**):\n\n- **Component** (optional): Limit the rule to an IFC class (e.g. `IFCWALL`). Leaving **Any Element** on any row tests all input elements.\n- **Pset** (optional): PropertySet name; leave as **Any PSET** to search all property sets.\n- **Property** (required): Property name to check.\n- **Condition**: String (`equals`, `not equals`, `contains`, `one of`), numeric (`<`, `\u2264`, `>`, `\u2265`, `between`, `outside`), boolean (`is true`, `is false`), or presence (`is filled`, `is empty`, `is present`).\n- **Target value**: Expected value (use a dot for decimals, e.g. `0.25`). For **between** / **outside**, set **Min**, **Max**, and inclusivity.\n\n## Inputs & Outputs\n\n- **Elements** (required): Elements to check from **Ifc Element Filter**.\n- **Elements** (output): Structured check results ready for **BCF Output**, alongside **Passed elements**, **Failed elements**, and summary counts."
     }
   },
   "properties": {
@@ -67,6 +67,9 @@
                   "one_of",
                   "is_true",
                   "is_false",
+                  "is_filled",
+                  "is_empty",
+                  "is_present",
                   "between",
                   "outside"
                 ],
@@ -186,6 +189,18 @@
                 "title": "Class name",
                 "type": "string"
               },
+              "element_name": {
+                "default": "",
+                "description": "Human-readable IFC element name (Name attribute), when available.",
+                "title": "Element name",
+                "type": "string"
+              },
+              "storey_name": {
+                "default": "",
+                "description": "Containing building storey name, when available.",
+                "title": "Storey name",
+                "type": "string"
+              },
               "failed": {
                 "description": "True if at least one check on this element failed.",
                 "title": "Failed",
@@ -267,6 +282,24 @@
                       "description": "Whether the check passed.",
                       "title": "Passed",
                       "type": "boolean"
+                    },
+                    "value_state": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "present",
+                            "empty",
+                            "missing"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Whether the checked property exists with a non-empty value, exists but is empty, or is missing. None for checks that are not property reads.",
+                      "title": "Value state"
                     },
                     "expected_value_condition": {
                       "default": "",

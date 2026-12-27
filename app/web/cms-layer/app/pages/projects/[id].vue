@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import type {
-  CmsFileEntryDto,
-  CmsFileRevisionDto,
-  CmsFileType,
-  CmsProjectDto,
-  CmsWorkflowRunDto,
-} from '../../../shared/types/cms'
-import { cmsFileTypeSchema } from '../../../shared/schemas/cms'
+import type { CmsFileEntryDto, CmsGroupDto, CmsProjectDto, CmsWorkflowRunDto } from '../../../shared/types/cms'
 
 definePageMeta({
   middleware: ['cms-enabled'],
@@ -18,19 +11,20 @@ const cms = useCms()
 const { t, locale } = useI18n()
 const toast = useToast()
 
-const projectId = computed(() => Number(route.params.id))
+const projectId = computed(() => {
+  const raw = route.params.id
+  const value = Array.isArray(raw) ? raw[0] : raw
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 0
+})
 
 const project = ref<CmsProjectDto | null>(null)
-const fileEntries = ref<CmsFileEntryDto[]>([])
-const workflowRuns = ref<CmsWorkflowRunDto[]>([])
-const isLoading = ref(false)
+const files = ref<CmsFileEntryDto[]>([])
+const runs = ref<CmsWorkflowRunDto[]>([])
+const groups = ref<CmsGroupDto[]>([])
+const isLoading = ref(true)
 const loadError = ref('')
 
-const activeTab = ref<'files' | 'runs'>('files')
-const fileTypeFilter = ref<'ALL' | CmsFileType>('ALL')
-const expandedEntryIds = ref<Set<number>>(new Set())
-
-// Edit project modal
 const editOpen = ref(false)
 const editForm = reactive({
   title: '',
@@ -39,40 +33,10 @@ const editForm = reactive({
 })
 const savingEdit = ref(false)
 const editError = ref('')
+const mutating = ref(false)
+const hardDeleteOpen = ref(false)
 
-// Upload file / revision modal
-const uploadOpen = ref(false)
-const uploadType = ref<CmsFileType>('IFC')
-const uploadEntryKey = ref('')
-const uploadFile = ref<File | null>(null)
-const uploadInputRef = ref<HTMLInputElement | null>(null)
-const uploading = ref(false)
-const uploadError = ref('')
-
-const fileTypeOptions = cmsFileTypeSchema.options.map(value => ({ value, label: value }))
-
-const fileTypeFilterOptions = computed(() => [
-  { value: 'ALL' as const, label: t('projects.allFileTypes') },
-  ...fileTypeOptions,
-])
-
-const canManage = computed(() => Boolean(project.value?.canManage))
-
-const filteredEntries = computed(() => {
-  if (fileTypeFilter.value === 'ALL')
-    return fileEntries.value
-  return fileEntries.value.filter(entry => entry.type === fileTypeFilter.value)
-})
-
-const revisionsById = computed(() => {
-  const map = new Map<number, CmsFileRevisionDto>()
-  for (const entry of fileEntries.value) {
-    for (const rev of entry.revisions ?? []) {
-      map.set(rev.id, rev)
-    }
-  }
-  return map
-})
+const workflowCount = computed(() => files.value.filter(entry => entry.type === 'Workflow JSON').length)
 
 const editorRoute = computed(() => {
   if (!project.value)
@@ -86,87 +50,151 @@ const editorRoute = computed(() => {
   }
 })
 
-function editorRouteForWorkflow(entry: CmsFileEntryDto) {
-  const revisionId = entry.latestRevision?.id ?? entry.revisions?.[0]?.id
-  return {
-    path: '/node-demo',
-    query: {
-      project: String(projectId.value),
-      projectTitle: project.value?.title ?? '',
-      ...(revisionId ? { workflow: String(revisionId) } : {}),
+const editableGroups = computed(() => {
+  const current = project.value
+  const currentUser = cms.user.value
+  return groups.value.filter((group) => {
+    if (current && group.id === current.groupId)
+      return true
+    if (cms.isSuperAdmin.value || group.canManage)
+      return true
+    if (!currentUser)
+      return false
+    return group.users.some(member => member.id === currentUser.id)
+      || group.admins.some(admin => admin.id === currentUser.id)
+  })
+})
+
+const editGroupOptions = computed(() =>
+  editableGroups.value.map(group => ({ value: group.id, label: group.title })),
+)
+
+const tabs = computed(() => {
+  if (!project.value)
+    return []
+  return [
+    {
+      to: `/projects/${project.value.id}/files`,
+      label: `${t('projects.files')} (${files.value.length})`,
+      icon: 'i-lucide-files',
     },
+    {
+      to: `/projects/${project.value.id}/workflows`,
+      label: `${t('projects.workflows')} (${workflowCount.value})`,
+      icon: 'i-lucide-workflow',
+    },
+    {
+      to: `/projects/${project.value.id}/runs`,
+      label: `${t('projects.workflowRuns')} (${runs.value.length})`,
+      icon: 'i-lucide-play-circle',
+    },
+  ]
+})
+
+function isTabActive(path: string): boolean {
+  return route.path === path || route.path.startsWith(`${path}/`)
+}
+
+async function reloadFiles() {
+  if (!projectId.value)
+    return
+  try {
+    files.value = await cms.listProjectFiles(projectId.value)
+  }
+  catch (cause) {
+    toast.add({
+      title: localizedCmsError(cause, t('projects.filesLoadFailed'), t),
+      color: 'error',
+    })
   }
 }
 
-function formatDate(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime()))
-    return value
-  return new Intl.DateTimeFormat(locale.value, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date)
+async function reloadRuns() {
+  if (!projectId.value)
+    return
+  try {
+    runs.value = await cms.listProjectWorkflowRuns(projectId.value)
+  }
+  catch (cause) {
+    toast.add({
+      title: localizedCmsError(cause, t('projects.runsLoadFailed'), t),
+      color: 'error',
+    })
+  }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024)
-    return `${bytes} B`
-  if (bytes < 1024 * 1024)
-    return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+async function reloadProject() {
+  if (!projectId.value)
+    return
+  const loaded = await cms.getProject(projectId.value, { includeDeleted: true })
+  project.value = loaded
 }
 
-function toggleHistory(entryId: number) {
-  const next = new Set(expandedEntryIds.value)
-  if (next.has(entryId))
-    next.delete(entryId)
-  else
-    next.add(entryId)
-  expandedEntryIds.value = next
-}
-
-function runStatusColor(status: CmsWorkflowRunDto['status']): 'success' | 'error' | 'primary' | 'neutral' {
-  if (status === 'completed')
-    return 'success'
-  if (status === 'failed')
-    return 'error'
-  if (status === 'running')
-    return 'primary'
-  return 'neutral'
-}
-
-async function loadAll() {
-  if (!Number.isInteger(projectId.value) || projectId.value <= 0) {
+async function reloadAll() {
+  if (!projectId.value) {
     loadError.value = t('projects.invalidId')
+    isLoading.value = false
     return
   }
-
   isLoading.value = true
   loadError.value = ''
   try {
-    const [loadedProject, loadedFiles, loadedRuns] = await Promise.all([
+    const [loadedProject, loadedFiles, loadedRuns, loadedGroups] = await Promise.all([
       cms.getProject(projectId.value, { includeDeleted: true }),
       cms.listProjectFiles(projectId.value),
       cms.listProjectWorkflowRuns(projectId.value),
+      cms.listGroups().catch(() => []),
     ])
     project.value = loadedProject
-    fileEntries.value = loadedFiles
-    workflowRuns.value = loadedRuns
+    files.value = loadedFiles
+    runs.value = loadedRuns
+    groups.value = loadedGroups
   }
   catch (cause) {
-    loadError.value = getCmsErrorMessage(cause, t('projects.loadFailed'))
+    loadError.value = localizedCmsError(cause, t('projects.loadFailed'), t)
     project.value = null
+    files.value = []
+    runs.value = []
   }
   finally {
     isLoading.value = false
   }
 }
 
-watch([projectId, () => cms.user.value?.id], () => {
-  if (import.meta.server)
-    return
-  void loadAll()
+function setProject(updated: CmsProjectDto) {
+  project.value = updated
+}
+
+provide(PROJECT_WORKSPACE_KEY, {
+  projectId,
+  project,
+  files,
+  runs,
+  groups,
+  isLoading,
+  loadError,
+  reloadAll,
+  reloadFiles,
+  reloadRuns,
+  reloadProject,
+  setProject,
+})
+
+watch(projectId, () => {
+  project.value = null
+  files.value = []
+  runs.value = []
 }, { immediate: true })
+
+watch(
+  [projectId, () => cms.user.value?.id],
+  () => {
+    if (import.meta.server)
+      return
+    void reloadAll()
+  },
+  { immediate: true },
+)
 
 function openEditModal() {
   if (!project.value)
@@ -183,163 +211,143 @@ async function submitEdit() {
     editError.value = t('groups.projectTitleRequired')
     return
   }
-
+  if (!editForm.groupId) {
+    editError.value = t('projects.groupRequired')
+    return
+  }
   savingEdit.value = true
   editError.value = ''
   try {
-    project.value = await cms.updateProject(project.value.id, {
+    const updated = await cms.updateProject(project.value.id, {
       title: editForm.title.trim(),
       description: editForm.description.trim() || null,
       groupId: editForm.groupId,
     })
+    project.value = updated
     editOpen.value = false
     toast.add({ title: t('projects.updatedToast'), color: 'success' })
+    void cms.listGroups().then((loaded) => {
+      groups.value = loaded
+    }).catch(() => {})
   }
   catch (cause) {
-    editError.value = getCmsErrorMessage(cause, t('projects.updateFailed'))
+    editError.value = localizedCmsError(cause, t('projects.updateFailed'), t)
   }
   finally {
     savingEdit.value = false
   }
 }
 
-const isUploadingNewVersion = computed(() => {
-  const key = uploadEntryKey.value.trim()
-  if (!key)
-    return false
-  return fileEntries.value.some(entry => entry.type === uploadType.value && entry.entryKey === key)
-})
-
-function openUploadModal(existingEntry?: CmsFileEntryDto) {
-  uploadType.value = existingEntry?.type ?? 'IFC'
-  uploadEntryKey.value = existingEntry?.entryKey ?? ''
-  uploadFile.value = null
-  uploadError.value = ''
-  uploadOpen.value = true
-}
-
-function triggerFilePicker() {
-  uploadInputRef.value?.click()
-}
-
-function handleFileSelection(event: Event) {
-  const input = event.target as HTMLInputElement
-  const picked = input.files?.[0] ?? null
-  uploadFile.value = picked
-  if (picked && !uploadEntryKey.value.trim()) {
-    uploadEntryKey.value = picked.name
-  }
-}
-
-async function submitUpload() {
-  if (!project.value || !uploadFile.value) {
-    uploadError.value = t('projects.uploadFileRequired')
-    return
-  }
-
-  uploading.value = true
-  uploadError.value = ''
-  try {
-    const result = await cms.uploadProjectFile(project.value.id, {
-      file: uploadFile.value,
-      type: uploadType.value,
-      entryKey: uploadEntryKey.value.trim() || undefined,
-    })
-    uploadOpen.value = false
-    toast.add({
-      title: t('projects.uploadedToast'),
-      description: `${result.entry.entryKey} (Rev ${result.revision.revisionNumber})`,
-      color: 'success',
-    })
-    await loadAll()
-  }
-  catch (cause) {
-    uploadError.value = getCmsErrorMessage(cause, t('projects.uploadFailed'))
-  }
-  finally {
-    uploading.value = false
-  }
-}
-
 async function handleSoftDelete() {
   if (!project.value)
     return
+  mutating.value = true
   try {
     project.value = await cms.softDeleteProject(project.value.id)
     toast.add({ title: t('projects.movedToTrashToast'), color: 'success' })
   }
   catch (cause) {
-    toast.add({ title: getCmsErrorMessage(cause, t('projects.deleteFailed')), color: 'error' })
+    toast.add({ title: localizedCmsError(cause, t('projects.deleteFailed'), t), color: 'error' })
+  }
+  finally {
+    mutating.value = false
   }
 }
 
 async function handleRestore() {
   if (!project.value)
     return
+  mutating.value = true
   try {
     project.value = await cms.restoreProject(project.value.id)
     toast.add({ title: t('projects.restoredToast'), color: 'success' })
   }
   catch (cause) {
-    toast.add({ title: getCmsErrorMessage(cause, t('projects.restoreFailed')), color: 'error' })
+    toast.add({ title: localizedCmsError(cause, t('projects.restoreFailed'), t), color: 'error' })
+  }
+  finally {
+    mutating.value = false
   }
 }
-
-const hardDeleteOpen = ref(false)
-const deletingPermanently = ref(false)
 
 async function handleHardDelete() {
   if (!project.value)
     return
-  deletingPermanently.value = true
+  mutating.value = true
   try {
     await cms.hardDeleteProject(project.value.id)
     hardDeleteOpen.value = false
     toast.add({ title: t('projects.permanentlyDeletedToast'), color: 'success' })
-    await router.push('/projects')
+    await router.push('/workspaces')
   }
   catch (cause) {
-    toast.add({ title: getCmsErrorMessage(cause, t('projects.deleteFailed')), color: 'error' })
+    toast.add({ title: localizedCmsError(cause, t('projects.deleteFailed'), t), color: 'error' })
   }
   finally {
-    deletingPermanently.value = false
+    mutating.value = false
   }
+}
+
+function formatDate(value: string): string {
+  return formatCmsDate(value, locale.value)
 }
 </script>
 
 <template>
-  <div class="space-y-8">
+  <div class="space-y-6">
     <div>
       <UButton
-        to="/projects"
+        to="/workspaces"
         color="neutral"
         variant="ghost"
         size="sm"
         icon="i-lucide-arrow-left"
-        :label="t('projects.backToProjects')"
+        :label="t('projects.backToWorkspaces')"
       />
     </div>
 
-    <div v-if="isLoading" class="flex items-center gap-2 py-8 text-sm text-muted">
+    <div v-if="isLoading" class="flex items-center gap-2 py-10 text-sm text-muted">
       <UIcon name="i-lucide-loader" class="size-4 animate-spin" />
       {{ t('workflowFiles.loading') }}
     </div>
 
-    <UAlert v-else-if="loadError" color="error" variant="subtle" :title="loadError" />
+    <UAlert v-else-if="loadError" color="error" variant="subtle" :title="loadError">
+      <template #actions>
+        <UButton
+          v-if="projectId"
+          size="xs"
+          color="error"
+          variant="ghost"
+          icon="i-lucide-refresh-cw"
+          :label="t('workflowFiles.retry')"
+          @click="reloadAll"
+        />
+        <UButton
+          to="/workspaces"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-folders"
+          :label="t('projects.backToWorkspaces')"
+        />
+      </template>
+    </UAlert>
 
     <template v-else-if="project">
       <UCard>
         <div class="flex flex-wrap items-start justify-between gap-4">
-          <div class="space-y-2">
+          <div class="min-w-0 space-y-2">
             <div class="flex flex-wrap items-center gap-2">
-              <UBadge color="neutral" variant="subtle" size="xs">
-                {{ project.groupTitle || `#${project.groupId}` }}
-              </UBadge>
-              <UBadge v-if="project.deletedAt" color="warning" variant="subtle" size="xs">
+              <NuxtLink :to="{ path: '/workspaces', query: { group: String(project.groupId), tab: 'projects' } }">
+                <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-folder" class="cursor-pointer hover:bg-elevated">
+                  {{ project.groupTitle || `#${project.groupId}` }}
+                </UBadge>
+              </NuxtLink>
+              <UBadge v-if="project.deletedAt" color="warning" variant="subtle" size="sm">
                 {{ t('projects.inTrashBadge') }}
               </UBadge>
             </div>
-            <h1 class="text-3xl font-semibold text-highlighted">
+            <h1 class="break-words text-3xl font-semibold text-highlighted">
               {{ project.title }}
             </h1>
             <p class="max-w-2xl text-sm text-toned">
@@ -348,6 +356,13 @@ async function handleHardDelete() {
             <p class="text-xs text-muted">
               {{ t('projects.lastUpdated') }}: {{ formatDate(project.updatedAt) }}
             </p>
+            <UAlert
+              v-if="project.deletedAt"
+              color="warning"
+              variant="subtle"
+              :title="t('projects.inTrashAlertTitle')"
+              :description="t('projects.inTrashAlertDescription')"
+            />
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -358,8 +373,9 @@ async function handleHardDelete() {
               icon="i-lucide-workflow"
               :label="t('projects.openInEditor')"
             />
-            <template v-if="canManage">
+            <template v-if="project.canManage">
               <UButton
+                v-if="!project.deletedAt"
                 color="neutral"
                 variant="outline"
                 icon="i-lucide-pencil"
@@ -372,6 +388,7 @@ async function handleHardDelete() {
                 variant="soft"
                 icon="i-lucide-trash-2"
                 :label="t('projects.moveToTrash')"
+                :loading="mutating"
                 @click="handleSoftDelete"
               />
               <template v-else>
@@ -380,6 +397,7 @@ async function handleHardDelete() {
                   variant="soft"
                   icon="i-lucide-rotate-ccw"
                   :label="t('projects.restore')"
+                  :loading="mutating"
                   @click="handleRestore"
                 />
                 <UButton
@@ -396,218 +414,42 @@ async function handleHardDelete() {
         </div>
       </UCard>
 
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap gap-2">
-          <UButton
-            size="sm"
-            icon="i-lucide-files"
-            :color="activeTab === 'files' ? 'primary' : 'neutral'"
-            :variant="activeTab === 'files' ? 'solid' : 'outline'"
-            :label="`${t('projects.files')} (${fileEntries.length})`"
-            @click="activeTab = 'files'"
-          />
-          <UButton
-            size="sm"
-            icon="i-lucide-play-circle"
-            :color="activeTab === 'runs' ? 'primary' : 'neutral'"
-            :variant="activeTab === 'runs' ? 'solid' : 'outline'"
-            :label="`${t('projects.workflowRuns')} (${workflowRuns.length})`"
-            @click="activeTab = 'runs'"
-          />
-        </div>
-
-        <div v-if="activeTab === 'files'" class="flex flex-wrap items-center gap-2">
-          <USelect
-            v-model="fileTypeFilter"
-            :items="fileTypeFilterOptions"
-            value-key="value"
-            label-key="label"
-            size="sm"
-            class="w-44"
-          />
-          <UButton
-            v-if="canManage && !project.deletedAt"
-            size="sm"
-            color="primary"
-            icon="i-lucide-upload"
-            :label="t('projects.upload')"
-            @click="openUploadModal()"
-          />
-        </div>
-      </div>
-
-      <section v-if="activeTab === 'files'" class="space-y-3">
-        <UCard v-if="!filteredEntries.length">
-          <p class="py-8 text-center text-sm text-muted">
-            {{ t('projects.noFilesYet') }}
-          </p>
-        </UCard>
-
-        <UCard
-          v-for="entry in filteredEntries"
-          :key="entry.id"
+      <nav class="flex flex-wrap gap-2 border-b border-default pb-2" :aria-label="t('projects.projectSections')">
+        <NuxtLink
+          v-for="tab in tabs"
+          :key="tab.to"
+          :to="tab.to"
+          class="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
+          :class="isTabActive(tab.to)
+            ? 'bg-primary/10 text-primary'
+            : 'text-toned hover:bg-elevated hover:text-highlighted'"
         >
-          <div class="space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="min-w-0 space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <UBadge color="primary" variant="subtle" size="xs">
-                    {{ entry.type }}
-                  </UBadge>
-                  <h3 class="truncate text-base font-semibold text-highlighted">
-                    {{ entry.entryKey }}
-                  </h3>
-                  <UBadge v-if="entry.latestRevision" color="neutral" variant="outline" size="xs">
-                    Rev {{ entry.latestRevision.revisionNumber }}
-                  </UBadge>
-                </div>
-                <p v-if="entry.latestRevision" class="text-xs text-muted">
-                  {{ entry.latestRevision.filename }} · {{ formatBytes(entry.latestRevision.filesize) }}
-                  · {{ formatDate(entry.latestRevision.createdAt) }}
-                </p>
-              </div>
+          <UIcon :name="tab.icon" class="size-4" />
+          {{ tab.label }}
+        </NuxtLink>
+      </nav>
 
-              <div class="flex flex-wrap items-center gap-2">
-                <UButton
-                  v-if="entry.type === 'Workflow JSON' && !project.deletedAt"
-                  :to="editorRouteForWorkflow(entry)"
-                  color="primary"
-                  variant="soft"
-                  size="xs"
-                  icon="i-lucide-workflow"
-                  :label="t('projects.openInEditor')"
-                />
-                <UButton
-                  v-if="entry.latestRevision"
-                  :to="cms.getFileRevisionDownloadUrl(entry.latestRevision.id)"
-                  external
-                  target="_blank"
-                  color="neutral"
-                  variant="outline"
-                  size="xs"
-                  icon="i-lucide-download"
-                  :label="t('projects.download')"
-                />
-                <UButton
-                  v-if="canManage && !project.deletedAt"
-                  color="neutral"
-                  variant="outline"
-                  size="xs"
-                  icon="i-lucide-upload"
-                  :label="t('projects.newVersion')"
-                  @click="openUploadModal(entry)"
-                />
-                <UButton
-                  v-if="(entry.revisions?.length ?? 0) > 1"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :icon="expandedEntryIds.has(entry.id) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-                  :label="t('projects.historyCount', { count: entry.revisions?.length ?? 0 })"
-                  @click="toggleHistory(entry.id)"
-                />
-              </div>
-            </div>
-
-            <div
-              v-if="expandedEntryIds.has(entry.id) && entry.revisions?.length"
-              class="space-y-1.5 border-t border-default pt-3"
-            >
-              <div
-                v-for="rev in entry.revisions"
-                :key="rev.id"
-                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-default bg-elevated/40 px-3 py-2 text-xs"
-              >
-                <div class="flex flex-wrap items-center gap-2">
-                  <UBadge color="neutral" variant="soft" size="xs">
-                    Rev {{ rev.revisionNumber }}
-                  </UBadge>
-                  <span class="font-medium text-default">{{ rev.filename }}</span>
-                  <span class="text-muted">{{ formatBytes(rev.filesize) }}</span>
-                  <span class="font-mono text-muted">{{ rev.sha256.slice(0, 12) }}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="text-muted">{{ formatDate(rev.createdAt) }}</span>
-                  <UButton
-                    :to="cms.getFileRevisionDownloadUrl(rev.id)"
-                    external
-                    target="_blank"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-download"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        </UCard>
-      </section>
-
-      <section v-else class="space-y-3">
-        <UCard v-if="!workflowRuns.length">
-          <p class="py-8 text-center text-sm text-muted">
-            {{ t('projects.noWorkflowRunsYet') }}
-          </p>
-        </UCard>
-
-        <UCard
-          v-for="run in workflowRuns"
-          :key="run.id"
-        >
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="space-y-1.5">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-base font-semibold text-highlighted">
-                  {{ run.name }}
-                </h3>
-                <UBadge :color="runStatusColor(run.status)" variant="subtle" size="xs">
-                  {{ t(`projects.runStatus.${run.status}`) }}
-                </UBadge>
-                <UBadge v-if="run.exitCode !== null" color="neutral" variant="outline" size="xs">
-                  {{ t('execution.exitCode', { code: run.exitCode }) }}
-                </UBadge>
-              </div>
-              <p class="text-xs text-muted">
-                {{ formatDate(run.timestamp) }}
-              </p>
-
-              <div v-if="run.inputRevisionIds.length || run.outputRevisionIds.length" class="flex flex-wrap gap-2 pt-1">
-                <a
-                  v-for="revId in run.inputRevisionIds"
-                  :key="`in-${revId}`"
-                  :href="cms.getFileRevisionDownloadUrl(revId)"
-                  target="_blank"
-                  class="inline-flex items-center gap-1 rounded-md border border-default bg-elevated px-2 py-0.5 text-xs text-default hover:border-primary/40"
-                >
-                  <UIcon name="i-lucide-arrow-right-circle" class="size-3 text-muted" />
-                  {{ revisionsById.get(revId)?.filename ?? `Rev #${revId}` }}
-                </a>
-                <a
-                  v-for="revId in run.outputRevisionIds"
-                  :key="`out-${revId}`"
-                  :href="cms.getFileRevisionDownloadUrl(revId)"
-                  target="_blank"
-                  class="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 text-xs text-primary hover:bg-primary/10"
-                >
-                  <UIcon name="i-lucide-file-output" class="size-3" />
-                  {{ revisionsById.get(revId)?.filename ?? `Rev #${revId}` }}
-                </a>
-              </div>
-            </div>
-          </div>
-        </UCard>
-      </section>
+      <NuxtPage />
     </template>
 
     <UModal
       v-model:open="editOpen"
       :title="t('projects.editProject')"
+      :description="t('projects.editModalDescription')"
     >
       <template #body>
         <form class="space-y-4" @submit.prevent="submitEdit">
           <UFormField :label="t('groups.projectTitleLabel')">
-            <UInput v-model="editForm.title" class="w-full" />
+            <UInput v-model="editForm.title" class="w-full" autofocus />
+          </UFormField>
+          <UFormField :label="t('projects.groupLabel')" :help="t('projects.moveProjectHint')">
+            <USelect
+              v-model="editForm.groupId"
+              :items="editGroupOptions"
+              value-key="value"
+              label-key="label"
+              class="w-full"
+            />
           </UFormField>
           <UFormField :label="t('groups.projectDescriptionLabel')">
             <UTextarea v-model="editForm.description" class="w-full" />
@@ -617,64 +459,12 @@ async function handleHardDelete() {
       </template>
       <template #footer="{ close }">
         <UButton color="neutral" variant="outline" :label="t('groups.cancel')" @click="close" />
-        <UButton color="primary" :label="t('groups.save')" :loading="savingEdit" @click="submitEdit" />
-      </template>
-    </UModal>
-
-    <UModal
-      v-model:open="uploadOpen"
-      :title="isUploadingNewVersion ? t('projects.newVersion') : t('projects.upload')"
-      :description="t('projects.uploadModalDescription')"
-    >
-      <template #body>
-        <form class="space-y-4" @submit.prevent="submitUpload">
-          <UFormField :label="t('projects.fileTypeLabel')">
-            <USelect
-              v-model="uploadType"
-              :items="fileTypeOptions"
-              value-key="value"
-              label-key="label"
-              class="w-full"
-            />
-          </UFormField>
-
-          <UFormField :label="t('projects.entryKeyLabel')" :help="t('projects.entryKeyHint')">
-            <UInput v-model="uploadEntryKey" class="w-full" />
-          </UFormField>
-
-          <UFormField :label="t('projects.chooseFileLabel')">
-            <input
-              ref="uploadInputRef"
-              type="file"
-              class="hidden"
-              @change="handleFileSelection"
-            >
-            <div class="flex items-center gap-2">
-              <UButton
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-folder-open"
-                :label="t('projects.chooseFileButton')"
-                @click="triggerFilePicker"
-              />
-              <span class="truncate text-sm text-muted">
-                {{ uploadFile?.name || t('projects.noFileChosen') }}
-              </span>
-            </div>
-          </UFormField>
-
-          <UAlert v-if="uploadError" color="error" variant="subtle" :title="uploadError" />
-        </form>
-      </template>
-      <template #footer="{ close }">
-        <UButton color="neutral" variant="outline" :label="t('groups.cancel')" @click="close" />
         <UButton
           color="primary"
-          icon="i-lucide-upload"
-          :label="t('projects.upload')"
-          :loading="uploading"
-          :disabled="!uploadFile"
-          @click="submitUpload"
+          :label="t('groups.save')"
+          :loading="savingEdit"
+          :disabled="!editForm.title.trim() || !editForm.groupId"
+          @click="submitEdit"
         />
       </template>
     </UModal>
@@ -698,7 +488,7 @@ async function handleHardDelete() {
           color="error"
           icon="i-lucide-trash-2"
           :label="t('projects.permanentDelete')"
-          :loading="deletingPermanently"
+          :loading="mutating"
           @click="handleHardDelete"
         />
       </template>

@@ -122,7 +122,7 @@ async function confirmDelete() {
     }
   }
   catch (cause) {
-    errorMessage.value = getCmsErrorMessage(cause, t('groups.deleteFailed'))
+    errorMessage.value = localizedCmsError(cause, t('groups.deleteFailed'), t)
   }
   finally {
     deleting.value = false

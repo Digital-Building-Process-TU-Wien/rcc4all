@@ -270,16 +270,31 @@ describe('CMS Versioned File Storage & Workflow Runs', () => {
       name: 'Baseline Check',
       status: 'completed',
       exitCode: 0,
+      workflowRevisionId: memberOutput.revision.id,
+      durationMs: 1234,
       inputRevisionIds: [memberInput.revision.id],
       outputRevisionIds: [memberOutput.revision.id],
     })
     assert.equal(run.name, 'Baseline Check')
+    assert.equal(run.workflowRevisionId, memberOutput.revision.id)
+    assert.equal(run.durationMs, 1234)
     assert.deepEqual(run.inputRevisionIds, [memberInput.revision.id])
     assert.deepEqual(run.outputRevisionIds, [memberOutput.revision.id])
 
     const listed = await listProjectWorkflowRuns(handle.db, memberUser, memberProjectId)
     assert.equal(listed.length, 1)
     assert.equal(listed[0]?.id, run.id)
+    assert.equal(listed[0]?.workflowRevisionId, memberOutput.revision.id)
+    assert.equal(listed[0]?.durationMs, 1234)
+
+    // A workflow revision from another project is rejected (400)
+    await expectCmsError(
+      () => createWorkflowRun(handle.db, memberUser, memberProjectId, {
+        name: 'Cross-project workflow',
+        workflowRevisionId: otherProjectFile.revision.id,
+      }),
+      400,
+    )
 
     // Cross-project input revision is rejected (400)
     await expectCmsError(

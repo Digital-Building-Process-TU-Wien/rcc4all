@@ -139,7 +139,7 @@ async function confirmMove() {
     emit('moved', moved)
   }
   catch (cause) {
-    errorMessage.value = getCmsErrorMessage(cause, t('groups.moveFailed'))
+    errorMessage.value = localizedCmsError(cause, t('groups.moveFailed'), t)
   }
   finally {
     moving.value = false

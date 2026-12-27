@@ -25,6 +25,8 @@ import it stay free of the BCF dependency.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
 from rcc4all_runner.nodes.base import NodeModel
@@ -71,6 +73,14 @@ class HarmonizedCheckResult(NodeModel):
         title="Passed",
         description="Whether the check passed.",
     )
+    value_state: Literal["present", "empty", "missing"] | None = Field(
+        default=None,
+        title="Value state",
+        description=(
+            "Whether the checked property exists with a non-empty value, exists "
+            "but is empty, or is missing. None for checks that are not property reads."
+        ),
+    )
     expected_value_condition: str = Field(
         default="",
         title="Expected value condition",
@@ -101,6 +111,16 @@ class HarmonizedElement(NodeModel):
     class_name: str = Field(
         title="Class name",
         description="IFC entity class (e.g. IFCWALL) or 'unknown' for missing entities.",
+    )
+    element_name: str = Field(
+        default="",
+        title="Element name",
+        description="Human-readable IFC element name (Name attribute), when available.",
+    )
+    storey_name: str = Field(
+        default="",
+        title="Storey name",
+        description="Containing building storey name, when available.",
     )
     failed: bool = Field(
         title="Failed",

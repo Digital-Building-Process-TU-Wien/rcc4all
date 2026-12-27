@@ -2,9 +2,20 @@ import type { CmsDb } from '../server/db'
 import type { CmsGroupRecord, CmsProjectRecord, CmsUserRecord } from '../server/db/schema'
 import type { CmsRole } from '../shared/types/cms'
 import process from 'node:process'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { createCmsDb } from '../server/db'
-import { groupMemberships, groups, projects, users } from '../server/db/schema'
+import {
+  fileEntries,
+  fileRevisions,
+  groupMemberships,
+  groups,
+  projects,
+  sessions,
+  users,
+  workflowRunFiles,
+  workflowRuns,
+  workflowTemplates,
+} from '../server/db/schema'
 import { hashPassword, normalizeEmail } from '../server/utils/auth'
 import { getCmsDbUrl } from '../server/utils/config'
 
@@ -14,8 +25,24 @@ async function ensureUser(
 ): Promise<CmsUserRecord> {
   const email = normalizeEmail(args.email)
   const existing = await db.select().from(users).where(eq(users.email, email)).limit(1)
-  if (existing[0])
-    return existing[0]
+  if (existing[0]) {
+    const current = existing[0]
+    const rolesMatch = current.roles.length === args.roles.length
+      && args.roles.every(role => current.roles.includes(role))
+    if (!rolesMatch || current.name !== args.name) {
+      const [updated] = await db
+        .update(users)
+        .set({
+          name: args.name,
+          roles: args.roles,
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(users.id, current.id))
+        .returning()
+      return updated ?? current
+    }
+    return current
+  }
 
   const now = new Date().toISOString()
   const [created] = await db
@@ -109,19 +136,35 @@ async function ensureProject(
   return created!
 }
 
-export async function seedCmsDatabase(db: CmsDb): Promise<void> {
-  const superAdmin = await ensureUser(db, {
+async function resetCmsDatabase(db: CmsDb): Promise<void> {
+  await db.delete(workflowRunFiles)
+  await db.delete(workflowRuns)
+  await db.delete(workflowTemplates)
+  await db.delete(fileRevisions)
+  await db.delete(fileEntries)
+  await db.delete(projects)
+  await db.delete(groupMemberships)
+  await db.delete(groups)
+  await db.delete(sessions)
+  await db.delete(users)
+}
+
+export async function seedCmsDatabase(db: CmsDb, options: { reset?: boolean } = {}): Promise<void> {
+  if (options.reset)
+    await resetCmsDatabase(db)
+
+  await ensureUser(db, {
     name: 'Super Admin',
     email: 'super@test.com',
     password: '1234',
     roles: ['super-admin'],
   })
 
-  await ensureUser(db, {
+  const demoAdmin = await ensureUser(db, {
     name: 'Demo Admin',
     email: 'admin@test.com',
     password: '1234',
-    roles: ['super-admin'],
+    roles: ['group-admin'],
   })
 
   const groupAdmin = await ensureUser(db, {
@@ -138,58 +181,67 @@ export async function seedCmsDatabase(db: CmsDb): Promise<void> {
     roles: ['user'],
   })
 
+  // Super-admins have implicit access to all groups and must not be listed as
+  // explicit members. Clean up stale memberships from older seeds as well.
+  const allUserRows = await db.select({ id: users.id, roles: users.roles }).from(users)
+  const superAdminIds = allUserRows
+    .filter(user => user.roles.includes('super-admin'))
+    .map(user => user.id)
+  if (superAdminIds.length > 0) {
+    await db
+      .delete(groupMemberships)
+      .where(inArray(groupMemberships.userId, superAdminIds))
+  }
+
   const testGroup = await ensureGroup(db, {
     title: 'test',
-    adminIds: [superAdmin.id, groupAdmin.id],
-    userIds: [superAdmin.id],
+    adminIds: [demoAdmin.id, groupAdmin.id],
   })
 
   const testSubA = await ensureGroup(db, {
     title: 'test-sub-a',
     parentId: testGroup.id,
-    adminIds: [superAdmin.id],
-    userIds: [superAdmin.id, groupUser.id],
+    userIds: [groupUser.id],
   })
 
   await ensureGroup(db, {
     title: 'test-sub-a-child',
     parentId: testSubA.id,
-    adminIds: [superAdmin.id],
-    userIds: [superAdmin.id],
+    userIds: [groupUser.id],
   })
 
   await ensureGroup(db, {
     title: 'test-sub-b',
     parentId: testGroup.id,
-    adminIds: [superAdmin.id],
-    userIds: [superAdmin.id],
   })
 
   const publicGroup = await ensureGroup(db, {
     title: 'public',
+    adminIds: [demoAdmin.id],
   })
 
   await ensureProject(db, {
     title: 'Public Seed Project',
     description: 'Public test project seeded for development.',
     groupId: publicGroup.id,
-    creatorId: superAdmin.id,
+    creatorId: demoAdmin.id,
   })
 
   await ensureProject(db, {
     title: 'Private Seed Project',
     description: 'Private subgroup project seeded for development.',
     groupId: testSubA.id,
-    creatorId: superAdmin.id,
+    creatorId: groupAdmin.id,
   })
 }
 
 async function main(): Promise<void> {
   const url = getCmsDbUrl()
+  const reset = process.argv.includes('--reset')
   const handle = await createCmsDb(url)
   try {
-    await seedCmsDatabase(handle.db)
-    process.stdout.write(`Seeded CMS database at ${url}\n`)
+    await seedCmsDatabase(handle.db, { reset })
+    process.stdout.write(`${reset ? 'Reset and seeded' : 'Seeded'} CMS database at ${url}\n`)
   }
   finally {
     handle.close()

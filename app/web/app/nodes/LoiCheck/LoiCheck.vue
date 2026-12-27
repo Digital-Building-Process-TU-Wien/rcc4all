@@ -21,6 +21,45 @@ const node = useScopedNode<LoiCheckNode>(props.node.id)
 const { t } = useI18n()
 const csvInput = ref<HTMLInputElement | null>(null)
 const csvMessage = ref('')
+const selectedPreset = ref<string | undefined>(undefined)
+
+const presetOptions = computed(() => [
+  { value: 'required', label: t('node.loiCheck.presetRequired') },
+  { value: 'min', label: t('node.loiCheck.presetMin') },
+  { value: 'allowed', label: t('node.loiCheck.presetAllowed') },
+])
+
+function emptyRow(): ComparisonRow {
+  return {
+    entity_type: '',
+    property_set: '',
+    property_name: '',
+    condition: 'equals',
+    expected_value: '',
+    allowed_values: [''],
+    range_min: '',
+    range_max: '',
+    inclusive_min: true,
+    inclusive_max: true,
+  }
+}
+
+function applyPreset(value: string | undefined) {
+  if (!value)
+    return
+  const row = emptyRow()
+  if (value === 'required') {
+    row.condition = 'is_filled'
+  }
+  else if (value === 'min') {
+    row.condition = 'ge'
+  }
+  else if (value === 'allowed') {
+    row.condition = 'one_of'
+  }
+  node.value.data.settings!.rows!.push(row)
+  selectedPreset.value = undefined
+}
 
 const { data: filterIndex, error: filterIndexError, pending: filterIndexPending } = useFetch<IfcFilterIndex>(
   '/list/ifc-4.3-filter-index.json',
@@ -132,18 +171,7 @@ function hasTargetSuggestions(row: ComparisonRow): boolean {
 }
 
 function addRow() {
-  node.value.data.settings!.rows!.push({
-    entity_type: '',
-    property_set: '',
-    property_name: '',
-    condition: 'equals',
-    expected_value: '',
-    allowed_values: [''],
-    range_min: '',
-    range_max: '',
-    inclusive_min: true,
-    inclusive_max: true,
-  })
+  node.value.data.settings!.rows!.push(emptyRow())
 }
 
 function ensureValueEditSlot(row: ComparisonRow) {
@@ -225,8 +253,8 @@ async function importCsv(event: Event) {
       </p>
     </div>
 
-    <div class="overflow-hidden rounded-lg border border-slate-200 bg-white">
-      <div class="grid grid-cols-[1.5fr_1.5fr_1.8fr_1.5fr_1.4fr_2.5rem_2.5rem] gap-px bg-slate-200 text-xs font-semibold uppercase tracking-tight text-slate-600">
+    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <div class="grid min-w-160 grid-cols-[1.5fr_1.5fr_1.8fr_1.5fr_1.4fr_2.5rem_2.5rem] gap-px bg-slate-200 text-xs font-semibold uppercase tracking-tight text-slate-600">
         <div class="bg-slate-100 px-2 py-2">
           {{ t('node.loiCheck.componentHeader') }}
         </div>
@@ -259,7 +287,7 @@ async function importCsv(event: Event) {
         <div
           v-for="(row, index) in rows"
           :key="index"
-          class="grid grid-cols-[1.5fr_1.5fr_1.8fr_1.5fr_1.4fr_2.5rem_2.5rem] gap-px border-t border-slate-200 bg-slate-200"
+          class="grid min-w-160 grid-cols-[1.5fr_1.5fr_1.8fr_1.5fr_1.4fr_2.5rem_2.5rem] gap-px border-t border-slate-200 bg-slate-200"
         >
           <div class="bg-white p-1">
             <input
@@ -476,6 +504,16 @@ async function importCsv(event: Event) {
       >
         {{ t('node.property.addRow') }}
       </button>
+      <USelect
+        v-model="selectedPreset"
+        :items="presetOptions"
+        value-key="value"
+        label-key="label"
+        :placeholder="t('node.loiCheck.presetPlaceholder')"
+        size="sm"
+        class="w-48"
+        @update:model-value="applyPreset"
+      />
       <button
         type="button"
         class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
