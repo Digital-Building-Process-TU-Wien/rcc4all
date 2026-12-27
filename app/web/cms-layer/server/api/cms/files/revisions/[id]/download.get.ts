@@ -1,7 +1,7 @@
 import { getCmsDb } from '../../../../../db'
 import { getAccessibleFileRevision } from '../../../../../services/files'
 import { getCmsRequestUser } from '../../../../../utils/auth'
-import { handleCmsRouteError, parsePositiveIntParam } from '../../../../../utils/errors'
+import { CmsServiceError, handleCmsRouteError, parsePositiveIntParam } from '../../../../../utils/errors'
 import { openCmsFileReadStream } from '../../../../../utils/storage'
 
 const DOUBLE_QUOTE_RE = /"/g
@@ -13,9 +13,21 @@ export default defineEventHandler(async (event) => {
     const revisionId = parsePositiveIntParam(event, 'id')
     const { revision } = await getAccessibleFileRevision(db, actor, revisionId)
 
-    const stream = await openCmsFileReadStream(revision.storagePath)
+    let stream
+    try {
+      stream = await openCmsFileReadStream(revision.storagePath)
+    }
+    catch (cause: unknown) {
+      if (cause && typeof cause === 'object' && 'code' in cause && cause.code === 'ENOENT') {
+        throw new CmsServiceError(404, 'File content not found on storage')
+      }
+      throw cause
+    }
+
     setHeader(event, 'Content-Type', revision.mimeType || 'application/octet-stream')
     setHeader(event, 'Content-Length', revision.filesize)
+    setHeader(event, 'X-Content-Type-Options', 'nosniff')
+    setHeader(event, 'Content-Security-Policy', 'default-src \'none\'; sandbox')
     setHeader(
       event,
       'Content-Disposition',

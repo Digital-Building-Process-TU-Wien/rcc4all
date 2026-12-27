@@ -16,6 +16,7 @@ const scryptAsync = promisify(scrypt)
 export const CMS_SESSION_COOKIE = 'rcc4all_cms_session'
 const SCRYPT_KEY_LENGTH = 64
 const HASH_PREFIX = 'scrypt'
+const DUMMY_PASSWORD_HASH = `${HASH_PREFIX}$${'00'.repeat(16)}$${'00'.repeat(SCRYPT_KEY_LENGTH)}`
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
@@ -33,11 +34,14 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     return false
 
   const [, salt, expectedHex] = parts
-  if (!salt || !expectedHex)
+  if (!salt || !expectedHex || expectedHex.length !== SCRYPT_KEY_LENGTH * 2)
     return false
 
   const expected = Buffer.from(expectedHex, 'hex')
-  const actual = (await scryptAsync(password, salt, expected.length)) as Buffer
+  if (expected.length !== SCRYPT_KEY_LENGTH)
+    return false
+
+  const actual = (await scryptAsync(password, salt, SCRYPT_KEY_LENGTH)) as Buffer
   if (actual.length !== expected.length)
     return false
 
@@ -119,6 +123,10 @@ export async function revokeSession(
   await db.delete(sessions).where(eq(sessions.id, hashSessionToken(rawToken)))
 }
 
+export async function revokeUserSessions(db: CmsDb, userId: number): Promise<void> {
+  await db.delete(sessions).where(eq(sessions.userId, userId))
+}
+
 export async function authenticateCredentials(
   db: CmsDb,
   email: string,
@@ -132,8 +140,10 @@ export async function authenticateCredentials(
     .limit(1)
 
   const user = found[0]
-  if (!user)
+  if (!user) {
+    await verifyPassword(password, DUMMY_PASSWORD_HASH)
     return null
+  }
 
   const valid = await verifyPassword(password, user.passwordHash)
   return valid ? user : null

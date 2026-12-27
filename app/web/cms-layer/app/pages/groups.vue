@@ -231,7 +231,9 @@ async function loadAll(preferredGroupId?: number | null) {
 watch(
   () => cms.user.value?.id,
   () => {
-    loadAll()
+    if (import.meta.server)
+      return
+    void loadAll()
   },
   { immediate: true },
 )
@@ -239,7 +241,9 @@ watch(
 watch(
   () => activeGroup.value?.id,
   () => {
-    loadProjectsForActiveGroup()
+    if (import.meta.server)
+      return
+    void loadProjectsForActiveGroup()
   },
   { immediate: true },
 )

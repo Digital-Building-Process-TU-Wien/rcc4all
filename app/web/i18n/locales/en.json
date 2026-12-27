@@ -418,6 +418,15 @@
     "deleteFailed": "Could not delete project.",
     "restoreFailed": "Could not restore project.",
     "createModalDescription": "Create a new project inside one of your accessible groups.",
+    "groupRequired": "Select a group for the new project.",
+    "titleLabel": "Project title",
+    "titlePlaceholder": "e.g. Building Permit Check 2026",
+    "runStatus": {
+      "pending": "Pending",
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed"
+    },
     "groupLabel": "Group",
     "formValidationError": "Enter a project title and select a group.",
     "backToProjects": "Back to projects",
@@ -826,7 +835,7 @@
     },
     "idsChecker": {
       "title": "IDS Checker Node",
-      "description": "Select an IDS specification file from your project, local folder, or computer.",
+      "description": "Select an IDS specification file from your project or local folder.",
       "selectedFile": {
         "label": "Selected IDS file",
         "placeholder": "No file selected",

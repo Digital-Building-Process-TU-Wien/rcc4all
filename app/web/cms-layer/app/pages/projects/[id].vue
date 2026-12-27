@@ -163,7 +163,9 @@ async function loadAll() {
 }
 
 watch([projectId, () => cms.user.value?.id], () => {
-  loadAll()
+  if (import.meta.server)
+    return
+  void loadAll()
 }, { immediate: true })
 
 function openEditModal() {
@@ -560,7 +562,7 @@ async function handleHardDelete() {
                   {{ run.name }}
                 </h3>
                 <UBadge :color="runStatusColor(run.status)" variant="subtle" size="xs">
-                  {{ run.status }}
+                  {{ t(`projects.runStatus.${run.status}`) }}
                 </UBadge>
                 <UBadge v-if="run.exitCode !== null" color="neutral" variant="outline" size="xs">
                   {{ t('execution.exitCode', { code: run.exitCode }) }}

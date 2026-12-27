@@ -418,6 +418,15 @@
     "deleteFailed": "Projekt konnte nicht gelöscht werden.",
     "restoreFailed": "Projekt konnte nicht wiederhergestellt werden.",
     "createModalDescription": "Ein neues Projekt in einer Ihrer verfügbaren Gruppen anlegen.",
+    "groupRequired": "Wählen Sie eine Gruppe für das neue Projekt aus.",
+    "titleLabel": "Projekttitel",
+    "titlePlaceholder": "z. B. Baubewilligungsprüfung 2026",
+    "runStatus": {
+      "pending": "Ausstehend",
+      "running": "Läuft",
+      "completed": "Abgeschlossen",
+      "failed": "Fehlgeschlagen"
+    },
     "groupLabel": "Gruppe",
     "formValidationError": "Geben Sie einen Projekttitel ein und wählen Sie eine Gruppe.",
     "backToProjects": "Zurück zu Projekten",
@@ -826,7 +835,7 @@
     },
     "idsChecker": {
       "title": "IDS Checker Node",
-      "description": "Wählen Sie eine IDS-Spezifikationsdatei aus Ihrem Projekt, dem lokalen Ordner oder von Ihrem Computer aus.",
+      "description": "Wählen Sie eine IDS-Spezifikationsdatei aus Ihrem Projekt oder dem lokalen Ordner aus.",
       "selectedFile": {
         "label": "Ausgewählte IDS-Datei",
         "placeholder": "Keine Datei ausgewählt",

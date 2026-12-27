@@ -11,6 +11,7 @@ import { isWorkflowPayload } from '#shared/types/workflow-files'
 import { resolveRelativeIn } from '#shared/utils/dev-paths'
 import { getCmsDb } from '../../../cms-layer/server/db'
 import { getCmsRequestUser } from '../../../cms-layer/server/utils/auth'
+import { isCmsServiceError } from '../../../cms-layer/server/utils/errors'
 import {
   recordCmsWorkflowRun,
   stageCmsWorkflowFile,
@@ -19,10 +20,13 @@ import { parsePositiveInt } from '../../../cms-layer/shared/utils/cms-refs'
 import { DEV_FILES_DIRECTORY, isLocalFilesEnabled } from '../../utils/dev-files'
 import {
   extractWorkflowFileReferences,
+  normalizeWorkflowForWorkdir,
   stageLocalDevFile,
 } from '../../utils/workflow-workdir'
 
 const TIMESTAMP_SEPARATOR_RE = /[:.]/g
+const RUNNER_TIMEOUT_MS = 10 * 60 * 1000
+const MAX_OUTPUT_CHARS = 50 * 1024 * 1024
 
 function parseExecutionMeta(raw: unknown): WorkflowExecutionMeta {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
@@ -87,10 +91,12 @@ export default defineEventHandler(async (event) => {
   const stagedRevisionIds: number[] = []
   let cmsDb: CmsDb | null = null
   let cmsActor: CmsUserRecord | null = null
+  let normalizedWorkflow: WorkflowPayload
 
   try {
     await mkdir(workdir, { recursive: true })
-    const references = extractWorkflowFileReferences(parsed.workflow)
+    normalizedWorkflow = normalizeWorkflowForWorkdir(parsed.workflow, workdir)
+    const references = extractWorkflowFileReferences(normalizedWorkflow)
 
     if (!useLocalDevDir) {
       cmsDb = await getCmsDb()
@@ -129,10 +135,19 @@ export default defineEventHandler(async (event) => {
     if (!useLocalDevDir) {
       await rm(workdir, { recursive: true, force: true }).catch(() => {})
     }
-    const message = cause instanceof Error ? cause.message : 'Failed to prepare workflow run directory'
+    if (isCmsServiceError(cause)) {
+      throw createError({
+        statusCode: cause.statusCode,
+        statusMessage: cause.message,
+      })
+    }
+    const isClientInputError = cause instanceof Error && (
+      cause.message.startsWith('Invalid ')
+      || cause.message.startsWith('Workflow file ')
+    )
     throw createError({
-      statusCode: 400,
-      statusMessage: message,
+      statusCode: isClientInputError ? 400 : 500,
+      statusMessage: isClientInputError ? cause.message : 'Failed to prepare workflow run directory',
     })
   }
 
@@ -140,7 +155,7 @@ export default defineEventHandler(async (event) => {
   const resultsPath = join(workdir, resultsFilename)
 
   try {
-    await writeFile(workflowPath, JSON.stringify(parsed.workflow, null, 2), 'utf-8')
+    await writeFile(workflowPath, JSON.stringify(normalizedWorkflow, null, 2), 'utf-8')
   }
   catch (cause: unknown) {
     if (!useLocalDevDir) {
@@ -178,22 +193,44 @@ export default defineEventHandler(async (event) => {
 
   let stdoutData = ''
   let stderrData = ''
+  let timedOut = false
+
+  const timeoutHandle = setTimeout(() => {
+    if (finished)
+      return
+    timedOut = true
+    runner.kill()
+  }, RUNNER_TIMEOUT_MS)
+
+  stream.on('close', () => {
+    if (finished || stream.writableEnded)
+      return
+    clearTimeout(timeoutHandle)
+    finished = true
+    runner.kill()
+    void cleanupWorkdir()
+  })
 
   runner.stdout.on('data', (data) => {
     const chunk = data.toString()
-    stdoutData += chunk
+    if (stdoutData.length < MAX_OUTPUT_CHARS) {
+      stdoutData += chunk.slice(0, MAX_OUTPUT_CHARS - stdoutData.length)
+    }
     sendEvent('stdout', { chunk, timestamp: Date.now() })
   })
 
   runner.stderr.on('data', (data) => {
     const chunk = data.toString()
-    stderrData += chunk
+    if (stderrData.length < MAX_OUTPUT_CHARS) {
+      stderrData += chunk.slice(0, MAX_OUTPUT_CHARS - stderrData.length)
+    }
     sendEvent('stderr', { chunk, timestamp: Date.now() })
   })
 
   runner.on('error', async (error) => {
     if (finished)
       return
+    clearTimeout(timeoutHandle)
     finished = true
     sendEvent('error', {
       message: 'Failed to start runner process',
@@ -208,7 +245,12 @@ export default defineEventHandler(async (event) => {
   runner.on('close', async (code) => {
     if (finished)
       return
+    clearTimeout(timeoutHandle)
     finished = true
+
+    if (timedOut) {
+      stderrData = `${stderrData}\nWorkflow execution timed out after ${RUNNER_TIMEOUT_MS / 1000}s`.trim()
+    }
 
     let results: unknown
     let parseError: string | null = null

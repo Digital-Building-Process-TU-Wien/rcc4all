@@ -118,7 +118,9 @@ async function loadData() {
 }
 
 watch([() => cms.user.value?.id, showDeleted], () => {
-  loadData()
+  if (import.meta.server)
+    return
+  void loadData()
 }, { immediate: true })
 
 function openCreateModal() {

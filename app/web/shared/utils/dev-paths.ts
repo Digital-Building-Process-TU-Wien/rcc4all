@@ -3,7 +3,7 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path'
 import { toPosixPath } from './posix-paths'
 
 const PARENT_SEGMENT_RE = /[/\\]/
-const LEADING_SLASH_RE = /^\/+/
+const LEADING_SLASH_RE = /^[/\\]/
 const DRIVE_LETTER_RE = /^[a-z]:[\\/]/i
 
 export interface ResolvedPath {
@@ -17,19 +17,28 @@ function escapesRoot(root: string, absolutePath: string): boolean {
 }
 
 /**
- * Resolve a user-supplied path against `root`, refusing anything that would end up
- * outside of it (absolute paths, `..` segments, NUL bytes). `null` means rejected.
+ * Resolve a user-supplied relative path against `root`, refusing anything that would
+ * escape or resolve to `root` itself (absolute paths, drive letters, `..` segments,
+ * NUL bytes, or empty/`.`). `null` means rejected.
  */
 export function resolveRelativeIn(root: string, rawPath: string): ResolvedPath | null {
   if (rawPath.includes('\0'))
     return null
 
-  const relativePath = toPosixPath(rawPath.trim()).replace(LEADING_SLASH_RE, '')
+  const trimmed = rawPath.trim()
+  if (!trimmed || LEADING_SLASH_RE.test(trimmed) || DRIVE_LETTER_RE.test(trimmed) || isAbsolute(trimmed))
+    return null
+
+  const relativePath = toPosixPath(trimmed)
   const absolute = resolve(root, relativePath)
   if (escapesRoot(root, absolute))
     return null
 
-  return { absolute, relative: toPosixPath(relative(root, absolute)) }
+  const rel = toPosixPath(relative(root, absolute))
+  if (!rel || rel === '.')
+    return null
+
+  return { absolute, relative: rel }
 }
 
 function isPortableRelativePath(value: string): boolean {

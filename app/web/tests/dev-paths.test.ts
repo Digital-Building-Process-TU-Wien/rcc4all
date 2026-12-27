@@ -27,6 +27,11 @@ test('resolveRelativeIn accepts paths inside the root and rejects traversal', ()
   assert.equal(resolveRelativeIn(root, '../.env.secret'), null)
   assert.equal(resolveRelativeIn(root, 'workflow/../../.env.secret'), null)
   assert.equal(resolveRelativeIn(root, 'workflow/\0checks.json'), null)
+  assert.equal(resolveRelativeIn(root, '/etc/passwd'), null)
+  assert.equal(resolveRelativeIn(root, '\\windows\\system32'), null)
+  assert.equal(resolveRelativeIn(root, 'C:\\secret.ifc'), null)
+  assert.equal(resolveRelativeIn(root, '.'), null)
+  assert.equal(resolveRelativeIn(root, ''), null)
 })
 
 test('model paths round-trip through a workflow file', () => {

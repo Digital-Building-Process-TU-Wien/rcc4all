@@ -118,6 +118,11 @@ async function hydrateGroups(
   const adminGroupSet = new Set(
     actor && !actorIsSuper ? await getAdminGroupIds(db, actor.id) : [],
   )
+  const directMemberGroupSet = new Set(
+    actor && !actorIsSuper
+      ? allMemberships.filter(m => m.userId === actor.id).map(m => m.groupId)
+      : [],
+  )
 
   const targetSet = new Set(targetGroupIds)
 
@@ -174,13 +179,17 @@ async function hydrateGroups(
   return allGroups
     .filter(group => targetSet.has(group.id))
     .map((group): CmsGroupDto => {
-      // Never expose user PII (emails, names, roles) to unauthenticated callers.
-      const adminUsers = actor
+      // Only expose member/admin PII when the actor is a super-admin, administers
+      // this group, or is a direct member (never solely via 'public' read access).
+      const canSeeMembers = Boolean(
+        actor && (actorIsSuper || adminGroupSet.has(group.id) || directMemberGroupSet.has(group.id)),
+      )
+      const adminUsers = canSeeMembers
         ? (directAdminsByGroupId.get(group.id) ?? [])
             .map(id => userById.get(id))
             .filter((item): item is CmsUserDto => Boolean(item))
         : []
-      const memberUsers = actor
+      const memberUsers = canSeeMembers
         ? (directUsersByGroupId.get(group.id) ?? [])
             .map(id => userById.get(id))
             .filter((item): item is CmsUserDto => Boolean(item))
@@ -193,7 +202,7 @@ async function hydrateGroups(
         depth: computeDepth(group.id),
         admins: adminUsers,
         users: memberUsers,
-        inheritedAdmins: actor ? computeInheritedAdmins(group.id) : [],
+        inheritedAdmins: canSeeMembers ? computeInheritedAdmins(group.id) : [],
         canManage: actorIsSuper || adminGroupSet.has(group.id),
         subgroupCount: subgroupCountById.get(group.id) ?? 0,
         projectCount: projectCountByGroupId.get(group.id) ?? 0,
@@ -345,6 +354,15 @@ export async function updateGroup(
       throw new CmsServiceError(400, 'A group cannot be its own parent')
     }
 
+    if (existing.parentId === null) {
+      if (!isSuperAdmin(actor)) {
+        throw new CmsServiceError(403, 'Only super-admins can move root groups')
+      }
+    }
+    else if (!(await canManageGroup(db, actor, existing.parentId))) {
+      throw new CmsServiceError(403, 'You cannot detach a subgroup from an unmanaged parent')
+    }
+
     if (nextParentId === null) {
       if (!isSuperAdmin(actor)) {
         throw new CmsServiceError(403, 'Only super-admins can promote a group to root level')
@@ -413,6 +431,11 @@ export async function deleteGroup(
     throw new CmsServiceError(404, 'Group not found')
   }
 
+  const existing = found[0]
+  if (existing.parentId === null && !isSuperAdmin(actor)) {
+    throw new CmsServiceError(403, 'Only super-admins can delete root groups')
+  }
+
   if (!(await canManageGroup(db, actor, groupId))) {
     throw new CmsServiceError(403, 'You are not allowed to delete this group')
   }
@@ -433,7 +456,16 @@ export async function deleteGroup(
     )
   }
 
-  await db.delete(groups).where(eq(groups.id, groupId))
+  try {
+    await db.delete(groups).where(eq(groups.id, groupId))
+  }
+  catch (cause: unknown) {
+    const msg = cause instanceof Error ? cause.message : String(cause)
+    if (msg.includes('FOREIGN KEY')) {
+      throw new CmsServiceError(409, 'Group cannot be deleted while it still contains subgroups or projects')
+    }
+    throw cause
+  }
   return { id: groupId }
 }
 
@@ -632,6 +664,28 @@ export async function removeGroupMember(
         eq(groupMemberships.role, role),
       ),
     )
+
+  if (role === 'admin') {
+    const remainingAdmins = await db
+      .select({ groupId: groupMemberships.groupId })
+      .from(groupMemberships)
+      .where(and(eq(groupMemberships.userId, userId), eq(groupMemberships.role, 'admin')))
+      .limit(1)
+    if (remainingAdmins.length === 0) {
+      const targetRows = await db.select().from(users).where(eq(users.id, userId)).limit(1)
+      const target = targetRows[0]
+      if (target && target.roles.includes('group-admin') && !target.roles.includes('super-admin')) {
+        const nextRoles = target.roles.filter(r => r !== 'group-admin')
+        await db
+          .update(users)
+          .set({
+            roles: nextRoles.length > 0 ? nextRoles : ['user'],
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(users.id, userId))
+      }
+    }
+  }
 
   const [dto] = await hydrateGroups(db, actor, [groupId])
   if (!dto) {

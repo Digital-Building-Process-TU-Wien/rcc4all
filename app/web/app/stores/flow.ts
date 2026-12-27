@@ -538,7 +538,12 @@ export const useFlowStore = defineStore('flow', () => {
   }
 
   function setCmsProject(project: { id: number, title?: string } | null) {
+    const previousId = cmsProject.value?.id ?? null
+    const nextId = project?.id ?? null
     cmsProject.value = project
+    if (previousId !== nextId) {
+      cmsRevisionIds.value = {}
+    }
   }
 
   function setExecutionMeta(meta: WorkflowExecutionMeta | null) {
@@ -587,15 +592,22 @@ export const useFlowStore = defineStore('flow', () => {
    * unassigns its file and leaves the empty placeholder in place.
    */
   function removeFile(slug: string) {
+    const removed = files.value.find(entry => entry.slug === slug)
+    const removedPath = removed?.path ?? ''
+
     if (slug === 'main') {
-      const mainEntry = files.value.find(entry => entry.slug === 'main')
-      if (mainEntry) {
-        mainEntry.path = ''
-        mainEntry.hash = ''
+      if (removed) {
+        removed.path = ''
+        removed.hash = ''
       }
-      return
     }
-    files.value = files.value.filter(entry => entry.slug !== slug)
+    else {
+      files.value = files.value.filter(entry => entry.slug !== slug)
+    }
+
+    if (removedPath && !files.value.some(entry => entry.path === removedPath)) {
+      clearCmsRevisionId(removedPath)
+    }
   }
 
   /**

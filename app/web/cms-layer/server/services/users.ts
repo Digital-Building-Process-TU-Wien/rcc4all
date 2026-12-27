@@ -14,6 +14,7 @@ import {
 import {
   hashPassword,
   normalizeEmail,
+  revokeUserSessions,
   toUserDto,
   verifyPassword,
 } from '../utils/auth'
@@ -94,7 +95,8 @@ export async function createUser(
   }
 
   const actorIsSuper = isSuperAdmin(actor)
-  const actorIsGroupAdmin = isGroupAdmin(actor)
+  const actorAdminGroupIds = actorIsSuper ? [] : await getAdminGroupIds(db, actor.id)
+  const actorIsGroupAdmin = isGroupAdmin(actor) && actorAdminGroupIds.length > 0
   if (!actorIsSuper && !actorIsGroupAdmin) {
     throw new CmsServiceError(403, 'You are not allowed to create users')
   }
@@ -115,11 +117,8 @@ export async function createUser(
       throw new CmsServiceError(404, 'Group not found')
     }
 
-    if (!actorIsSuper) {
-      const adminGroupIds = await getAdminGroupIds(db, actor.id)
-      if (!adminGroupIds.includes(input.groupId)) {
-        throw new CmsServiceError(403, 'You cannot assign users to this group')
-      }
+    if (!actorIsSuper && !actorAdminGroupIds.includes(input.groupId)) {
+      throw new CmsServiceError(403, 'You cannot assign users to this group')
     }
 
     if (input.membershipRole === 'admin' && !roles.includes('super-admin') && !roles.includes('group-admin')) {
@@ -172,6 +171,7 @@ export async function updateUser(
   actor: CmsUserRecord | null,
   targetUserId: number,
   input: UpdateUserInput,
+  options: { allowSelfPassword?: boolean } = {},
 ): Promise<CmsUserDto> {
   if (!actor) {
     throw new CmsServiceError(401, 'Authentication required')
@@ -184,10 +184,15 @@ export async function updateUser(
   }
 
   const actorIsSuper = isSuperAdmin(actor)
-  const actorIsGroupAdmin = isGroupAdmin(actor)
+  const actorAdminGroupIds = actorIsSuper ? [] : await getAdminGroupIds(db, actor.id)
+  const actorIsGroupAdmin = isGroupAdmin(actor) && actorAdminGroupIds.length > 0
   const isSelf = actor.id === target.id
 
   if (!actorIsSuper) {
+    if (isSelf && input.password !== undefined && !options.allowSelfPassword) {
+      throw new CmsServiceError(403, 'Use the account endpoint with your current password to change your own password')
+    }
+
     if (!isSelf) {
       if (!actorIsGroupAdmin) {
         throw new CmsServiceError(403, 'You are not allowed to update other users')
@@ -195,11 +200,8 @@ export async function updateUser(
       if (isSuperAdmin(target) || isGroupAdmin(target)) {
         throw new CmsServiceError(403, 'Group admins cannot update privileged users')
       }
-      const [adminGroupIds, targetGroupIds] = await Promise.all([
-        getAdminGroupIds(db, actor.id),
-        getUserMembershipGroupIds(db, target.id),
-      ])
-      const adminGroupSet = new Set(adminGroupIds)
+      const targetGroupIds = await getUserMembershipGroupIds(db, target.id)
+      const adminGroupSet = new Set(actorAdminGroupIds)
       if (targetGroupIds.length === 0 || !targetGroupIds.some(id => adminGroupSet.has(id))) {
         throw new CmsServiceError(403, 'You can only update users in groups you administer')
       }
@@ -263,6 +265,7 @@ export async function updateUser(
     updates.passwordHash = await hashPassword(input.password)
   }
 
+  const rolesChanged = input.roles !== undefined && !rolesEqual(dedupeRoles(input.roles), target.roles)
   if (input.roles !== undefined) {
     updates.roles = dedupeRoles(input.roles)
   }
@@ -275,6 +278,10 @@ export async function updateUser(
 
   if (!updated) {
     throw new CmsServiceError(500, 'Failed to update user')
+  }
+
+  if (updates.passwordHash !== undefined || rolesChanged) {
+    await revokeUserSessions(db, target.id)
   }
 
   return toUserDto(updated)
@@ -333,5 +340,5 @@ export async function updateOwnAccount(
     name: input.name,
     email: input.email,
     password: input.newPassword,
-  })
+  }, { allowSelfPassword: true })
 }

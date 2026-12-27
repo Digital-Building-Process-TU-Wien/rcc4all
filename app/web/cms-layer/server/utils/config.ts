@@ -1,14 +1,22 @@
 import { resolve } from 'node:path'
 import process from 'node:process'
 
+function parseBooleanFlag(value: unknown): boolean {
+  if (value === true)
+    return true
+  if (typeof value === 'string')
+    return value.trim().toLowerCase() === 'true'
+  return false
+}
+
 /**
  * Runtime CMS feature flag driven by Nuxt's `runtimeConfig.public.cmsEnabled`
  * (`NUXT_PUBLIC_CMS_ENABLED=true|false`, defaults to `false`).
  */
 export function isCmsEnabled(): boolean {
   return typeof useRuntimeConfig === 'function'
-    ? Boolean(useRuntimeConfig().public.cmsEnabled)
-    : process.env.NUXT_PUBLIC_CMS_ENABLED === 'true'
+    ? parseBooleanFlag(useRuntimeConfig().public.cmsEnabled)
+    : parseBooleanFlag(process.env.NUXT_PUBLIC_CMS_ENABLED)
 }
 
 export function shouldBlockCmsRequest(path: string, enabled: boolean): boolean {

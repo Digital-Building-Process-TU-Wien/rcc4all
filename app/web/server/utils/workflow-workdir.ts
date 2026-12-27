@@ -1,8 +1,11 @@
 import type { WorkflowPayload } from '../../shared/types/workflow-files'
-import { copyFile, link, mkdir, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { resolveRelativeIn } from '../../shared/utils/dev-paths'
 import { DEV_FILES_DIRECTORY } from './dev-files'
+
+const PATH_SEPARATOR_RE = /[/\\]/
 
 export interface WorkflowFileReference {
   /** Plain relative path stored in workflow JSON (`files[].path` or `ids_file`). */
@@ -83,9 +86,95 @@ export function extractWorkflowFileReferences(workflow: WorkflowPayload): Workfl
   return refs
 }
 
+function normalizeNodeSettings(
+  nodes: unknown[],
+  workdir: string,
+): unknown[] {
+  return nodes.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry))
+      return entry
+
+    const node = { ...(entry as Record<string, unknown>) }
+
+    if (node.settings && typeof node.settings === 'object' && !Array.isArray(node.settings)) {
+      const settings = { ...(node.settings as Record<string, unknown>) }
+
+      if (node.type === 'ids_checker' && typeof settings.ids_file === 'string' && settings.ids_file.trim()) {
+        const resolved = resolveRelativeIn(workdir, settings.ids_file)
+        if (!resolved) {
+          throw new Error(`Invalid workflow file path: ${settings.ids_file}`)
+        }
+        settings.ids_file = resolved.relative
+      }
+
+      if (typeof settings.output_filename === 'string' && settings.output_filename.trim()) {
+        const outputName = settings.output_filename.trim()
+        if (
+          outputName.includes('\0')
+          || PATH_SEPARATOR_RE.test(outputName)
+          || outputName === '.'
+          || outputName === '..'
+        ) {
+          throw new Error(`Invalid output filename: ${outputName}`)
+        }
+        settings.output_filename = outputName
+      }
+
+      node.settings = settings
+    }
+
+    if (node.subworkflow && typeof node.subworkflow === 'object' && !Array.isArray(node.subworkflow)) {
+      const sub = { ...(node.subworkflow as Record<string, unknown>) }
+      if (Array.isArray(sub.nodes)) {
+        sub.nodes = normalizeNodeSettings(sub.nodes, workdir)
+      }
+      node.subworkflow = sub
+    }
+
+    return node
+  })
+}
+
 /**
- * Stages a source file into `<workdir>/<relativeDest>` using hardlink when
- * possible (instant, zero extra disk space) with a `copyFile` fallback.
+ * Returns a copy of `workflow` with all file references normalized to safe
+ * workdir-relative paths and validates that node output filenames stay flat
+ * within the workdir.
+ */
+export function normalizeWorkflowForWorkdir(
+  workflow: WorkflowPayload,
+  workdir: string,
+): WorkflowPayload {
+  const normalizedFiles = Array.isArray(workflow.files)
+    ? workflow.files.map((entry) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry))
+          return entry
+        const file = { ...(entry as Record<string, unknown>) }
+        if (typeof file.path === 'string' && file.path.trim()) {
+          const resolved = resolveRelativeIn(workdir, file.path)
+          if (!resolved) {
+            throw new Error(`Invalid workflow file path: ${file.path}`)
+          }
+          file.path = resolved.relative
+        }
+        return file
+      })
+    : workflow.files
+
+  const normalizedNodes = Array.isArray(workflow.nodes)
+    ? normalizeNodeSettings(workflow.nodes, workdir)
+    : workflow.nodes
+
+  return {
+    ...workflow,
+    ...(normalizedFiles !== undefined ? { files: normalizedFiles } : {}),
+    ...(normalizedNodes !== undefined ? { nodes: normalizedNodes } : {}),
+  }
+}
+
+/**
+ * Stages a source file into `<workdir>/<relativeDest>` using copy-on-write
+ * reflink when supported (falling back to regular copy) so staged workdir files
+ * never share a writable inode with immutable CMS storage.
  */
 export async function stageFileIntoWorkdir(
   sourceAbsolutePath: string,
@@ -102,12 +191,7 @@ export async function stageFileIntoWorkdir(
   }
 
   await mkdir(dirname(resolved.absolute), { recursive: true })
-  try {
-    await link(sourceAbsolutePath, resolved.absolute)
-  }
-  catch {
-    await copyFile(sourceAbsolutePath, resolved.absolute)
-  }
+  await copyFile(sourceAbsolutePath, resolved.absolute, constants.COPYFILE_FICLONE)
 
   return resolved.absolute
 }

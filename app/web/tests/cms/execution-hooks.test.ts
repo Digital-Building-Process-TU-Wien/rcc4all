@@ -23,6 +23,7 @@ import {
 import { parsePositiveInt } from '../../cms-layer/shared/utils/cms-refs'
 import {
   extractWorkflowFileReferences,
+  normalizeWorkflowForWorkdir,
   stageLocalDevFile,
 } from '../../server/utils/workflow-workdir'
 
@@ -389,5 +390,34 @@ describe('Workflow Workdir Staging & CMS Run Recording', () => {
       { db: handle.db, actor: outsiderUser, uploadDir },
     )
     assert.equal((await listProjectWorkflowRuns(handle.db, memberUser, projectId)).length, 1)
+  })
+
+  it('normalizes workflow paths, rejects traversal/output escapes, and isolates staged CMS files from overwrites', async () => {
+    const runDir = join(tempRoot, 'run-isolation')
+    await mkdir(runDir, { recursive: true })
+
+    assert.throws(
+      () => normalizeWorkflowForWorkdir({ files: [{ slug: 'main', path: '/etc/passwd' }], nodes: [], edges: [] }, runDir),
+      /Invalid workflow file path/i,
+    )
+    assert.throws(
+      () => normalizeWorkflowForWorkdir({ files: [], nodes: [{ id: 'b', type: 'bcf_output', settings: { output_filename: '../evil.bcf' } }], edges: [] }, runDir),
+      /Invalid output filename/i,
+    )
+
+    await stageCmsWorkflowFile(
+      { path: 'building.ifc', kind: 'model' },
+      { workdir: runDir, projectId, db: handle.db, actor: memberUser, uploadDir },
+    )
+    // Simulate a node overwriting the staged file inside workdir; CMS storage must stay intact.
+    await writeFile(join(runDir, 'building.ifc'), 'CORRUPTED-BY-RUN', 'utf-8')
+
+    const runDirVerify = join(tempRoot, 'run-isolation-verify')
+    await mkdir(runDirVerify, { recursive: true })
+    await stageCmsWorkflowFile(
+      { path: 'building.ifc', kind: 'model' },
+      { workdir: runDirVerify, projectId, db: handle.db, actor: memberUser, uploadDir },
+    )
+    assert.equal(await readFile(join(runDirVerify, 'building.ifc'), 'utf-8'), 'ISO-10303-21;V2')
   })
 })

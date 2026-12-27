@@ -1,8 +1,10 @@
 import { cmsFileTypeSchema, uploadWorkflowJsonSchema } from '../../../../../shared/schemas/cms'
 import { getCmsDb } from '../../../../db'
-import { uploadProjectFile } from '../../../../services/files'
+import { MAX_CMS_UPLOAD_BYTES, uploadProjectFile } from '../../../../services/files'
 import { requireCmsRequestUser } from '../../../../utils/auth'
 import { CmsServiceError, handleCmsRouteError, parsePositiveIntParam } from '../../../../utils/errors'
+
+const MULTIPART_OVERHEAD_BYTES = 1024 * 1024
 
 function ensureJsonFilename(name: string): string {
   return name.toLowerCase().endsWith('.json') ? name : `${name}.json`
@@ -16,6 +18,11 @@ export default defineEventHandler(async (event) => {
     const contentType = (getHeader(event, 'content-type') ?? '').toLowerCase()
 
     if (contentType.includes('multipart/form-data')) {
+      const contentLength = Number(getHeader(event, 'content-length') ?? 0)
+      if (Number.isFinite(contentLength) && contentLength > MAX_CMS_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES) {
+        throw new CmsServiceError(413, 'Uploaded file exceeds maximum allowed size')
+      }
+
       const parts = await readMultipartFormData(event)
       if (!parts || parts.length === 0) {
         throw new CmsServiceError(400, 'Multipart form data with a file is required')
@@ -35,7 +42,13 @@ export default defineEventHandler(async (event) => {
 
       let meta: Record<string, unknown> | null = null
       if (metaPart?.data?.byteLength) {
-        const parsedMeta: unknown = JSON.parse(metaPart.data.toString('utf-8'))
+        let parsedMeta: unknown
+        try {
+          parsedMeta = JSON.parse(metaPart.data.toString('utf-8'))
+        }
+        catch {
+          throw new CmsServiceError(400, 'Invalid JSON in upload metadata')
+        }
         if (parsedMeta && typeof parsedMeta === 'object' && !Array.isArray(parsedMeta)) {
           meta = parsedMeta as Record<string, unknown>
         }

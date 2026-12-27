@@ -1,7 +1,7 @@
 import type { ReadStream } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { resolveRelativeIn } from '../../../shared/utils/dev-paths'
 import { sanitizeUploadFilename } from '../../shared/utils/cms-refs'
@@ -62,4 +62,9 @@ export async function resolveCmsFilePath(
 export async function removeCmsFile(relativePath: string, uploadDir?: string): Promise<void> {
   const absolute = resolveSafePath(relativePath, uploadDir)
   await unlink(absolute).catch(() => {})
+}
+
+export async function removeCmsProjectDir(projectId: number, uploadDir?: string): Promise<void> {
+  const absolute = resolveSafePath(`projects/${projectId}`, uploadDir)
+  await rm(absolute, { recursive: true, force: true }).catch(() => {})
 }

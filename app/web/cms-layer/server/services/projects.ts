@@ -11,6 +11,7 @@ import {
   isSuperAdmin,
 } from '../utils/access'
 import { CmsServiceError } from '../utils/errors'
+import { removeCmsProjectDir } from '../utils/storage'
 
 function toProjectDto(
   project: CmsProjectRecord,
@@ -80,6 +81,7 @@ export async function assertProjectWriteAccess(
   actor: CmsUserRecord | null,
   projectId: number,
   forbiddenMessage = 'You are not allowed to modify this project',
+  options: { allowDeleted?: boolean } = {},
 ): Promise<CmsProjectRecord> {
   if (!actor) {
     throw new CmsServiceError(401, 'Authentication required')
@@ -93,6 +95,10 @@ export async function assertProjectWriteAccess(
 
   if (!(await canManageProject(db, actor, project))) {
     throw new CmsServiceError(403, forbiddenMessage)
+  }
+
+  if (project.deletedAt && !options.allowDeleted) {
+    throw new CmsServiceError(409, 'Deleted projects must be restored before modification')
   }
 
   return project
@@ -312,7 +318,13 @@ export async function restoreProject(
   actor: CmsUserRecord | null,
   projectId: number,
 ): Promise<CmsProjectDto> {
-  await assertProjectWriteAccess(db, actor, projectId, 'You are not allowed to restore this project')
+  await assertProjectWriteAccess(
+    db,
+    actor,
+    projectId,
+    'You are not allowed to restore this project',
+    { allowDeleted: true },
+  )
 
   const [updated] = await db
     .update(projects)
@@ -341,5 +353,6 @@ export async function hardDeleteProject(
   }
 
   await db.delete(projects).where(eq(projects.id, projectId))
+  await removeCmsProjectDir(projectId)
   return { id: projectId }
 }

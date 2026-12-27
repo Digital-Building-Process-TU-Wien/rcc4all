@@ -72,10 +72,18 @@ async function refresh() {
   }
 }
 
-watch(() => store.cmsProject?.id, refresh, { immediate: true })
+watch(() => store.cmsProject?.id, () => {
+  if (import.meta.server)
+    return
+  void refresh()
+}, { immediate: true })
 
 function clearSelection() {
+  const previous = node.value.data.settings?.ids_file
   node.value.data.settings!.ids_file = ''
+  if (previous) {
+    store.clearCmsRevisionId(previous)
+  }
 }
 
 function isFileSelected(file: EditorFileItem): boolean {

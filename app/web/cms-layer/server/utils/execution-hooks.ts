@@ -203,15 +203,15 @@ export async function recordCmsWorkflowRun(
 
   // Persist any runner-generated artifacts (e.g. IDS HTML/JSON/BCF reports, generated IFCs)
   // from the ephemeral workdir so nothing vanishes when the workdir is cleaned up.
-  const ignoredNames = new Set<string>([
+  const ignoredTopLevel = new Set<string>([
     basename(payload.workflowPath),
     basename(payload.resultsPath),
-    ...payload.stagedPaths.map(item => basename(item)),
+    ...payload.stagedPaths.filter(item => !item.includes('/')),
   ])
   try {
     const entries = await readdir(payload.outputDir, { withFileTypes: true })
     for (const entry of entries) {
-      if (!entry.isFile() || ignoredNames.has(entry.name))
+      if (!entry.isFile() || ignoredTopLevel.has(entry.name))
         continue
       const data = await readFile(join(payload.outputDir, entry.name))
       if (data.byteLength === 0)

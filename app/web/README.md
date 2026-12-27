@@ -6,11 +6,11 @@ This is the web frontend for RCC4All, built with [Nuxt 4](https://nuxt.com/) and
 
 The frontend provides the main user interface for the RCC4All platform, enabling collaboration across contracting authorities. Its central capability is a **visual scripting editor** where checking nodes are composed into reusable templates. From this authoring step, an execution plan JSON is produced and sent to the checking rule runner.
 
-The web frontend also includes an optional, self-contained Nuxt CMS layer in [cms-layer/](./cms-layer) (disabled by default via `NUXT_PUBLIC_CMS_ENABLED=false`). When enabled, it adds:
+The web frontend also includes an optional Nuxt CMS layer in [cms-layer/](./cms-layer) (disabled by default via `NUXT_PUBLIC_CMS_ENABLED=false`). When enabled, it adds:
 - Hierarchical groups (up to depth 5) with inherited admins, subgroup moving, and safe move-and-delete flows
 - Invite-only authentication (`scrypt` + HTTP-only DB sessions) and user management
 - Group-scoped projects, immutable versioned file revisions, and recorded workflow runs
-- Pluggable project file and workflow providers in the node editor alongside local `.dev-files` and browser uploads
+- Project-scoped file and workflow storage in the node editor (mutually exclusive with local `.dev-files` mode; browser `.json` import/download works in both modes)
 
 ## Getting Started
 
@@ -53,7 +53,7 @@ The saved file is the runner payload (`{ files, nodes, edges }`) plus each node'
 
 ### Optional Nuxt CMS Layer (`cms-layer/`)
 
-All CMS pages, components, Nitro REST APIs, Drizzle SQLite schema, auth, file storage, and node-editor providers live inside [cms-layer/](./cms-layer) and are loaded via `extends` in [nuxt.config.ts](./nuxt.config.ts):
+All CMS pages, components, Nitro REST APIs, Drizzle SQLite schema, auth, file storage, and editor integration helpers live inside [cms-layer/](./cms-layer) and are loaded via `extends` in [nuxt.config.ts](./nuxt.config.ts):
 
 - **Local `.dev-files` mode (`NUXT_PUBLIC_CMS_ENABLED=false`, default)**: `/api/cms/**` returns `404`, zero `.cms-data/` files are created, and the editor uses `app/web/.dev-files/` plus pure browser `.json` import/download.
 - **CMS mode (`NUXT_PUBLIC_CMS_ENABLED=true`)**: `.dev-files` endpoints return `404` and the editor works strictly against CMS projects (plus browser `.json` import/download). Run `npm run cms:seed` once to seed demo accounts (`super@test.com`, `admin@test.com`, `group@test.com`, `user@test.com`, password `1234`), groups, and sample projects.
