@@ -18,7 +18,7 @@ const results = ref<any>(null)
 const workflowData = computed(() => store.getWorkflowData())
 
 function goBack() {
-  router.push('/')
+  router.push('/node-demo')
 }
 
 function handleExecutionComplete(result: CompleteResult) {
@@ -69,6 +69,7 @@ else {
       <WorkflowExecutionView
         v-if="workflowData"
         :workflow="workflowData"
+        :execution-meta="store.executionMeta"
         @complete="handleExecutionComplete"
       />
     </div>

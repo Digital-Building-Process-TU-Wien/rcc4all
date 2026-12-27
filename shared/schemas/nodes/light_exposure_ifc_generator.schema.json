@@ -1,0 +1,806 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "nodes/light_exposure_ifc_generator.schema.json",
+  "type": "object",
+  "title": "Light Exposure IFC Generator",
+  "description": "Exports the computed daylight geometry (clear-view prisms, light-incidence prisms, exposed opening areas, and sight slabs) as a standalone IFC4X3 model grouped by room.",
+  "categories": [
+    "geometry"
+  ],
+  "markdownDescription": "Generates a standalone IFC4X3 model containing the daylight geometry calculated by **Light Exposure** \u2014 clear-view prisms, angled light-incidence prisms, reduced exposed areas, and planar sight slabs \u2014 placed in the source model's storey structure and grouped per room with light-entry properties and quantities.\n\n## Settings\n\n- **Output filename**: Target filename for the generated IFC file (default `light_exposure_model.ifc`).\n\n## Inputs & Outputs\n\n- **Openings** (required): Connect to the **Openings** output of **Light Exposure**.\n- **Spaces** (required): Connect to the **Elements** output of **Light Exposure**.\n- **Output path**: Path of the written IFC4X3 file, plus **Element count**, **Group count**, and **Storey count**.",
+  "locales": {
+    "de": {
+      "title": "Belichtung IFC-Generator",
+      "description": "Exportiert die berechnete Tageslichtgeometrie (Sichtprismen, Lichtprismen, belichtete \u00d6ffnungsfl\u00e4chen und Sichtb\u00e4nder) als eigenst\u00e4ndiges IFC4X3-Modell mit Raumgruppen.",
+      "categories": [
+        "geometry"
+      ],
+      "markdownDescription": "Erzeugt ein eigenst\u00e4ndiges IFC4X3-Modell mit der von **Belichtung** berechneten Tageslichtgeometrie \u2014 Sichtprismen, schr\u00e4ge Lichtprismen, reduzierte belichtete \u00d6ffnungsfl\u00e4chen und planare Sichtb\u00e4nder \u2014 eingeordnet in die Geschossstruktur des Quellmodells und pro Raum mit Belichtungskennwerten gruppiert.\n\n## Einstellungen\n\n- **Ausgabedateiname**: Zieldateiname der erzeugten IFC-Datei (Standard `light_exposure_model.ifc`).\n\n## Eing\u00e4nge & Ausgaben\n\n- **\u00d6ffnungen** (erforderlich): Mit der Ausgabe **\u00d6ffnungen** von **Belichtung** verbinden.\n- **R\u00e4ume** (erforderlich): Mit der Ausgabe **Elemente** von **Belichtung** verbinden.\n- **Ausgabepfad**: Pfad der erzeugten IFC4X3-Datei sowie **Elementanzahl**, **Gruppenanzahl** und **Geschossanzahl**."
+    },
+    "en": {
+      "title": "Light Exposure IFC Generator",
+      "description": "Exports the computed daylight geometry (clear-view prisms, light-incidence prisms, exposed opening areas, and sight slabs) as a standalone IFC4X3 model grouped by room.",
+      "categories": [
+        "geometry"
+      ],
+      "markdownDescription": "Generates a standalone IFC4X3 model containing the daylight geometry calculated by **Light Exposure** \u2014 clear-view prisms, angled light-incidence prisms, reduced exposed areas, and planar sight slabs \u2014 placed in the source model's storey structure and grouped per room with light-entry properties and quantities.\n\n## Settings\n\n- **Output filename**: Target filename for the generated IFC file (default `light_exposure_model.ifc`).\n\n## Inputs & Outputs\n\n- **Openings** (required): Connect to the **Openings** output of **Light Exposure**.\n- **Spaces** (required): Connect to the **Elements** output of **Light Exposure**.\n- **Output path**: Path of the written IFC4X3 file, plus **Element count**, **Group count**, and **Storey count**."
+    }
+  },
+  "properties": {
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "output_filename": {
+          "default": "light_exposure_model.ifc",
+          "description": "Name of the generated IFC file. Written into the workflow output directory (the folder containing the workflow file).",
+          "title": "Output filename",
+          "type": "string"
+        }
+      },
+      "title": "LightExposureIfcGeneratorSettings",
+      "type": "object"
+    },
+    "result": {
+      "additionalProperties": false,
+      "properties": {
+        "output_path": {
+          "description": "Absolute path of the generated IFC file.",
+          "title": "Output path",
+          "type": "string"
+        },
+        "element_count": {
+          "description": "Number of generated light-exposure elements.",
+          "title": "Element count",
+          "type": "integer"
+        },
+        "group_count": {
+          "default": 0,
+          "description": "Number of generated per-room IfcGroups.",
+          "title": "Group count",
+          "type": "integer"
+        },
+        "storey_count": {
+          "description": "Number of building storeys replicated from the source model.",
+          "title": "Storey count",
+          "type": "integer"
+        },
+        "elements": {
+          "default": [],
+          "description": "Ordered list of generated elements with their spatial relation.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "opening_ref": {
+                "description": "Qualified reference of the source opening (`<slug>:expr:<id>`).",
+                "title": "Opening reference",
+                "type": "string"
+              },
+              "part": {
+                "description": "Which light-exposure geometry this element carries: 'clear_prism' or 'light_prism' (both written as an IfcSpatialZone), 'exposed_area' (an IfcBuildingElementProxy) or 'planar_slab' (the used opening's sight slab, an IfcSpatialZone).",
+                "enum": [
+                  "clear_prism",
+                  "light_prism",
+                  "exposed_area",
+                  "planar_slab"
+                ],
+                "title": "Part",
+                "type": "string"
+              },
+              "element_guid": {
+                "description": "GlobalId of the generated IFC element.",
+                "title": "Element GUID",
+                "type": "string"
+              },
+              "face_count": {
+                "default": 0,
+                "description": "Number of polygonal faces written for this part.",
+                "title": "Face count",
+                "type": "integer"
+              },
+              "angle": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The sweep angle in degrees for a light-incidence prism, else None.",
+                "title": "Angle"
+              },
+              "area": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Light entry area in m\u00b2 written as an IfcQuantityArea for the reduced area part, else None for the prism parts.",
+                "title": "Area"
+              },
+              "host_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference of the host element the opening voids.",
+                "title": "Host reference"
+              },
+              "storey_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference of the source building storey replicated in the result and containing the element, or None when the host is not inside a storey or its storey was not replicated.",
+                "title": "Storey reference"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Error reason when the element could not be generated.",
+                "title": "Error"
+              }
+            },
+            "required": [
+              "opening_ref",
+              "part",
+              "element_guid"
+            ],
+            "title": "LightExposureIfcElementResult",
+            "type": "object"
+          },
+          "title": "Elements",
+          "type": "array"
+        },
+        "groups": {
+          "default": [],
+          "description": "Per-room groups with their combined check values.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "group_guid": {
+                "description": "GlobalId of the generated IfcGroup.",
+                "title": "Group GUID",
+                "type": "string"
+              },
+              "name": {
+                "description": "Name of the IfcGroup (the room's first space name).",
+                "title": "Name",
+                "type": "string"
+              },
+              "space_refs": {
+                "default": [],
+                "description": "Qualified references of the room's member spaces.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Space references",
+                "type": "array"
+              },
+              "is_wintergarden": {
+                "default": false,
+                "description": "True when this room is really used as a wintergarden: a habitable room fell back on a connecting opening (a used light entry area) in front of it. A garden flagged in wintergarden_spaces but that no room connected to stays False.",
+                "title": "Wintergarden",
+                "type": "boolean"
+              },
+              "member_count": {
+                "default": 0,
+                "description": "Number of light entry areas, prisms and sight slabs related to the group.",
+                "title": "Member count",
+                "type": "integer"
+              },
+              "light_entry_to_floor_ratio": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The room's combined actual light entry to floor area ratio, or None when the floor area is not determinable.",
+                "title": "Light entry to floor ratio"
+              },
+              "required_light_entry_to_floor_ratio": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The required ratio the room's check was decided at, or None when the floor area is not determinable.",
+                "title": "Required light entry to floor ratio"
+              },
+              "storey_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference of the source building storey the group is referenced in, or None when not determinable.",
+                "title": "Storey reference"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Error reason when the group could not be generated.",
+                "title": "Error"
+              }
+            },
+            "required": [
+              "group_guid",
+              "name"
+            ],
+            "title": "LightExposureIfcGroupResult",
+            "type": "object"
+          },
+          "title": "Groups",
+          "type": "array"
+        }
+      },
+      "required": [
+        "output_path",
+        "element_count",
+        "storey_count"
+      ],
+      "title": "LightExposureIfcGeneratorResult",
+      "type": "object"
+    },
+    "inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "openings": {
+          "description": "Per-opening light exposure results of the light_exposure node. Bind its 'openings' output here (each entry carries the cached prism, exposed-area and sight-slab geometry keys).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "express_id": {
+                "description": "Qualified reference of the opening (`<slug>:expr:<id>`).",
+                "title": "Express ID",
+                "type": "string"
+              },
+              "host_express_id": {
+                "default": "",
+                "description": "Qualified reference of the host element the opening voids.",
+                "title": "Host express ID",
+                "type": "string"
+              },
+              "geometry_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the opening's cap surface.",
+                "title": "Geometry key"
+              },
+              "adjacent_space_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference of the space the cap was selected against.",
+                "title": "Adjacent space"
+              },
+              "surface_area": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Cap surface area in m\u00b2, or None when unavailable.",
+                "title": "Surface area"
+              },
+              "exposed_area": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Light-exposed cap area in m\u00b2 at the reported required-ratio level \u2014 the best level for an unused opening, the level its room's check credited for a used one \u2014 or None when it could not be computed.",
+                "title": "Exposed area"
+              },
+              "best_angle": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Horizontal sweep angle in degrees of the reported exposure: the best level for an unused opening, the used level for a used one (0 = straight on).",
+                "title": "Best angle"
+              },
+              "overhang_distance": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Largest obstruction distance in metres in the cap plane at the reported required-ratio level, or 0 when nothing obstructs.",
+                "title": "Overhang distance"
+              },
+              "required_ratio": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Required-ratio level the reported exposure was measured at: the best level for an unused opening, the level its room's check credited for a used one.",
+                "title": "Required ratio"
+              },
+              "room_depth": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Room depth in metres measured in front of this light entry area, or None when it could not be determined.",
+                "title": "Room depth"
+              },
+              "levels": {
+                "default": [],
+                "description": "Light entry area per required-ratio level, ascending: one entry per distinct level (one when no or one overhang applies, several when several overhang distances apply).",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "required_ratio": {
+                      "description": "One required-ratio level of the opening (overhang ladder plus the opening's room-depth extra).",
+                      "title": "Required ratio",
+                      "type": "number"
+                    },
+                    "area": {
+                      "description": "The opening's best light entry area in m\u00b2 at this required-ratio level.",
+                      "title": "Light entry area",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "required_ratio",
+                    "area"
+                  ],
+                  "title": "LightExposureLevel",
+                  "type": "object"
+                },
+                "title": "Levels",
+                "type": "array"
+              },
+              "used_for_check": {
+                "default": false,
+                "description": "True when this opening is part of its room's final used set \u2014 the openings accumulated until the required ratio was reached (plus planar-escalation additions).",
+                "title": "Used for check",
+                "type": "boolean"
+              },
+              "connecting": {
+                "default": false,
+                "description": "True when this opening links a normal room to a wintergarden, or links two wintergardens. A normal\u2194garden link is credited to the inner room with its full cap area at a single required-ratio level (the standard ratio plus the room-depth extra), no obstruction analysis and no prisms; the garden-side entry is excluded from the garden room's usable contributions. A garden\u2194garden link is fully obstructed in both directions: neither side is a light entry area. Every side of a connecting opening is flagged True.",
+                "title": "Connecting opening",
+                "type": "boolean"
+              },
+              "paired_garden_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference of the wintergarden this connecting opening links to, set on the inner room's side only. None on the garden-side entry of a normal\u2194garden link, on both sides of a garden\u2194garden link (neither is a light entry area), and on standard openings.",
+                "title": "Paired garden"
+              },
+              "clear_prism": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "vertical_angle": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Elevation in degrees of the prism's extrusion direction above the global XY plane (0 for the clear-view prism of a vertical window, about 90 for a light dome), or None when unknown.",
+                        "title": "Vertical angle"
+                      },
+                      "length": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Extrusion length in metres of the prism, or None when unknown.",
+                        "title": "Length"
+                      }
+                    },
+                    "title": "LightExposurePrism",
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The clear-view prism's direction elevation and extrusion length, or None when unknown.",
+                "title": "Clear view prism data"
+              },
+              "light_prism": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "vertical_angle": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Elevation in degrees of the prism's extrusion direction above the global XY plane (0 for the clear-view prism of a vertical window, about 90 for a light dome), or None when unknown.",
+                        "title": "Vertical angle"
+                      },
+                      "length": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Extrusion length in metres of the prism, or None when unknown.",
+                        "title": "Length"
+                      }
+                    },
+                    "title": "LightExposurePrism",
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The light-incidence prism's direction elevation and extrusion length, or None when unknown.",
+                "title": "Light incidence prism data"
+              },
+              "clear_prism_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the straight clear-view prism, or None when it could not be generated.",
+                "title": "Clear view prism geometry key"
+              },
+              "light_prism_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the light-incidence prism at the reported sweep angle, or None when it could not be generated.",
+                "title": "Light incidence prism geometry key"
+              },
+              "exposed_geometry_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the exposed (reduced) light entry area face set at the reported required-ratio level, or None when nothing is exposed.",
+                "title": "Exposed area geometry key"
+              },
+              "planar_clear_view": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Planar clear view status at the used level: 'passed', 'obstructed', 'wrong_elevation' (nothing exposed at the sight height), 'unsuitable' (horizontal caps), or None when disabled, unused or errored.",
+                "title": "Planar clear view"
+              },
+              "planar_prism_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the sight-band prism at the used level.",
+                "title": "Planar clear view prism geometry key"
+              },
+              "planar_slab_length": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Horizontal extrusion length in metres of the sight slab, or None when the opening has no sight slab.",
+                "title": "Planar sight slab length"
+              },
+              "planar_slab_height": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Height of the sight band above the floor elevation in metres, or None when the opening has no sight slab.",
+                "title": "Planar sight slab height"
+              }
+            },
+            "required": [
+              "express_id"
+            ],
+            "title": "LightExposureOpening",
+            "type": "object"
+          },
+          "title": "Openings",
+          "type": "array"
+        },
+        "spaces": {
+          "description": "Per-room check results of the light_exposure node. Bind its 'elements' output here; one IfcGroup per room relates that room's light entry areas and prisms.",
+          "items": {
+            "additionalProperties": false,
+            "description": "Per-room harmonized light-exposure check result.\n\nThis is the BCF ground-truth shape: the shared ``HarmonizedElement`` base\n(``express_ids``, ``class_name``, ``failed``, ``checks``) and nothing else.\nEvery per-room value (ratio, required ratio, floor area, exposed area, room\ndepth, shape coefficient, space names, wintergarden flag, connected-space\nrefs) is carried as a ``HarmonizedCheckResult`` entry in ``checks``, so the\n``bcf_output`` and ``light_exposure_ifc_generator`` nodes read the same\naligned, non-duplicated output.",
+            "properties": {
+              "express_ids": {
+                "description": "The element reference(s) this element carries. Usually a single raw reference (`<slug>:expr:<id>`, an `inter:intersection_...` helper key, or a `_`-joined distance pair) that bcf_output expands into IFC member objects for viewpoints.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Express IDs",
+                "type": "array"
+              },
+              "class_name": {
+                "description": "IFC entity class (e.g. IFCWALL) or 'unknown' for missing entities.",
+                "title": "Class name",
+                "type": "string"
+              },
+              "failed": {
+                "description": "True if at least one check on this element failed.",
+                "title": "Failed",
+                "type": "boolean"
+              },
+              "checks": {
+                "default": [],
+                "description": "List of check results for this element.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "description": "Stable identifier for this check (e.g. a property key or 'surface_0').",
+                      "title": "Key",
+                      "type": "string"
+                    },
+                    "check_parameter": {
+                      "description": "The parameter being checked (e.g. the property name, or 'angle').",
+                      "title": "Check parameter",
+                      "type": "string"
+                    },
+                    "expected_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Expected value"
+                    },
+                    "actual_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Actual value"
+                    },
+                    "unit": {
+                      "default": "",
+                      "description": "Measurement unit of the compared value, or empty when unknown.",
+                      "title": "Unit",
+                      "type": "string"
+                    },
+                    "missing": {
+                      "default": false,
+                      "description": "True when the value is not present / could not be measured.",
+                      "title": "Missing",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "Whether the check passed.",
+                      "title": "Passed",
+                      "type": "boolean"
+                    },
+                    "expected_value_condition": {
+                      "default": "",
+                      "description": "The comparison operator that was applied (empty for checks with none).",
+                      "title": "Expected value condition",
+                      "type": "string"
+                    },
+                    "expected_value_min": {
+                      "default": "",
+                      "description": "Lower barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value min",
+                      "type": "string"
+                    },
+                    "expected_value_max": {
+                      "default": "",
+                      "description": "Upper barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value max",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "check_parameter",
+                    "passed"
+                  ],
+                  "title": "HarmonizedCheckResult",
+                  "type": "object"
+                },
+                "title": "Checks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "express_ids",
+              "class_name",
+              "failed"
+            ],
+            "title": "LightExposureSpace",
+            "type": "object"
+          },
+          "title": "Spaces",
+          "type": "array"
+        }
+      },
+      "required": [
+        "openings",
+        "spaces"
+      ],
+      "title": "LightExposureIfcGeneratorInputs",
+      "type": "object"
+    }
+  },
+  "required": [
+    "result",
+    "settings",
+    "inputs"
+  ],
+  "additionalProperties": false
+}

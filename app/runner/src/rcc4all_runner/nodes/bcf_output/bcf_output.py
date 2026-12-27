@@ -104,8 +104,8 @@ class BcfOutputInputs(NodeModel):
         title="Elements",
         description=(
             "Harmonized check elements from an upstream checking node "
-            "(LOI-Check.elements, Tilt-of-Components.elements or "
-            "Comparison.elements)."
+            "(LOI-Check.elements, Tilt-of-Components.elements, "
+            "Pipe Port Flow Check.elements or Comparison.elements)."
         ),
     )
 

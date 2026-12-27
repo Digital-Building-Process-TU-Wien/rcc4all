@@ -7,7 +7,7 @@
   "categories": [
     "Output"
   ],
-  "markdownDescription": "Creates a **BCF 3.0** issue file from an upstream checking node (**LOI-Check**, **Tilt of Components**, or **Comparison**). Each element becomes one topic merging its checks, with viewpoints highlighting the affected element(s).\n\n## How to use\n\n1. Connect **Elements** to the **Elements** output of **LOI-Check**, **Tilt of Components**, or **Comparison**.\n2. Set **Output filename** (default `check-results.bcf`; supports `{timestamp}`) and **Included elements** (**Failed**, **Passed**, or **All**).\n3. Choose **Output Mode**:\n   - **Auto** (recommended) \u2014 fills in clear, condition-aware titles and descriptions automatically.\n   - **Manual** \u2014 customize **Title template** and **Description template** using placeholders.\n\n## Common Placeholders\n\n- Element: `{id}`, `{guid}`, `{name}`, `{class_name}` (and `{name_a}` / `{name_b}` for pair-based checks)\n- Check: `{check_parameter}`, `{actual}`, `{expected}`, `{unit}`, `{condition_symbol}`, `{expected_min}`, `{expected_max}`\n- Auto-mode helpers: `{expectation}`, `{actual_display}`, `{failure_reason}`",
+  "markdownDescription": "Creates a **BCF 3.0** issue file from an upstream checking node (**LOI-Check**, **Tilt of Components**, **Pipe Port Flow Check**, **Light Exposure**, or **Comparison**). Each element becomes one topic merging its checks, with viewpoints highlighting the affected element(s).\n\n## How to use\n\n1. Connect **Elements** to the **Elements** output of a checking node (such as **LOI-Check**, **Tilt of Components**, **Pipe Port Flow Check**, **Light Exposure**, or **Comparison**).\n2. Set **Output filename** (default `check-results.bcf`; supports `{timestamp}`) and **Included elements** (**Failed**, **Passed**, or **All**).\n3. Choose **Output Mode**:\n   - **Auto** (recommended) \u2014 fills in clear, condition-aware titles and descriptions automatically.\n   - **Manual** \u2014 customize **Title template** and **Description template** using placeholders.\n\n## Common Placeholders\n\n- Element: `{id}`, `{guid}`, `{name}`, `{class_name}` (and `{name_a}` / `{name_b}` for pair-based checks)\n- Check: `{check_parameter}`, `{actual}`, `{expected}`, `{unit}`, `{condition_symbol}`, `{expected_min}`, `{expected_max}`\n- Auto-mode helpers: `{expectation}`, `{actual_display}`, `{failure_reason}`",
   "locales": {
     "de": {
       "title": "BCF-Ausgabe",
@@ -15,7 +15,7 @@
       "categories": [
         "Ausgabe"
       ],
-      "markdownDescription": "Erstellt eine **BCF-3.0**-Issue-Datei aus einem vorgelagerten Pr\u00fcf-Node (**LOI-Check**, **Neigung von Bauteilen** oder **Vergleich**). Jedes Element wird zu einem Topic, das alle zugeh\u00f6rigen Pr\u00fcfungen b\u00fcndelt, inklusive Viewpoints mit farblicher Hervorhebung der betroffenen Elemente.\n\n## Verwendung\n\n1. Verbinden Sie **Elemente** mit der Ausgabe **Elemente** von **LOI-Check**, **Neigung von Bauteilen** oder **Vergleich**.\n2. Legen Sie **Ausgabedatei** (Standard `check-results.bcf`; unterst\u00fctzt `{timestamp}`) und **Enthaltene Elemente** (**Fehlgeschlagen**, **Bestanden** oder **Alle**) fest.\n3. W\u00e4hlen Sie den **Ausgabemodus**:\n   - **Automatisch** (empfohlen) \u2014 erzeugt automatisch passende Titel und Beschreibungen f\u00fcr jede Pr\u00fcfbedingung.\n   - **Manuell** \u2014 passen Sie **Titelvorlage** und **Beschreibungsvorlage** mit Platzhaltern an.\n\n## H\u00e4ufige Platzhalter\n\n- Element: `{id}`, `{guid}`, `{name}`, `{class_name}` (sowie `{name_a}` / `{name_b}` bei paarweisen Pr\u00fcfungen)\n- Pr\u00fcfung: `{check_parameter}`, `{actual}`, `{expected}`, `{unit}`, `{condition_symbol}`, `{expected_min}`, `{expected_max}`\n- Automatik-Helfer: `{expectation}`, `{actual_display}`, `{failure_reason}`"
+      "markdownDescription": "Erstellt eine **BCF-3.0**-Issue-Datei aus einem vorgelagerten Pr\u00fcf-Node (**LOI-Check**, **Neigung von Bauteilen**, **Pr\u00fcfung der Rohr-Flussrichtung**, **Belichtung** oder **Vergleich**). Jedes Element wird zu einem Topic, das alle zugeh\u00f6rigen Pr\u00fcfungen b\u00fcndelt, inklusive Viewpoints mit farblicher Hervorhebung der betroffenen Elemente.\n\n## Verwendung\n\n1. Verbinden Sie **Elemente** mit der Ausgabe **Elemente** eines Pr\u00fcf-Nodes (z. B. **LOI-Check**, **Neigung von Bauteilen**, **Pr\u00fcfung der Rohr-Flussrichtung**, **Belichtung** oder **Vergleich**).\n2. Legen Sie **Ausgabedatei** (Standard `check-results.bcf`; unterst\u00fctzt `{timestamp}`) und **Enthaltene Elemente** (**Fehlgeschlagen**, **Bestanden** oder **Alle**) fest.\n3. W\u00e4hlen Sie den **Ausgabemodus**:\n   - **Automatisch** (empfohlen) \u2014 erzeugt automatisch passende Titel und Beschreibungen f\u00fcr jede Pr\u00fcfbedingung.\n   - **Manuell** \u2014 passen Sie **Titelvorlage** und **Beschreibungsvorlage** mit Platzhaltern an.\n\n## H\u00e4ufige Platzhalter\n\n- Element: `{id}`, `{guid}`, `{name}`, `{class_name}` (sowie `{name_a}` / `{name_b}` bei paarweisen Pr\u00fcfungen)\n- Pr\u00fcfung: `{check_parameter}`, `{actual}`, `{expected}`, `{unit}`, `{condition_symbol}`, `{expected_min}`, `{expected_max}`\n- Automatik-Helfer: `{expectation}`, `{actual_display}`, `{failure_reason}`"
     },
     "en": {
       "title": "BCF Output",
@@ -23,7 +23,7 @@
       "categories": [
         "Output"
       ],
-      "markdownDescription": "Creates a **BCF 3.0** issue file from an upstream checking node (**LOI-Check**, **Tilt of Components**, or **Comparison**). Each element becomes one topic merging its checks, with viewpoints highlighting the affected element(s).\n\n## How to use\n\n1. Connect **Elements** to the **Elements** output of **LOI-Check**, **Tilt of Components**, or **Comparison**.\n2. Set **Output filename** (default `check-results.bcf`; supports `{timestamp}`) and **Included elements** (**Failed**, **Passed**, or **All**).\n3. Choose **Output Mode**:\n   - **Auto** (recommended) \u2014 fills in clear, condition-aware titles and descriptions automatically.\n   - **Manual** \u2014 customize **Title template** and **Description template** using placeholders.\n\n## Common Placeholders\n\n- Element: `{id}`, `{guid}`, `{name}`, `{class_name}` (and `{name_a}` / `{name_b}` for pair-based checks)\n- Check: `{check_parameter}`, `{actual}`, `{expected}`, `{unit}`, `{condition_symbol}`, `{expected_min}`, `{expected_max}`\n- Auto-mode helpers: `{expectation}`, `{actual_display}`, `{failure_reason}`"
+      "markdownDescription": "Creates a **BCF 3.0** issue file from an upstream checking node (**LOI-Check**, **Tilt of Components**, **Pipe Port Flow Check**, **Light Exposure**, or **Comparison**). Each element becomes one topic merging its checks, with viewpoints highlighting the affected element(s).\n\n## How to use\n\n1. Connect **Elements** to the **Elements** output of a checking node (such as **LOI-Check**, **Tilt of Components**, **Pipe Port Flow Check**, **Light Exposure**, or **Comparison**).\n2. Set **Output filename** (default `check-results.bcf`; supports `{timestamp}`) and **Included elements** (**Failed**, **Passed**, or **All**).\n3. Choose **Output Mode**:\n   - **Auto** (recommended) \u2014 fills in clear, condition-aware titles and descriptions automatically.\n   - **Manual** \u2014 customize **Title template** and **Description template** using placeholders.\n\n## Common Placeholders\n\n- Element: `{id}`, `{guid}`, `{name}`, `{class_name}` (and `{name_a}` / `{name_b}` for pair-based checks)\n- Check: `{check_parameter}`, `{actual}`, `{expected}`, `{unit}`, `{condition_symbol}`, `{expected_min}`, `{expected_max}`\n- Auto-mode helpers: `{expectation}`, `{actual_display}`, `{failure_reason}`"
     }
   },
   "properties": {
@@ -209,7 +209,7 @@
       "additionalProperties": false,
       "properties": {
         "elements": {
-          "description": "Harmonized check elements from an upstream checking node (LOI-Check.elements, Tilt-of-Components.elements or Comparison.elements).",
+          "description": "Harmonized check elements from an upstream checking node (LOI-Check.elements, Tilt-of-Components.elements, Pipe Port Flow Check.elements or Comparison.elements).",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -248,16 +248,48 @@
                       "type": "string"
                     },
                     "expected_value": {
-                      "default": "",
-                      "description": "Expected value as a string (empty for is_true / is_false and range checks).",
-                      "title": "Expected value",
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Expected value"
                     },
                     "actual_value": {
-                      "default": "",
-                      "description": "Measured/read value as a string, or empty if the value is missing.",
-                      "title": "Actual value",
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Actual value"
                     },
                     "unit": {
                       "default": "",

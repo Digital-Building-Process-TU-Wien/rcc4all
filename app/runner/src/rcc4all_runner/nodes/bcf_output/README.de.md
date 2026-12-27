@@ -4,11 +4,11 @@ description: Wandelt Ergebnisse von Prüf-Nodes in eine BCF-3.0-Issue-Datei mit 
 categories: Ausgabe
 ---
 
-Erstellt eine **BCF-3.0**-Issue-Datei aus einem vorgelagerten Prüf-Node (**LOI-Check**, **Neigung von Bauteilen** oder **Vergleich**). Jedes Element wird zu einem Topic, das alle zugehörigen Prüfungen bündelt, inklusive Viewpoints mit farblicher Hervorhebung der betroffenen Elemente.
+Erstellt eine **BCF-3.0**-Issue-Datei aus einem vorgelagerten Prüf-Node (**LOI-Check**, **Neigung von Bauteilen**, **Prüfung der Rohr-Flussrichtung**, **Belichtung** oder **Vergleich**). Jedes Element wird zu einem Topic, das alle zugehörigen Prüfungen bündelt, inklusive Viewpoints mit farblicher Hervorhebung der betroffenen Elemente.
 
 ## Verwendung
 
-1. Verbinden Sie **Elemente** mit der Ausgabe **Elemente** von **LOI-Check**, **Neigung von Bauteilen** oder **Vergleich**.
+1. Verbinden Sie **Elemente** mit der Ausgabe **Elemente** eines Prüf-Nodes (z. B. **LOI-Check**, **Neigung von Bauteilen**, **Prüfung der Rohr-Flussrichtung**, **Belichtung** oder **Vergleich**).
 2. Legen Sie **Ausgabedatei** (Standard `check-results.bcf`; unterstützt `{timestamp}`) und **Enthaltene Elemente** (**Fehlgeschlagen**, **Bestanden** oder **Alle**) fest.
 3. Wählen Sie den **Ausgabemodus**:
    - **Automatisch** (empfohlen) — erzeugt automatisch passende Titel und Beschreibungen für jede Prüfbedingung.

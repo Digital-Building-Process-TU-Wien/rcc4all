@@ -4,11 +4,11 @@ description: Turn checking-node results into a BCF 3.0 issue file with element v
 categories: Output
 ---
 
-Creates a **BCF 3.0** issue file from an upstream checking node (**LOI-Check**, **Tilt of Components**, or **Comparison**). Each element becomes one topic merging its checks, with viewpoints highlighting the affected element(s).
+Creates a **BCF 3.0** issue file from an upstream checking node (**LOI-Check**, **Tilt of Components**, **Pipe Port Flow Check**, **Light Exposure**, or **Comparison**). Each element becomes one topic merging its checks, with viewpoints highlighting the affected element(s).
 
 ## How to use
 
-1. Connect **Elements** to the **Elements** output of **LOI-Check**, **Tilt of Components**, or **Comparison**.
+1. Connect **Elements** to the **Elements** output of a checking node (such as **LOI-Check**, **Tilt of Components**, **Pipe Port Flow Check**, **Light Exposure**, or **Comparison**).
 2. Set **Output filename** (default `check-results.bcf`; supports `{timestamp}`) and **Included elements** (**Failed**, **Passed**, or **All**).
 3. Choose **Output Mode**:
    - **Auto** (recommended) — fills in clear, condition-aware titles and descriptions automatically.

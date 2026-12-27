@@ -103,7 +103,7 @@ export interface BcfOutputNodeSchema {
   }
   inputs: {
     /**
-     * Harmonized check elements from an upstream checking node (LOI-Check.elements, Tilt-of-Components.elements or Comparison.elements).
+     * Harmonized check elements from an upstream checking node (LOI-Check.elements, Tilt-of-Components.elements, Pipe Port Flow Check.elements or Comparison.elements).
      */
     elements: {
       /**
@@ -131,13 +131,13 @@ export interface BcfOutputNodeSchema {
          */
         check_parameter: string
         /**
-         * Expected value as a string (empty for is_true / is_false and range checks).
+         * Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.
          */
-        expected_value?: string
+        expected_value?: (string | number | boolean | number | null)
         /**
-         * Measured/read value as a string, or empty if the value is missing.
+         * Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.
          */
-        actual_value?: string
+        actual_value?: (string | number | boolean | number | null)
         /**
          * Measurement unit of the compared value, or empty when unknown.
          */

@@ -12,10 +12,13 @@ import getElementCreationPositionDoorSchema from '../../../../../shared/schemas/
 import getPropertySchema from '../../../../../shared/schemas/nodes/get_property.schema.json'
 import idsCheckerSchema from '../../../../../shared/schemas/nodes/ids_checker.schema.json'
 import ifcElementFilterSchema from '../../../../../shared/schemas/nodes/ifc_element_filter.schema.json'
+import lightExposureSchema from '../../../../../shared/schemas/nodes/light_exposure.schema.json'
+import lightExposureIfcGeneratorSchema from '../../../../../shared/schemas/nodes/light_exposure_ifc_generator.schema.json'
 import loiCheckSchema from '../../../../../shared/schemas/nodes/loi_check.schema.json'
 import measurementSchema from '../../../../../shared/schemas/nodes/measurement.schema.json'
 import openingSurfaceSchema from '../../../../../shared/schemas/nodes/opening_surface.schema.json'
 import openingSurfaceIfcGeneratorSchema from '../../../../../shared/schemas/nodes/opening_surface_ifc_generator.schema.json'
+import pipePortFlowCheckSchema from '../../../../../shared/schemas/nodes/pipe_port_flow_check.schema.json'
 import set3DPositionRotationSchema from '../../../../../shared/schemas/nodes/set_3d_position_rotation.schema.json'
 import tiltOfComponentsSchema from '../../../../../shared/schemas/nodes/tilt_of_components.schema.json'
 
@@ -32,10 +35,13 @@ export const NODE_SCHEMAS = {
   get_property: getPropertySchema,
   ids_checker: idsCheckerSchema,
   ifc_element_filter: ifcElementFilterSchema,
+  light_exposure: lightExposureSchema,
+  light_exposure_ifc_generator: lightExposureIfcGeneratorSchema,
   loi_check: loiCheckSchema,
   measurement: measurementSchema,
   opening_surface: openingSurfaceSchema,
   opening_surface_ifc_generator: openingSurfaceIfcGeneratorSchema,
+  pipe_port_flow_check: pipePortFlowCheckSchema,
   set_3d_position_rotation: set3DPositionRotationSchema,
   tilt_of_components: tiltOfComponentsSchema,
 } as const

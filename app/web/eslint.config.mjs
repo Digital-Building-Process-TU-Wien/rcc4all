@@ -19,6 +19,7 @@ export default withNuxt(
       'dist/',
       '.git/',
       'coverage/',
+      'cms-layer/server/db/migrations/',
       '*.md',
       '**/*.md',
     ],

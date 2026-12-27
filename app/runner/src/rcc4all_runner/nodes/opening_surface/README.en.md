@@ -20,4 +20,4 @@ Retrieves the opening geometry for every opening in the connected **Host element
 
 - **Host elements** (required): Host elements from an upstream **Ifc Element Filter**.
 - **Spaces** (optional): Spaces used to pick a specific cap side when **Output type** is **Cap surfaces**.
-- **Geometry keys** / **Openings**: Feed **Geometry keys** into **Measurement** or **Collision Detection**, or feed **Openings** into **Opening Surface IFC Generator**.
+- **Geometry keys** / **Openings**: Feed **Geometry keys** into **Measurement** or **Collision Detection**, or feed **Openings** into **Light Exposure** or **Opening Surface IFC Generator**.

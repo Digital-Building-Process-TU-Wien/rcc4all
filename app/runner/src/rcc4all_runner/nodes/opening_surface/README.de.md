@@ -20,4 +20,4 @@ Ermittelt für jede Öffnung der verbundenen **Bauteile** (z. B. Wände, Decken 
 
 - **Bauteile** (erforderlich): Bauteile aus einem vorgelagerten **Ifc Element Filter**.
 - **Räume** (optional): Räume zur Auswahl der Deckelflächen-Seite bei **Deckelflächen**.
-- **Geometrie-Keys** / **Öffnungen**: Verbinden Sie **Geometrie-Keys** mit **Messung** oder **Kollisionserkennung**, oder **Öffnungen** mit **Öffnungsflächen-IFC-Generator**.
+- **Geometrie-Keys** / **Öffnungen**: Verbinden Sie **Geometrie-Keys** mit **Messung** oder **Kollisionserkennung**, oder **Öffnungen** mit **Belichtung** oder **Öffnungsflächen-IFC-Generator**.

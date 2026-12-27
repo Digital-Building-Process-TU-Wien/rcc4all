@@ -4,7 +4,7 @@ The `tilt_of_components` node measures the tilt of IFC building components relat
 to the horizontal plane and flags components that fall outside a configured limit.
 The tilt value always represents the **smaller angle between the component's
 dominant surface/axis and the horizontal plane**: a vertical wall or column
-measures `90°`, a horizontal slab or beam measures `0°`.
+measures `90°`, a horizontal slab, beam or pipe measures `0°`.
 
 An **element category** selector decides which algorithm is used for every input
 element:
@@ -13,30 +13,43 @@ element:
   normal vectors. The two largest surfaces (front/back) are measured. Each
   surface's tilt is the average angle of its triangle normals against the
   horizontal plane (complemented to stay under `90°`).
-- **1D (columns & beams):** the mesh triangles are grouped into surfaces. The
-  area-weighted centroid of each surface is computed, the two centroids furthest
-  apart define the element's longitudinal axis, and the axis's deviation from the
-  horizontal plane is measured.
-
-## Use case example
-
-- Check whether all walls in a model are vertical (2D category, "greater than
-  lower limit" with lower limit `89°`).
-- Check whether all columns are plumb (1D category).
-- Verify that beams are horizontal rather than sagging.
+- **1D (elongated elements):** the longitudinal axis is determined as the
+  principal component of the element's surface, integrated over its triangles
+  weighted by area (area-weighted PCA — the direction of greatest spread), and
+  the axis's deviation from the horizontal plane is measured. This works for
+  beams, columns, pipes, ducts and other elongated elements regardless of how
+  the surface is tessellated, including open tube meshes without end caps. If
+  the surface has no dominant elongation direction (e.g. a stub shorter than
+  its diameter), the axis is not measurable: the element is **flagged** with
+  `actual_value="unmeasurable"` and `missing=true`.
+- **Pipe fittings (bends, tees, reducers):** the fitting's sockets (its open
+  mouths) are found by clustering the mesh's boundary loops, and the pipe path
+  is traced by slicing the mesh with planes perpendicular to the local
+  direction (no flow direction is read — the check is direction-agnostic). A
+  fitting with two sockets yields one socket-to-socket path; fittings with more
+  sockets (tees, crosses) yield one socket-to-junction arm per socket. Each
+  traced path yields two checks: the **slope** between its endpoints and the
+  **sag** — the depth of any interior dip along the path, which an
+  endpoint-based slope cannot see. The check is fail-closed: a fitting with fewer
+  than two sockets, an incomplete path, or any socket not covered by a completed
+  trace — as well as missing or empty geometry — is flagged with
+  `actual_value="unmeasurable"` and counts as failed.
 
 ## Settings
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| Element category | `2d` / `1d` | `2d` | `2d` measures walls & slabs (two largest surfaces); `1d` measures columns & beams (longitudinal axis). |
-| Comparison method | enum | `greater_than_lower` | How the measured tilt is checked against the limits (see below). |
-| Lower limit (°) | `number` | `0` | Tilt is flagged when it is greater than this value (method `greater_than_lower`). |
-| Upper limit (°) | `number` | `90` | Tilt is flagged when it is below this value (method `less_than_upper`). |
-| Interval lower (°) | `number` | `0` | Lower barrier for the interval methods. |
-| Interval upper (°) | `number` | `90` | Upper barrier for the interval methods. |
-| Horizontal separation angle (°) | `number` | `5` | Maximum horizontal angle deviation between two triangles to still count as the same surface (merges facets of curved/round objects). |
-| Tolerance (°) | `number` | `0.1` | Shared tolerance added to/subtracted from the limits when flagging. |
+| Element category (`element_category`) | `2d` / `1d` / `pipe_fittings` | `2d` | `2d` measures walls & slabs (two largest surfaces); `1d` measures elongated elements (longitudinal axis); `pipe_fittings` traces the pipe path of fittings (bends, tees, reducers) between their sockets. |
+| Comparison method (`comparison_method`) | enum | `greater_than_lower` | How the measured tilt is checked against the limits (see below). |
+| Limit unit (`limit_unit`) | `deg` / `slope_percent` | `deg` | Unit of the limits below. `slope_percent` is percent slope (rise over horizontal run × 100), converted to degrees before comparison. Tolerance and the horizontal separation angle always use degrees; results are always reported in degrees. |
+| Lower limit (`lower_limit`) | `number` | `0` | Tilt is flagged when it is greater than this value (`greater_than_lower`). Entered in the limit unit. |
+| Upper limit (`upper_limit`) | `number` | `90` | Tilt is flagged when it is below this value (`less_than_upper`). Entered in the limit unit. |
+| Interval lower (`interval_lower`) | `number` | `0` | Lower barrier for the interval methods. Entered in the limit unit. |
+| Interval upper (`interval_upper`) | `number` | `90` | Upper barrier for the interval methods. Entered in the limit unit. |
+| Exact value (`exact_value`) | `number` | `0` | Target value for `exact_value`: a deviation from it larger than the tolerance is flagged. Entered in the limit unit. |
+| Horizontal separation angle (`horizontal_separation_angle`) | `number` (°) | `5` | Maximum horizontal angle deviation between two triangles to still count as the same surface. Only used by `2d`. |
+| Sag tolerance (`sag_tolerance`) | `number` (m) | `0.001` | Maximum depth of a local dip along a traced fitting path before it is flagged. Only used by `pipe_fittings`. |
+| Tolerance (`tolerance`) | `number` (°) | `0.1` | Shared tolerance added to/subtracted from the angle limits when flagging. Does not apply to the `pipe_fittings` sag check. |
 
 ### Comparison methods
 
@@ -46,72 +59,37 @@ element:
 | `less_than_upper` | `tilt < upper_limit - tolerance` |
 | `inside_interval` | `interval_lower - tolerance < tilt < interval_upper + tolerance` |
 | `outside_interval` | `tilt < interval_lower - tolerance` or `tilt > interval_upper + tolerance` |
+| `exact_value` | `abs(tilt - exact_value) > tolerance` |
 
-A single interval pair is reused by both interval methods because only one
-comparison method is active at a time.
+With `limit_unit = slope_percent`, each limit is converted with `degrees(atan(value / 100))` before the comparison above (`1 %` ≈ `0.5729°`, `100 %` = `45°`). No finite percentage reaches `90°`, so vertical limits must be entered in degrees.
 
 ## Inputs
 
-- **Express IDs** (required): a list of fully qualified element references
-  (`<slug>:expr:<id>`). Typically connected to the output of an
-  `ifc_element_filter`. Each reference resolves against the model named inside
-  it, so mixed-model lists are allowed. An unbound required input fails input
-  validation; an empty bound list processes zero elements.
+- `express_ids` (required): qualified element references (`<slug>:expr:<id>`). Unbound input fails validation; an empty bound list processes zero elements.
 
 ## Outputs
 
-The result is a slim, structured check per element. The executor wraps every
-node result in an envelope `{ label, type, result }`, where `label`
-(runtime-assigned name) and `type` (`"tilt_of_components"`) live on the outer
-envelope — the node's `result` object itself carries only the fields below:
+- `summary_element_count`, `summary_passed_count`, `summary_failed_count`, `summary_check_count`
+- `passed_express_ids`, `failed_express_ids`
+- `elements`: ordered list of harmonized `TiltsElement` items with `checks`:
+  - `key`: `"surface_0"` / `"surface_1"` (2D), `"axis"` (1D), or `"path_{i}_slope"` / `"path_{i}_sag"` (pipe fittings)
+  - `check_parameter`: `"angle"` (slope) or `"dip depth"` (sag)
+  - `expected_value`, `actual_value` (`"deg"` or `"m"`, or `"unmeasurable"`), `unit`, `missing`, `passed`
 
-- `summary_element_count` (elements processed), `summary_passed_count` /
-  `summary_failed_count` (element-level: elements with at least one flagged
-  surface/axis vs. none), and `summary_check_count` (total number of
-  surface/axis checks across all elements).
-- `passed_express_ids`, `failed_express_ids`: flat lists of qualified references
-  partitioning the measured elements.
-- `elements`: ordered list of
-  - `express_ids` (list, normally a single qualified reference), `class_name`
-    (IFC class or `unknown`)
-  - `failed`: true when at least one check was flagged
-  - `checks`: list of `TiltCheck`:
-    - `key`: `"surface_0"` / `"surface_1"` (2D) or `"axis"` (1D)
-    - `check_parameter`: `"angle"`
-    - `expected_value`: human-readable pass condition combined from the
-      comparison method and limits (e.g. "less than or equal to X")
-    - `actual_value` (°, as string), `unit` (`"deg"`), `missing` (always
-      `false`), `passed`
-    - `expected_value_condition`, `expected_value_min`, `expected_value_max`:
-      always `""` (the whole expectation is captured in `expected_value`)
+### Pipe-fitting path checks
 
-A 2D element yields up to two checks (front/back surfaces); a 1D element yields
-one check (its axis). `summary_check_count` counts individual checks, not
-elements.
+The **slope** of a traced path is the direction-agnostic angle between its endpoints (`atan(rise / horizontal run)`). For tees and crosses each arm is measured from its socket to the estimated junction point. The **sag** check measures the deepest interior local minimum of the traced profile below the maxima on both sides; slices contaminated by junctions or miter corners are excluded. Slope is rounded to 2 decimals and dip depth to 4 decimals (0.1 mm) before comparison.
 
 ## Helper geometry
 
-Flagged checks store a helper geometry in the geometry cache for visualization:
+Flagged checks cache helper geometry for visualization:
 
-- 2D: the flagged surface triangles under `inter:tilt_surface_<ref>_<index>`
-- 1D: a thin axis cylinder under `inter:tilt_axis_<ref>`
+- 2D: `inter:tilt_surface_<ref>_<index>`
+- 1D: `inter:tilt_axis_<ref>`
+- Pipe fittings: `inter:tilt_path_<ref>_<index>`
 
-where `<ref>` is the element's full qualified reference (`<slug>:expr:<id>`).
+Unmeasurable 1D elements and pipe fittings cache nothing.
 
-These are `inter:` helper keys and can be passed to geometry consumers such as the collision and measurement nodes.
+## Notes on openings & composite elements
 
-## Notes on openings
-
-For walls containing window/door openings, the opening void is already subtracted
-from the wall mesh, so the two-largest-surfaces approach still identifies the
-correct front/back faces. Dedicated openings (`IfcRelVoidsElement`) handling is
-not implemented in this version.
-
-## Composite / decomposed elements
-
-Some models express a composite element (e.g. a multi-layer wall) as an element
-decomposed via `IfcRelAggregates` into `IfcBuildingElementPart` sub-elements, each
-with its own Body geometry. When such an element has no own tessellated `Body`
-mesh, its tilt is measured as a whole by combining the geometry of all its parts
-(recursively through the aggregation). The parts themselves remain listed and
-measured independently, so a whole wall and its layers both appear in the result.
+For walls with openings, the opening void is already subtracted from the wall mesh. Composite elements decomposed via `IfcRelAggregates` or nested via `IfcRelNests` into `IfcBuildingElementPart` sub-elements without an own Body mesh are synthesized by the shared geometry cache via boolean union.

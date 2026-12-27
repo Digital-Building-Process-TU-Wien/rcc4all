@@ -1,9 +1,9 @@
 <script setup lang="ts">
 const isScrolled = ref(false)
-const sdk = usePayloadSDK()
 const { t } = useI18n()
-const user = sdk.user
-const greetingName = computed(() => user.value?.email ?? t('account.user'))
+const cmsEnabled = useCmsEnabled()
+const cms = useCms()
+
 function updateHeaderState() {
   isScrolled.value = window.scrollY > 8
 }
@@ -39,49 +39,43 @@ onBeforeUnmount(() => {
             {{ t('nav.start') }}
           </NuxtLink>
           <NuxtLink
-            to="/projects"
+            to="/node-demo"
             class="transition hover:text-slate-950"
           >
-            {{ t('nav.projects') }}
+            {{ t('nav.nodeEditor') }}
           </NuxtLink>
-          <NuxtLink
-            to="/groups"
-            class="transition hover:text-slate-950"
-          >
-            {{ t('nav.groups') }}
-          </NuxtLink>
-          <NuxtLink
-            v-if="user"
-            to="/account"
-            class="transition hover:text-slate-950"
-          >
-            {{ t('nav.account') }}
-          </NuxtLink>
-          <NuxtLink
-            v-if="!user"
-            to="/login"
-            class="text-xs font-semibold uppercase tracking-widest text-slate-600 transition hover:text-slate-950"
-          >
-            {{ t('nav.login') }}
-          </NuxtLink>
+          <template v-if="cmsEnabled">
+            <NuxtLink
+              to="/projects"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.projects') }}
+            </NuxtLink>
+            <NuxtLink
+              to="/groups"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.groups') }}
+            </NuxtLink>
+            <NuxtLink
+              v-if="cms.user.value"
+              to="/account"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.account') }}
+            </NuxtLink>
+            <NuxtLink
+              v-else
+              to="/login"
+              class="transition hover:text-slate-950"
+            >
+              {{ t('nav.login') }}
+            </NuxtLink>
+          </template>
           <div class="ml-auto flex items-center gap-2">
             <LocaleSwitcher />
+            <CmsHeaderAuth v-if="cmsEnabled" />
           </div>
-          <UBadge
-            v-if="user"
-            color="primary"
-            variant="solid"
-          >
-            {{ t('nav.hello') }}, {{ greetingName }}
-          </UBadge>
-          <UButton
-            v-if="user"
-            color="neutral"
-            variant="outline"
-            @click="sdk.logout()"
-          >
-            {{ t('nav.logout') }}
-          </UButton>
         </nav>
       </div>
     </header>

@@ -3,27 +3,27 @@
   "$id": "nodes/tilt_of_components.schema.json",
   "type": "object",
   "title": "Tilt of Components",
-  "description": "Measure the tilt of building components relative to the horizontal plane and flag components outside configured angle limits.",
+  "description": "Measure the tilt of building components relative to the horizontal plane and flag components outside configured angle or slope limits.",
   "categories": [
     "geometry"
   ],
-  "markdownDescription": "Measures the tilt angle (in degrees, relative to horizontal) of IFC building components and checks each component against the configured threshold. Results can be connected directly to **BCF Output**.\n\n## Settings\n\n- **Element category**:\n  - **2D** \u2014 measures the two largest flat faces (walls, slabs, roofs).\n  - **1D** \u2014 measures the longitudinal axis (columns, beams).\n- **Comparison method**: Choose the condition that flags a component as failed (**Greater than lower limit**, **Less than upper limit**, **Inside interval**, or **Outside interval**), along with the corresponding limit(s) and **Tolerance (\u00b0)**.\n- **Horizontal separation angle (\u00b0)**: Maximum horizontal (x,y-plane) angle deviation between adjacent triangle facets to be merged into one surface \u2014 needed for curved surfaces (must be at least `1\u00b0`).\n\n## Inputs & Outputs\n\n- **Elements** (required): Building components from **Ifc Element Filter**.\n- **Elements** (output): Check results ready for **BCF Output**, plus **Passed elements**, **Failed elements**, and summary counts.",
+  "markdownDescription": "Measures the tilt angle (relative to the horizontal plane) of IFC building components and checks each component against the configured threshold. Results can be connected directly to **BCF Output** or downstream to **Pipe Port Flow Check**.\n\n## Settings\n\n- **Element category**:\n  - **2D elements** \u2014 measures the two largest flat faces (walls, slabs, roofs).\n  - **1D elements** \u2014 measures the longitudinal axis of elongated elements (columns, beams, pipes, ducts).\n  - **Pipe fittings** \u2014 traces pipe paths between sockets (bends, tees, crosses, reducers) and checks both slope and interior sag.\n- **Comparison method**: Choose when a component is flagged as failed (**Maximum tilt**, **Minimum tilt**, **Inside interval**, **Outside interval**, or **Exact value**), along with the corresponding limit(s) in **Degrees (\u00b0)** or **Percent slope (%)**, and **Tolerance (\u00b0)**.\n- **Horizontal separation angle (\u00b0)** (*2D only*): Maximum horizontal (x,y-plane) angle deviation between adjacent facets to be merged into one surface \u2014 needed for curved surfaces (must be at least `1\u00b0`).\n- **Sag tolerance (m)** (*Pipe fittings only*): Maximum depth of a local dip along a traced fitting path before it is flagged, even if the overall slope passes.\n\n## Inputs & Outputs\n\n- **Elements** (required): Building components from **Ifc Element Filter**.\n- **Elements** (output): Check results ready for **BCF Output**, plus **Passed elements**, **Failed elements**, and summary counts.",
   "locales": {
     "de": {
       "title": "Neigung von Bauteilen",
-      "description": "Misst die Neigung von Bauteilen relativ zur Horizontalebene und kennzeichnet Bauteile au\u00dferhalb der konfigurierten Winkelgrenzen.",
+      "description": "Misst die Neigung von Bauteilen relativ zur Horizontalebene und kennzeichnet Bauteile au\u00dferhalb der konfigurierten Winkel- oder Gef\u00e4llegrenzen.",
       "categories": [
         "geometry"
       ],
-      "markdownDescription": "Misst den Neigungswinkel (in Grad, relativ zur Horizontalen) von IFC-Bauteilen und pr\u00fcft jedes Bauteil gegen den konfigurierten Grenzwert. Die Ergebnisse k\u00f6nnen direkt mit **BCF-Ausgabe** verbunden werden.\n\n## Einstellungen\n\n- **Elementkategorie**:\n  - **2D** \u2014 misst die beiden gr\u00f6\u00dften ebenen Fl\u00e4chen (W\u00e4nde, Decken, D\u00e4cher).\n  - **1D** \u2014 misst die L\u00e4ngsachse (St\u00fctzen, Tr\u00e4ger).\n- **Vergleichsmethode**: W\u00e4hlen Sie, wann ein Bauteil als fehlgeschlagen gekennzeichnet wird (**Gr\u00f6\u00dfer als Untergrenze**, **Kleiner als Obergrenze**, **Innerhalb des Intervalls** oder **Au\u00dferhalb des Intervalls**), sowie die zugeh\u00f6rigen Grenzwerte und **Toleranz (\u00b0)**.\n- **Horizontal-Trennwinkel (\u00b0)**: Maximale Abweichung des Horizontalwinkels (x,y-Ebene) zwischen benachbarten Teilfl\u00e4chen, damit sie zu einer Fl\u00e4che zusammengefasst werden \u2014 erforderlich f\u00fcr gekr\u00fcmmte Fl\u00e4chen (mindestens `1\u00b0`).\n\n## Eing\u00e4nge & Ausgaben\n\n- **Elemente** (erforderlich): Bauteile aus **Ifc Element Filter**.\n- **Elemente** (Ausgabe): Pr\u00fcfergebnisse f\u00fcr **BCF-Ausgabe**, plus **Bestandene Elemente**, **Fehlgeschlagene Elemente** und Zusammenfassungsz\u00e4hler."
+      "markdownDescription": "Misst den Neigungswinkel (relativ zur Horizontalen) von IFC-Bauteilen und pr\u00fcft jedes Bauteil gegen den konfigurierten Grenzwert. Die Ergebnisse k\u00f6nnen direkt mit **BCF-Ausgabe** oder nachgelagert mit **Pr\u00fcfung der Rohr-Flussrichtung** verbunden werden.\n\n## Einstellungen\n\n- **Element-Kategorie**:\n  - **2D-Elemente** \u2014 misst die beiden gr\u00f6\u00dften ebenen Fl\u00e4chen (W\u00e4nde, Decken, D\u00e4cher).\n  - **1D-Elemente** \u2014 misst die L\u00e4ngsachse l\u00e4nglicher Bauteile (St\u00fctzen, Tr\u00e4ger, Rohre, Leitungen).\n  - **Rohrformst\u00fccke** \u2014 vollzieht den Rohrverlauf zwischen Stutzen nach (B\u00f6gen, T-St\u00fccke, Kreuze, Reduzierungen) und pr\u00fcft sowohl Gef\u00e4lle als auch inneren Durchhang.\n- **Vergleichsmethode**: W\u00e4hlen Sie, wann ein Bauteil als fehlgeschlagen gekennzeichnet wird (**Maximalwinkel**, **Mindestwinkel**, **Innerhalb des Intervalls**, **Au\u00dferhalb des Intervalls** oder **Exakter Wert**), zusammen mit den zugeh\u00f6rigen Grenzwerten in **Grad (\u00b0)** oder **Gef\u00e4lle in Prozent (%)** sowie **Toleranz (\u00b0)**.\n- **Horizontaler Trennungswinkel (\u00b0)** (*nur 2D*): Maximale Abweichung des Horizontalwinkels (x,y-Ebene) zwischen benachbarten Teilfl\u00e4chen, damit sie zu einer Fl\u00e4che zusammengefasst werden \u2014 erforderlich f\u00fcr gekr\u00fcmmte Fl\u00e4chen (mindestens `1\u00b0`).\n- **Durchhangtoleranz (m)** (*nur Rohrformst\u00fccke*): Maximale Tiefe einer lokalen Senke entlang eines nachvollzogenen Formst\u00fcckverlaufs, bevor sie gekennzeichnet wird \u2014 auch wenn das Gesamtgef\u00e4lle ausreicht.\n\n## Eing\u00e4nge & Ausgaben\n\n- **Elemente** (erforderlich): Bauteile aus **Ifc Element Filter**.\n- **Elemente** (Ausgabe): Pr\u00fcfergebnisse f\u00fcr **BCF-Ausgabe**, plus **Bestandene Elemente**, **Fehlgeschlagene Elemente** und Zusammenfassungsz\u00e4hler."
     },
     "en": {
       "title": "Tilt of Components",
-      "description": "Measure the tilt of building components relative to the horizontal plane and flag components outside configured angle limits.",
+      "description": "Measure the tilt of building components relative to the horizontal plane and flag components outside configured angle or slope limits.",
       "categories": [
         "geometry"
       ],
-      "markdownDescription": "Measures the tilt angle (in degrees, relative to horizontal) of IFC building components and checks each component against the configured threshold. Results can be connected directly to **BCF Output**.\n\n## Settings\n\n- **Element category**:\n  - **2D** \u2014 measures the two largest flat faces (walls, slabs, roofs).\n  - **1D** \u2014 measures the longitudinal axis (columns, beams).\n- **Comparison method**: Choose the condition that flags a component as failed (**Greater than lower limit**, **Less than upper limit**, **Inside interval**, or **Outside interval**), along with the corresponding limit(s) and **Tolerance (\u00b0)**.\n- **Horizontal separation angle (\u00b0)**: Maximum horizontal (x,y-plane) angle deviation between adjacent triangle facets to be merged into one surface \u2014 needed for curved surfaces (must be at least `1\u00b0`).\n\n## Inputs & Outputs\n\n- **Elements** (required): Building components from **Ifc Element Filter**.\n- **Elements** (output): Check results ready for **BCF Output**, plus **Passed elements**, **Failed elements**, and summary counts."
+      "markdownDescription": "Measures the tilt angle (relative to the horizontal plane) of IFC building components and checks each component against the configured threshold. Results can be connected directly to **BCF Output** or downstream to **Pipe Port Flow Check**.\n\n## Settings\n\n- **Element category**:\n  - **2D elements** \u2014 measures the two largest flat faces (walls, slabs, roofs).\n  - **1D elements** \u2014 measures the longitudinal axis of elongated elements (columns, beams, pipes, ducts).\n  - **Pipe fittings** \u2014 traces pipe paths between sockets (bends, tees, crosses, reducers) and checks both slope and interior sag.\n- **Comparison method**: Choose when a component is flagged as failed (**Maximum tilt**, **Minimum tilt**, **Inside interval**, **Outside interval**, or **Exact value**), along with the corresponding limit(s) in **Degrees (\u00b0)** or **Percent slope (%)**, and **Tolerance (\u00b0)**.\n- **Horizontal separation angle (\u00b0)** (*2D only*): Maximum horizontal (x,y-plane) angle deviation between adjacent facets to be merged into one surface \u2014 needed for curved surfaces (must be at least `1\u00b0`).\n- **Sag tolerance (m)** (*Pipe fittings only*): Maximum depth of a local dip along a traced fitting path before it is flagged, even if the overall slope passes.\n\n## Inputs & Outputs\n\n- **Elements** (required): Building components from **Ifc Element Filter**.\n- **Elements** (output): Check results ready for **BCF Output**, plus **Passed elements**, **Failed elements**, and summary counts."
     }
   },
   "properties": {
@@ -32,59 +32,91 @@
       "properties": {
         "element_category": {
           "default": "2d",
-          "description": "'2d' measures the two largest flat surfaces (walls & slabs); '1d' measures the longitudinal axis of the element (columns & beams).",
+          "description": "'2d' measures the two largest flat surfaces (walls & slabs); '1d' measures the longitudinal axis of elongated elements (beams, columns, pipes, ducts); 'pipe_fittings' traces the pipe path of fittings (bends, tees, reducers) between their sockets and checks slope and sag per traced path.",
           "enum": [
             "2d",
-            "1d"
+            "1d",
+            "pipe_fittings"
           ],
           "title": "Element category",
           "type": "string"
         },
         "comparison_method": {
           "default": "greater_than_lower",
-          "description": "How the measured tilt is checked against the limits. 'greater_than_lower' / 'less_than_upper' use the single lower / upper limit; 'inside_interval' / 'outside_interval' use the interval barriers.",
+          "description": "How the measured tilt is checked against the limits. 'greater_than_lower' / 'less_than_upper' use the single lower / upper limit; 'inside_interval' / 'outside_interval' use the interval barriers; 'exact_value' uses the exact value.",
           "enum": [
             "greater_than_lower",
             "less_than_upper",
             "inside_interval",
-            "outside_interval"
+            "outside_interval",
+            "exact_value"
           ],
           "title": "Comparison method",
           "type": "string"
         },
+        "limit_unit": {
+          "default": "deg",
+          "description": "Unit of the comparison limits (lower_limit, upper_limit, interval_lower, interval_upper and exact_value). 'deg' uses degrees; 'slope_percent' uses percent slope (rise over horizontal run x 100) and is converted to degrees before comparison. Tolerance and horizontal_separation_angle always use degrees. Results are always reported in degrees.",
+          "enum": [
+            "deg",
+            "slope_percent"
+          ],
+          "title": "Limit unit",
+          "type": "string"
+        },
         "lower_limit": {
           "default": 0.0,
-          "description": "Tilt is flagged when it exceeds this value (comparison_method = greater_than_lower).",
-          "title": "Lower limit (\u00b0)",
+          "description": "Tilt is flagged when it exceeds this value (comparison_method = greater_than_lower). Interpreted in limit_unit.",
+          "minimum": 0,
+          "title": "Lower limit",
           "type": "number"
         },
         "upper_limit": {
           "default": 90.0,
-          "description": "Tilt is flagged when it is below this value (comparison_method = less_than_upper).",
-          "title": "Upper limit (\u00b0)",
+          "description": "Tilt is flagged when it is below this value (comparison_method = less_than_upper). Interpreted in limit_unit.",
+          "minimum": 0,
+          "title": "Upper limit",
           "type": "number"
         },
         "interval_lower": {
           "default": 0.0,
-          "description": "Lower barrier used for inside_interval / outside_interval.",
-          "title": "Interval lower (\u00b0)",
+          "description": "Lower barrier used for inside_interval / outside_interval. Interpreted in limit_unit.",
+          "minimum": 0,
+          "title": "Interval lower",
           "type": "number"
         },
         "interval_upper": {
           "default": 90.0,
-          "description": "Upper barrier used for inside_interval / outside_interval.",
-          "title": "Interval upper (\u00b0)",
+          "description": "Upper barrier used for inside_interval / outside_interval. Interpreted in limit_unit.",
+          "minimum": 0,
+          "title": "Interval upper",
+          "type": "number"
+        },
+        "exact_value": {
+          "default": 0.0,
+          "description": "Target value used by exact_value. The tilt is flagged when it deviates from this value by more than the tolerance. Interpreted in limit_unit.",
+          "minimum": 0,
+          "title": "Exact value",
           "type": "number"
         },
         "horizontal_separation_angle": {
           "default": 5.0,
-          "description": "Maximum horizontal angle deviation between two triangles to still count as the same surface. Used to merge the facets of curved / round objects.",
+          "description": "Maximum horizontal angle deviation between two triangles to still count as the same surface. Used to merge the facets of curved / round objects. Only used by the 2d category.",
+          "minimum": 0,
           "title": "Horizontal separation angle (\u00b0)",
+          "type": "number"
+        },
+        "sag_tolerance": {
+          "default": 0.001,
+          "description": "Maximum depth of a local dip (sag) along a traced fitting path before it is flagged. Only used by the pipe_fittings category.",
+          "minimum": 0,
+          "title": "Sag tolerance (m)",
           "type": "number"
         },
         "tolerance": {
           "default": 0.1,
-          "description": "Shared tolerance added/subtracted to the limits when flagging.",
+          "description": "Shared tolerance added/subtracted to the angle limits when flagging. Does not apply to the pipe_fittings sag check (see sag_tolerance).",
+          "minimum": 0,
           "title": "Tolerance (\u00b0)",
           "type": "number"
         }
@@ -101,17 +133,17 @@
           "type": "integer"
         },
         "summary_passed_count": {
-          "description": "Number of checked elements with no flagged surface/axis.",
+          "description": "Number of checked elements with no flagged surface/axis/path.",
           "title": "Passed count",
           "type": "integer"
         },
         "summary_failed_count": {
-          "description": "Number of checked elements with at least one flagged surface/axis.",
+          "description": "Number of checked elements with at least one flagged surface/axis/path.",
           "title": "Failed count",
           "type": "integer"
         },
         "summary_check_count": {
-          "description": "Total number of surface/axis checks across all elements.",
+          "description": "Total number of surface/axis/path checks across all elements.",
           "title": "Check count",
           "type": "integer"
         },
@@ -174,16 +206,48 @@
                       "type": "string"
                     },
                     "expected_value": {
-                      "default": "",
-                      "description": "Expected value as a string (empty for is_true / is_false and range checks).",
-                      "title": "Expected value",
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Expected value"
                     },
                     "actual_value": {
-                      "default": "",
-                      "description": "Measured/read value as a string, or empty if the value is missing.",
-                      "title": "Actual value",
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Actual value"
                     },
                     "unit": {
                       "default": "",

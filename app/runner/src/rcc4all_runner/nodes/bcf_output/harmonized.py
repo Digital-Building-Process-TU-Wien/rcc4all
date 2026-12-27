@@ -6,13 +6,15 @@ and ``HarmonizedElement`` (one checked element with its list of checks).
 
 Consuming checking nodes alias them so their result carries the exact same
 shape, allowing ``bcf_output`` to turn failures from LOI-Check,
-Tilt-of-Components or Comparison into BCF topics without caring which node
-produced the data:
+Tilt-of-Components, Pipe Port Flow Check or Comparison into BCF topics
+without caring which node produced the data:
 
 - ``loi_check``: ``PropertyCheckResult = HarmonizedCheckResult``,
   ``ComparisonElement = HarmonizedElement``.
 - ``tilt_of_components``: ``TiltCheck = HarmonizedCheckResult``,
   ``TiltsElement = HarmonizedElement``.
+- ``pipe_port_flow_check``: ``PortFlowCheck = HarmonizedCheckResult``,
+  ``PortFlowElement = HarmonizedElement``.
 - ``comparison``: ``ComparisonCheckResult = HarmonizedCheckResult``,
   ``ComparisonElement = HarmonizedElement``.
 
@@ -37,15 +39,23 @@ class HarmonizedCheckResult(NodeModel):
         title="Check parameter",
         description="The parameter being checked (e.g. the property name, or 'angle').",
     )
-    expected_value: str = Field(
-        default="",
+    expected_value: str | float | bool | int | None = Field(
+        default=None,
         title="Expected value",
-        description="Expected value as a string (empty for is_true / is_false and range checks).",
+        description=(
+            "Expected value as a string, number or boolean (empty for is_true / "
+            "is_false and range checks). Values stay typed here; the bcf_output "
+            "node formats them into display strings when rendering topics."
+        ),
     )
-    actual_value: str = Field(
-        default="",
+    actual_value: str | float | bool | int | None = Field(
+        default=None,
         title="Actual value",
-        description="Measured/read value as a string, or empty if the value is missing.",
+        description=(
+            "Measured/read value as a string, number or boolean, or empty if the "
+            "value is missing. Values stay typed here; the bcf_output node "
+            "formats them into display strings when rendering topics."
+        ),
     )
     unit: str = Field(
         default="",

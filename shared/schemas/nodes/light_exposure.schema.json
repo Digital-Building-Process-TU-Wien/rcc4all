@@ -1,0 +1,980 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "nodes/light_exposure.schema.json",
+  "type": "object",
+  "title": "Light Exposure",
+  "description": "OIB-RL-3 daylight exposure check comparing each room's unobstructed opening area against its floor area, including overhang, room depth, and planar clear view checks.",
+  "categories": [
+    "geometry",
+    "validation"
+  ],
+  "markdownDescription": "Checks daylight exposure (OIB-RL-3) for rooms based on opening cap surfaces from **Opening Surface**. For each opening, shadows from **Obstacles** are subtracted under clear view and angled light incidence, and each room's exposed opening area is compared against the required ratio of its floor area.\n\n## How to use\n\n1. Run **Opening Surface** with **Output type** set to **Cap surfaces**, **Spaces** connected, and **Cap face** set to **Opposite the space**, then connect its **Openings** output here.\n2. Connect **Obstacles** to an **Ifc Element Filter** selecting potentially obstructing building elements (walls, slabs, columns, balconies, neighboring buildings).\n3. Optionally enable and configure **Overhang bonus** (with **Overhang obstacles** connected), **Room depth**, **Planar clear view**, **Room shape coefficient**, or connect **Wintergarden spaces** for glazed anterooms.\n\n## Outputs\n\n- **Elements**: Per-room check results ready for **BCF Output** or **Light Exposure IFC Generator** (**Spaces** input).\n- **Openings**: Per-opening exposure details and helper geometry for **Light Exposure IFC Generator**.\n- **Passed spaces** / **Failed spaces** and summary counts.",
+  "locales": {
+    "de": {
+      "title": "Belichtung",
+      "description": "Tageslichtpr\u00fcfung nach OIB-RL-3: vergleicht pro Raum die unverschattete \u00d6ffnungsfl\u00e4che mit der Grundfl\u00e4che inklusive Vorbau-, Raumtiefen- und freier Sichtpr\u00fcfung.",
+      "categories": [
+        "geometry",
+        "validation"
+      ],
+      "markdownDescription": "Pr\u00fcft die Tageslichtbelichtung (OIB-RL-3) von R\u00e4umen auf Basis der Deckelfl\u00e4chen aus **\u00d6ffnungsfl\u00e4chen**. F\u00fcr jede \u00d6ffnung werden Verschattungen durch **Hindernisse** unter freier Sicht und schr\u00e4gem Lichteinfall abgezogen und die belichtete Fl\u00e4che pro Raum mit dem erforderlichen Anteil der Grundfl\u00e4che verglichen.\n\n## Verwendung\n\n1. F\u00fchren Sie **\u00d6ffnungsfl\u00e4chen** mit **Ausgabetyp** = **Deckelfl\u00e4chen**, verbundenen **R\u00e4umen** und **Deckelfl\u00e4che** = **Dem Raum abgewandt (gegen\u00fcberliegend)** aus und verbinden Sie dessen Ausgabe **\u00d6ffnungen** hier.\n2. Verbinden Sie **Hindernisse** mit einem **Ifc Element Filter** f\u00fcr potenziell verschattende Bauteile (W\u00e4nde, Decken, St\u00fctzen, Balkone, Nachbargeb\u00e4ude).\n3. Aktivieren und konfigurieren Sie bei Bedarf **Vorbauten**, **Raumtiefe**, **Planare freie Sicht**, **Raumformkoeffizient** oder verbinden Sie **Wintergartenr\u00e4ume** f\u00fcr verglaste Vorr\u00e4ume.\n\n## Ausgaben\n\n- **Elemente**: Raumergebnisse f\u00fcr **BCF-Ausgabe** oder **Belichtung IFC-Generator** (Eingang **R\u00e4ume**).\n- **\u00d6ffnungen**: Belichtungsdaten und Hilfsgeometrie pro \u00d6ffnung f\u00fcr **Belichtung IFC-Generator**.\n- **Bestandene R\u00e4ume** / **Fehlgeschlagene R\u00e4ume** sowie Zusammenfassungsz\u00e4hler."
+    },
+    "en": {
+      "title": "Light Exposure",
+      "description": "OIB-RL-3 daylight exposure check comparing each room's unobstructed opening area against its floor area, including overhang, room depth, and planar clear view checks.",
+      "categories": [
+        "geometry",
+        "validation"
+      ],
+      "markdownDescription": "Checks daylight exposure (OIB-RL-3) for rooms based on opening cap surfaces from **Opening Surface**. For each opening, shadows from **Obstacles** are subtracted under clear view and angled light incidence, and each room's exposed opening area is compared against the required ratio of its floor area.\n\n## How to use\n\n1. Run **Opening Surface** with **Output type** set to **Cap surfaces**, **Spaces** connected, and **Cap face** set to **Opposite the space**, then connect its **Openings** output here.\n2. Connect **Obstacles** to an **Ifc Element Filter** selecting potentially obstructing building elements (walls, slabs, columns, balconies, neighboring buildings).\n3. Optionally enable and configure **Overhang bonus** (with **Overhang obstacles** connected), **Room depth**, **Planar clear view**, **Room shape coefficient**, or connect **Wintergarden spaces** for glazed anterooms.\n\n## Outputs\n\n- **Elements**: Per-room check results ready for **BCF Output** or **Light Exposure IFC Generator** (**Spaces** input).\n- **Openings**: Per-opening exposure details and helper geometry for **Light Exposure IFC Generator**.\n- **Passed spaces** / **Failed spaces** and summary counts."
+    }
+  },
+  "properties": {
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "clear_view_distance": {
+          "default": 2.0,
+          "description": "The whole light entry area must provide a clear view for this distance; a space (volume) in front of the light entry area is checked for obstacles (OIB 3.9.1.1 clear view).",
+          "title": "Required distance of clear view",
+          "type": "number"
+        },
+        "light_incidence_distance": {
+          "default": 75.0,
+          "description": "Extrusion length in metres of the angled light-incidence prisms (OIB 3.9.1.2 free light incidence).",
+          "title": "Light incidence distance",
+          "type": "number"
+        },
+        "vertical_angle": {
+          "default": 45.0,
+          "description": "Required vertical angle alpha for the free light incidence, in degrees \u2014 this defines one required angle (OIB 3.9.1.2: 45 to the horizontal, independent of the cap's tilt; 0 = horizontal, 90 = vertical). Horizontal caps ignore it \u2014 their light direction is perpendicular to the opening surface.",
+          "title": "Required vertical angle",
+          "type": "number"
+        },
+        "horizontal_angle": {
+          "default": 30.0,
+          "description": "Allowed horizontal rotation \u03b2 of the free light incidence to each side of the cap normal, in degrees \u2014 this defines a range of possible angles. Capped below 90: the projection along the light direction degenerates at 90.",
+          "title": "Allowed horizontal rotation",
+          "type": "number"
+        },
+        "angle_step": {
+          "default": 1.0,
+          "description": "Step in degrees of the horizontal sweep; angles are evaluated from 0 outward to both sides (order of ascending absolute angle).",
+          "title": "Angle step",
+          "type": "number"
+        },
+        "required_ratio": {
+          "default": 0.12,
+          "description": "Light entry area ratio for windows/doors with unobstructed light incidence; the base ratio of the required-ratio ladder, relative to the room's floor area.",
+          "title": "Light entry area ratio for windows/doors with unobstructed light incidence",
+          "type": "number"
+        },
+        "overhang_bonus_enabled": {
+          "default": true,
+          "description": "Light entry area ratio for windows/doors with obstructed light incidence due to an overhang; the overhang bounds represent the distance from the facade.",
+          "title": "Increase light entry area ratio for obstructed light incidence",
+          "type": "boolean"
+        },
+        "overhang_bound1": {
+          "default": 1.5,
+          "description": "Overhang distance in metres up to which the light entry area ratio for unobstructed light incidence applies; above it the required light entry area ratio applies.",
+          "title": "Max overhang 1",
+          "type": "number"
+        },
+        "overhang_bound2": {
+          "default": 3.0,
+          "description": "Overhang distance in metres above which the required light entry area ratio is raised by 'Additional ratio' per started 'Per distance'.",
+          "title": "Max overhang 2",
+          "type": "number"
+        },
+        "overhang_ratio2": {
+          "default": 0.15,
+          "description": "Required light entry area ratio for an overhang beyond max overhang 1; raised per started step beyond max overhang 2.",
+          "title": "Required light entry area ratio",
+          "type": "number"
+        },
+        "overhang_extra_distance": {
+          "default": 1.0,
+          "description": "Interval above the max overhang for increasing the required value.",
+          "title": "Per distance",
+          "type": "number"
+        },
+        "overhang_extra_ratio": {
+          "default": 0.02,
+          "description": "Ratio added per started step of overhang beyond max overhang 2.",
+          "title": "Additional ratio",
+          "type": "number"
+        },
+        "room_depth_increase_enabled": {
+          "default": true,
+          "description": "Increase the light entry area ratio for rooms deeper than the max room depth.",
+          "title": "Increase light entry area ratio above max room depth",
+          "type": "boolean"
+        },
+        "room_depth_limit": {
+          "default": 5.0,
+          "description": "Room depth in metres above which the light entry area ratio increases.",
+          "title": "Max room depth",
+          "type": "number"
+        },
+        "room_depth_interval": {
+          "default": 1.0,
+          "description": "Step length in metres of room depth beyond the max room depth; every started interval adds 'Additional light entry area ratio'.",
+          "title": "Per distance",
+          "type": "number"
+        },
+        "room_depth_extra_ratio": {
+          "default": 0.01,
+          "description": "Ratio added per started interval of room depth.",
+          "title": "Additional light entry area ratio",
+          "type": "number"
+        },
+        "planar_clear_view_enabled": {
+          "default": true,
+          "description": "Check the planar clear view (OIB 3.9.1.1 at a specific height): the room passes when enough openings provide an unobstructed sight band at the sight height.",
+          "title": "Planar clear view",
+          "type": "boolean"
+        },
+        "planar_clear_view_height": {
+          "default": 1.2,
+          "description": "Height in metres above the floor elevation at which the sight band is sliced.",
+          "title": "Planar clear view height",
+          "type": "number"
+        },
+        "planar_clear_view_distance": {
+          "default": 6.0,
+          "description": "Horizontal extrusion length in metres of the sight band away from the opening.",
+          "title": "Planar clear view distance",
+          "type": "number"
+        },
+        "planar_min_passed_windows": {
+          "default": 1,
+          "description": "Number of openings per room that must provide an unobstructed sight band.",
+          "title": "Planar clear view minimum windows",
+          "type": "integer"
+        },
+        "room_shape_coefficient_enabled": {
+          "default": false,
+          "description": "Require a room shape coefficient: in rooms with an irregular shape the depth in front of the light entry objects can differ from the actual room depth, so the room is flagged for manual verification when the coefficient falls below the threshold.",
+          "title": "Use room shape coefficient",
+          "type": "boolean"
+        },
+        "room_shape_coefficient": {
+          "default": 0.7,
+          "description": "Minimum accepted room shape coefficient a/c \u2014 the calculated room depth divided by the maximum distance between two vertices of the room footprint (holes removed). The value can vary from 0 to 1; when a equals b the value is 0.707 (square room). Below it a manual verification of the room depth is required.",
+          "title": "Room shape coefficient (a/c)",
+          "type": "number"
+        }
+      },
+      "title": "LightExposureSettings",
+      "type": "object"
+    },
+    "result": {
+      "additionalProperties": false,
+      "properties": {
+        "summary_space_count": {
+          "description": "Number of spaces (rooms) checked.",
+          "title": "Space count",
+          "type": "integer"
+        },
+        "summary_passed_count": {
+          "description": "Number of rooms that passed the light exposure check.",
+          "title": "Passed count",
+          "type": "integer"
+        },
+        "summary_failed_count": {
+          "description": "Number of rooms that failed the light exposure check.",
+          "title": "Failed count",
+          "type": "integer"
+        },
+        "summary_planar_passed_count": {
+          "default": 0,
+          "description": "Number of rooms that passed the planar clear view check.",
+          "title": "Planar clear view passed count",
+          "type": "integer"
+        },
+        "summary_planar_failed_count": {
+          "default": 0,
+          "description": "Rooms that failed the planar clear view check (including missing ones).",
+          "title": "Planar clear view failed count",
+          "type": "integer"
+        },
+        "passed_space_express_ids": {
+          "default": [],
+          "description": "Qualified references of the member spaces of passed rooms.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Passed space express IDs",
+          "type": "array"
+        },
+        "failed_space_express_ids": {
+          "default": [],
+          "description": "Qualified references of the member spaces of failed rooms.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed space express IDs",
+          "type": "array"
+        },
+        "elements": {
+          "default": [],
+          "description": "Per-room harmonized check results (key 'light_exposure_ratio'); bindable to bcf_output elements.",
+          "items": {
+            "additionalProperties": false,
+            "description": "Per-room harmonized light-exposure check result.\n\nThis is the BCF ground-truth shape: the shared ``HarmonizedElement`` base\n(``express_ids``, ``class_name``, ``failed``, ``checks``) and nothing else.\nEvery per-room value (ratio, required ratio, floor area, exposed area, room\ndepth, shape coefficient, space names, wintergarden flag, connected-space\nrefs) is carried as a ``HarmonizedCheckResult`` entry in ``checks``, so the\n``bcf_output`` and ``light_exposure_ifc_generator`` nodes read the same\naligned, non-duplicated output.",
+            "properties": {
+              "express_ids": {
+                "description": "The element reference(s) this element carries. Usually a single raw reference (`<slug>:expr:<id>`, an `inter:intersection_...` helper key, or a `_`-joined distance pair) that bcf_output expands into IFC member objects for viewpoints.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Express IDs",
+                "type": "array"
+              },
+              "class_name": {
+                "description": "IFC entity class (e.g. IFCWALL) or 'unknown' for missing entities.",
+                "title": "Class name",
+                "type": "string"
+              },
+              "failed": {
+                "description": "True if at least one check on this element failed.",
+                "title": "Failed",
+                "type": "boolean"
+              },
+              "checks": {
+                "default": [],
+                "description": "List of check results for this element.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "description": "Stable identifier for this check (e.g. a property key or 'surface_0').",
+                      "title": "Key",
+                      "type": "string"
+                    },
+                    "check_parameter": {
+                      "description": "The parameter being checked (e.g. the property name, or 'angle').",
+                      "title": "Check parameter",
+                      "type": "string"
+                    },
+                    "expected_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Expected value"
+                    },
+                    "actual_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Actual value"
+                    },
+                    "unit": {
+                      "default": "",
+                      "description": "Measurement unit of the compared value, or empty when unknown.",
+                      "title": "Unit",
+                      "type": "string"
+                    },
+                    "missing": {
+                      "default": false,
+                      "description": "True when the value is not present / could not be measured.",
+                      "title": "Missing",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "Whether the check passed.",
+                      "title": "Passed",
+                      "type": "boolean"
+                    },
+                    "expected_value_condition": {
+                      "default": "",
+                      "description": "The comparison operator that was applied (empty for checks with none).",
+                      "title": "Expected value condition",
+                      "type": "string"
+                    },
+                    "expected_value_min": {
+                      "default": "",
+                      "description": "Lower barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value min",
+                      "type": "string"
+                    },
+                    "expected_value_max": {
+                      "default": "",
+                      "description": "Upper barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value max",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "check_parameter",
+                    "passed"
+                  ],
+                  "title": "HarmonizedCheckResult",
+                  "type": "object"
+                },
+                "title": "Checks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "express_ids",
+              "class_name",
+              "failed"
+            ],
+            "title": "LightExposureSpace",
+            "type": "object"
+          },
+          "title": "Elements",
+          "type": "array"
+        },
+        "openings": {
+          "default": [],
+          "description": "Per-opening exposure data (plain reporting, not checks).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "express_id": {
+                "description": "Qualified reference of the opening (`<slug>:expr:<id>`).",
+                "title": "Express ID",
+                "type": "string"
+              },
+              "host_express_id": {
+                "default": "",
+                "description": "Qualified reference of the host element the opening voids.",
+                "title": "Host express ID",
+                "type": "string"
+              },
+              "geometry_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the opening's cap surface.",
+                "title": "Geometry key"
+              },
+              "adjacent_space_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference of the space the cap was selected against.",
+                "title": "Adjacent space"
+              },
+              "surface_area": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Cap surface area in m\u00b2, or None when unavailable.",
+                "title": "Surface area"
+              },
+              "exposed_area": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Light-exposed cap area in m\u00b2 at the reported required-ratio level \u2014 the best level for an unused opening, the level its room's check credited for a used one \u2014 or None when it could not be computed.",
+                "title": "Exposed area"
+              },
+              "best_angle": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Horizontal sweep angle in degrees of the reported exposure: the best level for an unused opening, the used level for a used one (0 = straight on).",
+                "title": "Best angle"
+              },
+              "overhang_distance": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Largest obstruction distance in metres in the cap plane at the reported required-ratio level, or 0 when nothing obstructs.",
+                "title": "Overhang distance"
+              },
+              "required_ratio": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Required-ratio level the reported exposure was measured at: the best level for an unused opening, the level its room's check credited for a used one.",
+                "title": "Required ratio"
+              },
+              "room_depth": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Room depth in metres measured in front of this light entry area, or None when it could not be determined.",
+                "title": "Room depth"
+              },
+              "levels": {
+                "default": [],
+                "description": "Light entry area per required-ratio level, ascending: one entry per distinct level (one when no or one overhang applies, several when several overhang distances apply).",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "required_ratio": {
+                      "description": "One required-ratio level of the opening (overhang ladder plus the opening's room-depth extra).",
+                      "title": "Required ratio",
+                      "type": "number"
+                    },
+                    "area": {
+                      "description": "The opening's best light entry area in m\u00b2 at this required-ratio level.",
+                      "title": "Light entry area",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "required_ratio",
+                    "area"
+                  ],
+                  "title": "LightExposureLevel",
+                  "type": "object"
+                },
+                "title": "Levels",
+                "type": "array"
+              },
+              "used_for_check": {
+                "default": false,
+                "description": "True when this opening is part of its room's final used set \u2014 the openings accumulated until the required ratio was reached (plus planar-escalation additions).",
+                "title": "Used for check",
+                "type": "boolean"
+              },
+              "connecting": {
+                "default": false,
+                "description": "True when this opening links a normal room to a wintergarden, or links two wintergardens. A normal\u2194garden link is credited to the inner room with its full cap area at a single required-ratio level (the standard ratio plus the room-depth extra), no obstruction analysis and no prisms; the garden-side entry is excluded from the garden room's usable contributions. A garden\u2194garden link is fully obstructed in both directions: neither side is a light entry area. Every side of a connecting opening is flagged True.",
+                "title": "Connecting opening",
+                "type": "boolean"
+              },
+              "paired_garden_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference of the wintergarden this connecting opening links to, set on the inner room's side only. None on the garden-side entry of a normal\u2194garden link, on both sides of a garden\u2194garden link (neither is a light entry area), and on standard openings.",
+                "title": "Paired garden"
+              },
+              "clear_prism": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "vertical_angle": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Elevation in degrees of the prism's extrusion direction above the global XY plane (0 for the clear-view prism of a vertical window, about 90 for a light dome), or None when unknown.",
+                        "title": "Vertical angle"
+                      },
+                      "length": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Extrusion length in metres of the prism, or None when unknown.",
+                        "title": "Length"
+                      }
+                    },
+                    "title": "LightExposurePrism",
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The clear-view prism's direction elevation and extrusion length, or None when unknown.",
+                "title": "Clear view prism data"
+              },
+              "light_prism": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "vertical_angle": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Elevation in degrees of the prism's extrusion direction above the global XY plane (0 for the clear-view prism of a vertical window, about 90 for a light dome), or None when unknown.",
+                        "title": "Vertical angle"
+                      },
+                      "length": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Extrusion length in metres of the prism, or None when unknown.",
+                        "title": "Length"
+                      }
+                    },
+                    "title": "LightExposurePrism",
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The light-incidence prism's direction elevation and extrusion length, or None when unknown.",
+                "title": "Light incidence prism data"
+              },
+              "clear_prism_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the straight clear-view prism, or None when it could not be generated.",
+                "title": "Clear view prism geometry key"
+              },
+              "light_prism_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the light-incidence prism at the reported sweep angle, or None when it could not be generated.",
+                "title": "Light incidence prism geometry key"
+              },
+              "exposed_geometry_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the exposed (reduced) light entry area face set at the reported required-ratio level, or None when nothing is exposed.",
+                "title": "Exposed area geometry key"
+              },
+              "planar_clear_view": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Planar clear view status at the used level: 'passed', 'obstructed', 'wrong_elevation' (nothing exposed at the sight height), 'unsuitable' (horizontal caps), or None when disabled, unused or errored.",
+                "title": "Planar clear view"
+              },
+              "planar_prism_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the sight-band prism at the used level.",
+                "title": "Planar clear view prism geometry key"
+              },
+              "planar_slab_length": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Horizontal extrusion length in metres of the sight slab, or None when the opening has no sight slab.",
+                "title": "Planar sight slab length"
+              },
+              "planar_slab_height": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Height of the sight band above the floor elevation in metres, or None when the opening has no sight slab.",
+                "title": "Planar sight slab height"
+              }
+            },
+            "required": [
+              "express_id"
+            ],
+            "title": "LightExposureOpening",
+            "type": "object"
+          },
+          "title": "Openings",
+          "type": "array"
+        },
+        "errors": {
+          "default": [],
+          "description": "Per-opening/space/obstacle failures; affected entries are skipped.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "reference": {
+                "description": "Qualified reference of the opening, space or obstacle the error concerns.",
+                "title": "Reference",
+                "type": "string"
+              },
+              "error": {
+                "description": "Error reason.",
+                "title": "Error",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reference",
+              "error"
+            ],
+            "title": "LightExposureError",
+            "type": "object"
+          },
+          "title": "Errors",
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary_space_count",
+        "summary_passed_count",
+        "summary_failed_count"
+      ],
+      "title": "LightExposureResult",
+      "type": "object"
+    },
+    "inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "openings": {
+          "description": "Opening surfaces from opening_surface (bind its 'openings' output here). Run opening_surface with output_type 'caps' and bound spaces so each entry carries its cap geometry_key and the matched adjacent space; recommended space_surface 'opposite' so caps face away from the space.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "express_id": {
+                "description": "The qualified opening reference (`<slug>:expr:<id>`).",
+                "title": "Express ID",
+                "type": "string"
+              },
+              "guid": {
+                "default": "",
+                "description": "GlobalId of the opening element, empty when missing.",
+                "title": "GUID",
+                "type": "string"
+              },
+              "host_express_id": {
+                "description": "Qualified reference of the host element the opening voids.",
+                "title": "Host express ID",
+                "type": "string"
+              },
+              "geometry_key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Geometry-cache key (`gen:`) of the retrieved opening geometry, or None when it could not be retrieved.",
+                "title": "Geometry key"
+              },
+              "result_type": {
+                "default": "envelope",
+                "description": "Which opening geometry this entry carries: 'envelope' (the closed solid, the default), 'caps' (the opening's cap faces on the host surface planes, an open face set), or 'ring' (the cut-surface tube / reveal faces that bound the bore, an open face set).",
+                "enum": [
+                  "envelope",
+                  "caps",
+                  "ring"
+                ],
+                "title": "Result type",
+                "type": "string"
+              },
+              "method": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "How the emitted geometry was derived. 'closed_cut_surface' (a through-bore whose cut-surface tube closed watertight) and 'lofted_caps' (the two cap faces were lofted/connected, possibly with a synthesized second cap) are the 'envelope' methods. 'caps_closed' (path-a: the generated closing caps in the host surface planes), 'caps_only' (the cap faces \u2014 for a lofted envelope exactly the pair it was built from, otherwise the identified faces), 'ring_surfaces' (path-a: the open cut-surface tube with its reveal ledges), and 'ring_lofted' (path-b: the newly generated connector faces between the caps). In every non-degenerate case 'caps' + 'ring' carry exactly the faces of the 'envelope'.",
+                "title": "Method"
+              },
+              "watertight": {
+                "default": false,
+                "description": "Whether the emitted geometry is a closed, winding-consistent, positive-volume solid.",
+                "title": "Watertight",
+                "type": "boolean"
+              },
+              "area": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Opening area in the plane of the host surface (the larger cap face), or None when it could not be retrieved.",
+                "title": "Area"
+              },
+              "width": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Horizontal extent of the opening in the host plane, or None when it could not be retrieved.",
+                "title": "Width"
+              },
+              "height": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Vertical extent of the opening in the host plane, or None when it could not be retrieved.",
+                "title": "Height"
+              },
+              "depth": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Distance between the two cap faces along the host surface normal. None when only one cap face exists or it could not be retrieved.",
+                "title": "Depth"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Error reason when the opening closed surface could not be retrieved.",
+                "title": "Error"
+              },
+              "selected_surface": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "front",
+                      "back"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Which cap was emitted with space selection active: 'front' (the cap facing this entry's matched adjacent space) or 'back' (the opposite cap). Spaces on both sides of the host yield one entry per side, each marked against its own matched space. None when space selection is inactive or nothing was emitted.",
+                "title": "Selected surface"
+              },
+              "adjacent_space_ref": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Qualified reference (`<slug>:expr:<id>`) of the matched adjacent space that selected the emitted cap. None when space selection is inactive or matched no space.",
+                "title": "Adjacent space"
+              }
+            },
+            "required": [
+              "express_id",
+              "host_express_id"
+            ],
+            "title": "OpeningSurface",
+            "type": "object"
+          },
+          "title": "Openings",
+          "type": "array"
+        },
+        "obstacles": {
+          "description": "Qualified element references (`<slug>:expr:<id>`) of potentially obstructing elements (walls, slabs, roofs, columns, neighbouring buildings). Bind ifc_element_filter output here. Explicit binding only \u2014 no whole-model fallback.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Obstacles",
+          "type": "array"
+        },
+        "overhang_obstacles": {
+          "description": "Qualified element references (`<slug>:expr:<id>`) of the obstructing elements that raise the required ratio via the overhang ladder (e.g. projecting balconies, slabs, roofs). Bind ifc_element_filter output here. Explicit binding only. Only elements of the same building as the opening's space (unresolvable counts as same) raise the ladder, and a same-building element is taken out of the light-obstruction set entirely (it counts only as overhang, never as a light obstruction).",
+          "items": {
+            "type": "string"
+          },
+          "title": "Overhang obstacles",
+          "type": "array"
+        },
+        "wintergarden_spaces": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Qualified space references (`<slug>:expr:<id>`) of the spaces that count as wintergardens (glazed anterooms). Bind ifc_element_filter output (spaces) here, e.g. a Name filter for winter gardens. A space (or the room merging it with its neighbours) flagged here is checked deferred against the combined footprint of itself plus the rooms that use a 'connecting' opening \u2014 an opening that links an inner room to the garden \u2014 or, when no room used such a connecting opening to it, standalone with only its own floor area and standard glazing. The connecting opening is credited to the inner room with its full cap area at the standard ratio plus the room-depth extra measured into that room. Every reference must also be bound to opening_surface's spaces (`space_express_ids`) \u2014 a garden missing from that set fails the node hard (`ValueError`, Java's RE.ErrorWintergardens precheck) instead of silently running without it. Unbound (None) disables the feature entirely \u2014 behaviour is identical to a run without it.",
+          "title": "Wintergarden spaces"
+        }
+      },
+      "required": [
+        "openings",
+        "obstacles"
+      ],
+      "title": "LightExposureInputs",
+      "type": "object"
+    }
+  },
+  "required": [
+    "result",
+    "settings",
+    "inputs"
+  ],
+  "additionalProperties": false
+}

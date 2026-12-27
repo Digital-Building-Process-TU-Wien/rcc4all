@@ -1,8 +1,8 @@
 import { readdir } from 'node:fs/promises'
-import { assertDevOnly, DEV_FILES_DIRECTORY, isMissingPathError } from '../utils/dev-files'
+import { assertLocalFilesEnabled, DEV_FILES_DIRECTORY, isMissingPathError } from '../utils/dev-files'
 
 export default defineEventHandler(async () => {
-  assertDevOnly()
+  assertLocalFilesEnabled()
 
   try {
     const entries = await readdir(DEV_FILES_DIRECTORY, { withFileTypes: true })
@@ -16,10 +16,7 @@ export default defineEventHandler(async () => {
   }
   catch (error) {
     if (isMissingPathError(error)) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: '.dev-files folder not found',
-      })
+      return { files: [] }
     }
 
     throw error

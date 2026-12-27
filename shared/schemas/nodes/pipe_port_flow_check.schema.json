@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "nodes/pipe_port_flow_check.schema.json",
+  "type": "object",
+  "title": "Pipe Port Flow Check",
+  "description": "Checks whether pipe outlets lie strictly above or below their inlets according to the required flow direction.",
+  "categories": [
+    "geometry"
+  ],
+  "markdownDescription": "Validates the flow direction of pipe segments and fittings by comparing the elevations of their outlet (`SOURCE`) and inlet (`SINK`) ports. Pair it downstream of **Tilt of Components** to verify both slope magnitude and flow direction.\n\n## Settings\n\n- **Required flow direction**:\n  - **Rising (outlet above inlet)** (default) \u2014 passes only when every outlet lies strictly above every inlet.\n  - **Falling (outlet below inlet)** \u2014 passes only when every outlet lies strictly below every inlet.\n\nHorizontal pairs (equal elevation) fail in both directions. Elements without usable inlet/outlet ports are flagged as failed.\n\n## Inputs & Outputs\n\n- **Elements** (required): Elements from **Tilt of Components** (**Passed elements**) or **Ifc Element Filter**.\n- **Elements** (output): Check results ready for **BCF Output**, plus **Passed elements**, **Failed elements**, and summary counts.",
+  "locales": {
+    "de": {
+      "title": "Pr\u00fcfung der Rohr-Flussrichtung",
+      "description": "Pr\u00fcft, ob Rohr-Ausl\u00e4ufe entsprechend der erforderlichen Flussrichtung strikt \u00fcber oder unter ihren Einl\u00e4ufen liegen.",
+      "categories": [
+        "geometry"
+      ],
+      "markdownDescription": "Pr\u00fcft die Flussrichtung von Rohrstrecken und Formst\u00fccken durch Vergleich der H\u00f6hen ihrer Auslauf- (`SOURCE`) und Einlauf-Anschlussstellen (`SINK`). Kombinieren Sie den Node nachgelagert zu **Neigung von Bauteilen**, um sowohl Gef\u00e4llegr\u00f6\u00dfe als auch Flie\u00dfrichtung zu pr\u00fcfen.\n\n## Einstellungen\n\n- **Erforderliche Flussrichtung**:\n  - **Steigend (Auslauf \u00fcber Einlauf)** (Standard) \u2014 besteht nur, wenn jeder Auslauf strikt \u00fcber jedem Einlauf liegt.\n  - **Fallend (Auslauf unter Einlauf)** \u2014 besteht nur, wenn jeder Auslauf strikt unter jedem Einlauf liegt.\n\nWaagerechte Paare (gleiche H\u00f6he) bestehen in beiden Richtungen nicht. Elemente ohne nutzbare Einlauf-/Auslauf-Anschlussstellen werden als fehlgeschlagen gekennzeichnet.\n\n## Eing\u00e4nge & Ausgaben\n\n- **Elemente** (erforderlich): Elemente aus **Neigung von Bauteilen** (**Bestandene Elemente**) oder **Ifc Element Filter**.\n- **Elemente** (Ausgabe): Pr\u00fcfergebnisse f\u00fcr **BCF-Ausgabe**, plus **Bestandene Elemente**, **Fehlgeschlagene Elemente** und Zusammenfassungsz\u00e4hler."
+    },
+    "en": {
+      "title": "Pipe Port Flow Check",
+      "description": "Checks whether pipe outlets lie strictly above or below their inlets according to the required flow direction.",
+      "categories": [
+        "geometry"
+      ],
+      "markdownDescription": "Validates the flow direction of pipe segments and fittings by comparing the elevations of their outlet (`SOURCE`) and inlet (`SINK`) ports. Pair it downstream of **Tilt of Components** to verify both slope magnitude and flow direction.\n\n## Settings\n\n- **Required flow direction**:\n  - **Rising (outlet above inlet)** (default) \u2014 passes only when every outlet lies strictly above every inlet.\n  - **Falling (outlet below inlet)** \u2014 passes only when every outlet lies strictly below every inlet.\n\nHorizontal pairs (equal elevation) fail in both directions. Elements without usable inlet/outlet ports are flagged as failed.\n\n## Inputs & Outputs\n\n- **Elements** (required): Elements from **Tilt of Components** (**Passed elements**) or **Ifc Element Filter**.\n- **Elements** (output): Check results ready for **BCF Output**, plus **Passed elements**, **Failed elements**, and summary counts."
+    }
+  },
+  "properties": {
+    "settings": {
+      "additionalProperties": false,
+      "properties": {
+        "flow_direction": {
+          "default": "rising",
+          "description": "'rising' requires the SOURCE port (flow exits) to be strictly above the SINK port (flow enters); 'falling' requires it strictly below. Equal elevations fail both directions.",
+          "enum": [
+            "rising",
+            "falling"
+          ],
+          "title": "Flow direction",
+          "type": "string"
+        }
+      },
+      "title": "PipePortFlowCheckSettings",
+      "type": "object"
+    },
+    "result": {
+      "additionalProperties": false,
+      "properties": {
+        "summary_element_count": {
+          "description": "Number of elements processed.",
+          "title": "Element count",
+          "type": "integer"
+        },
+        "summary_passed_count": {
+          "description": "Number of elements whose checks all passed.",
+          "title": "Passed count",
+          "type": "integer"
+        },
+        "summary_failed_count": {
+          "description": "Number of elements with at least one failed check, including unmeasurable elements.",
+          "title": "Failed count",
+          "type": "integer"
+        },
+        "summary_check_count": {
+          "description": "Total number of checks across all elements, including synthetic unmeasurable checks.",
+          "title": "Check count",
+          "type": "integer"
+        },
+        "passed_express_ids": {
+          "default": [],
+          "description": "Qualified references of elements whose checks all passed.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Passed express IDs",
+          "type": "array"
+        },
+        "failed_express_ids": {
+          "default": [],
+          "description": "Qualified references of elements with at least one failed check, including unmeasurable elements.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed express IDs",
+          "type": "array"
+        },
+        "elements": {
+          "default": [],
+          "description": "Ordered list of elements with their port flow checks.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "express_ids": {
+                "description": "The element reference(s) this element carries. Usually a single raw reference (`<slug>:expr:<id>`, an `inter:intersection_...` helper key, or a `_`-joined distance pair) that bcf_output expands into IFC member objects for viewpoints.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Express IDs",
+                "type": "array"
+              },
+              "class_name": {
+                "description": "IFC entity class (e.g. IFCWALL) or 'unknown' for missing entities.",
+                "title": "Class name",
+                "type": "string"
+              },
+              "failed": {
+                "description": "True if at least one check on this element failed.",
+                "title": "Failed",
+                "type": "boolean"
+              },
+              "checks": {
+                "default": [],
+                "description": "List of check results for this element.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "description": "Stable identifier for this check (e.g. a property key or 'surface_0').",
+                      "title": "Key",
+                      "type": "string"
+                    },
+                    "check_parameter": {
+                      "description": "The parameter being checked (e.g. the property name, or 'angle').",
+                      "title": "Check parameter",
+                      "type": "string"
+                    },
+                    "expected_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Expected value as a string, number or boolean (empty for is_true / is_false and range checks). Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Expected value"
+                    },
+                    "actual_value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Measured/read value as a string, number or boolean, or empty if the value is missing. Values stay typed here; the bcf_output node formats them into display strings when rendering topics.",
+                      "title": "Actual value"
+                    },
+                    "unit": {
+                      "default": "",
+                      "description": "Measurement unit of the compared value, or empty when unknown.",
+                      "title": "Unit",
+                      "type": "string"
+                    },
+                    "missing": {
+                      "default": false,
+                      "description": "True when the value is not present / could not be measured.",
+                      "title": "Missing",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "Whether the check passed.",
+                      "title": "Passed",
+                      "type": "boolean"
+                    },
+                    "expected_value_condition": {
+                      "default": "",
+                      "description": "The comparison operator that was applied (empty for checks with none).",
+                      "title": "Expected value condition",
+                      "type": "string"
+                    },
+                    "expected_value_min": {
+                      "default": "",
+                      "description": "Lower barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value min",
+                      "type": "string"
+                    },
+                    "expected_value_max": {
+                      "default": "",
+                      "description": "Upper barrier used for numeric range checks, or empty for single-value checks.",
+                      "title": "Expected value max",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "check_parameter",
+                    "passed"
+                  ],
+                  "title": "HarmonizedCheckResult",
+                  "type": "object"
+                },
+                "title": "Checks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "express_ids",
+              "class_name",
+              "failed"
+            ],
+            "title": "HarmonizedElement",
+            "type": "object"
+          },
+          "title": "Elements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary_element_count",
+        "summary_passed_count",
+        "summary_failed_count",
+        "summary_check_count"
+      ],
+      "title": "PipePortFlowCheckResult",
+      "type": "object"
+    },
+    "inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "express_ids": {
+          "description": "Qualified element references (`<slug>:expr:<id>`) to check. Bind tilt_of_components.passed_express_ids to check only slope-sufficient elements; an ifc_element_filter output can check all matching elements.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Express IDs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "express_ids"
+      ],
+      "title": "PipePortFlowCheckInputs",
+      "type": "object"
+    }
+  },
+  "required": [
+    "result",
+    "settings",
+    "inputs"
+  ],
+  "additionalProperties": false
+}

@@ -102,6 +102,7 @@ const showInputBindings = computed(() => {
     && nodeName !== 'subworkflow_input'
     && nodeName !== 'opening_surface'
     && nodeName !== 'get_element_creation_position_door'
+    && nodeName !== 'light_exposure'
 })
 
 const PANEL_DEFAULT_WIDTH = 896
