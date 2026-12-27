@@ -32,6 +32,7 @@ from .opening_surface.opening_surface import opening_surface
 from .opening_surface_ifc_generator.opening_surface_ifc_generator import (
     opening_surface_ifc_generator,
 )
+from .pipe_port_flow_check.pipe_port_flow_check import pipe_port_flow_check
 from .set_3d_position_rotation.set_3d_position_rotation import set_3d_position_rotation
 from .tilt_of_components.tilt_of_components import tilt_of_components
 
@@ -60,6 +61,7 @@ __all__ = [
     "node",
     "opening_surface",
     "opening_surface_ifc_generator",
+    "pipe_port_flow_check",
     "set_3d_position_rotation",
     "tilt_of_components",
 ]

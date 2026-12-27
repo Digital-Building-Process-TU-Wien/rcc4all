@@ -19,6 +19,7 @@
     "measurement": "nodes/measurement.schema.json",
     "opening_surface": "nodes/opening_surface.schema.json",
     "opening_surface_ifc_generator": "nodes/opening_surface_ifc_generator.schema.json",
+    "pipe_port_flow_check": "nodes/pipe_port_flow_check.schema.json",
     "set_3d_position_rotation": "nodes/set_3d_position_rotation.schema.json",
     "tilt_of_components": "nodes/tilt_of_components.schema.json"
   }

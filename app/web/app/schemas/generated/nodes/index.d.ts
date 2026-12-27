@@ -18,6 +18,7 @@ import type { LoiCheckNodeSchema } from './loi_check'
 import type { MeasurementNodeSchema } from './measurement'
 import type { OpeningSurfaceNodeSchema } from './opening_surface'
 import type { OpeningSurfaceIfcGeneratorNodeSchema } from './opening_surface_ifc_generator'
+import type { PipePortFlowCheckNodeSchema } from './pipe_port_flow_check'
 import type { Set3DPositionRotationNodeSchema } from './set_3d_position_rotation'
 import type { TiltOfComponentsNodeSchema } from './tilt_of_components'
 
@@ -40,6 +41,7 @@ export interface NodeRegistrySchema {
   measurement: MeasurementNodeSchema
   opening_surface: OpeningSurfaceNodeSchema
   opening_surface_ifc_generator: OpeningSurfaceIfcGeneratorNodeSchema
+  pipe_port_flow_check: PipePortFlowCheckNodeSchema
   set_3d_position_rotation: Set3DPositionRotationNodeSchema
   tilt_of_components: TiltOfComponentsNodeSchema
 }

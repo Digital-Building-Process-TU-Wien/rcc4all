@@ -6,13 +6,15 @@ and ``HarmonizedElement`` (one checked element with its list of checks).
 
 Consuming checking nodes alias them so their result carries the exact same
 shape, allowing ``bcf_output`` to turn failures from LOI-Check,
-Tilt-of-Components or Comparison into BCF topics without caring which node
-produced the data:
+Tilt-of-Components, Pipe Port Flow Check or Comparison into BCF topics
+without caring which node produced the data:
 
 - ``loi_check``: ``PropertyCheckResult = HarmonizedCheckResult``,
   ``ComparisonElement = HarmonizedElement``.
 - ``tilt_of_components``: ``TiltCheck = HarmonizedCheckResult``,
   ``TiltsElement = HarmonizedElement``.
+- ``pipe_port_flow_check``: ``PortFlowCheck = HarmonizedCheckResult``,
+  ``PortFlowElement = HarmonizedElement``.
 - ``comparison``: ``ComparisonCheckResult = HarmonizedCheckResult``,
   ``ComparisonElement = HarmonizedElement``.
 
