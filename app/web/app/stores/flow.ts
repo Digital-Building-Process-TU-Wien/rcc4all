@@ -1,5 +1,6 @@
 import type { Connection, Edge, Node } from '@vue-flow/core'
 import type { Ref } from 'vue'
+import type { WorkflowExecutionMeta } from '#shared/types/workflow-files'
 import type {
   ModelFile,
   SubworkflowPort,
@@ -59,8 +60,14 @@ export const useFlowStore = defineStore('flow', () => {
   const edges = ref<Edge[]>([]) as unknown as Ref<Edge[]>
   const viewport = ref<Viewport>({ x: 0, y: 0, zoom: 1 })
   const workflowData = ref<ExportedWorkflow | null>(null)
-  // Path (relative to `app/web/.dev-files`) of the workflow file last loaded/saved.
+  const executionMeta = ref<WorkflowExecutionMeta | null>(null)
+  const cmsProject = ref<{ id: number, title?: string } | null>(null)
   const activeWorkflowPath = ref<string | null>(null)
+  const activeWorkflowSource = ref<'local' | 'cms' | 'browser' | null>(null)
+  const isWorkflowDirty = ref(false)
+  let suppressDirtyTracking = false
+  // Execution-only CMS revision pins keyed by plain filename (never exported to runner JSON).
+  const cmsRevisionIds = ref<Record<string, number>>({})
   // The `main` slot is always present but starts unassigned; no file is implied.
   const files = ref<ModelFile[]>([{ slug: 'main', path: '', hash: '' }])
   const scopeStack = ref<ScopeFrame[]>([
@@ -308,11 +315,21 @@ export const useFlowStore = defineStore('flow', () => {
   }
 
   function hydrate(rawWorkflow: unknown) {
-    const hydrated = hydrateWorkflow(rawWorkflow)
-    scopeStack.value = [hydrated.rootFrame]
-    loadScope(hydrated.rootFrame)
-    // Loading a file replaces the canvas, so inherited model slots must not linger.
-    files.value = hydrated.files
+    suppressDirtyTracking = true
+    try {
+      const hydrated = hydrateWorkflow(rawWorkflow)
+      scopeStack.value = [hydrated.rootFrame]
+      loadScope(hydrated.rootFrame)
+      // Loading a file replaces the canvas, so inherited model slots must not linger.
+      files.value = hydrated.files
+      cmsRevisionIds.value = {}
+      isWorkflowDirty.value = false
+    }
+    finally {
+      nextTick(() => {
+        suppressDirtyTracking = false
+      })
+    }
   }
 
   function collectPortNames(exceptNodeId?: string): string[] {
@@ -476,18 +493,78 @@ export const useFlowStore = defineStore('flow', () => {
   }
 
   function clear() {
-    nodesById.value = {}
-    edges.value = []
-    viewport.value = { x: 0, y: 0, zoom: 1 }
-    workflowData.value = null
-    scopeStack.value = [
-      { nodeId: null, label: '', nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
-    ]
-    activeWorkflowPath.value = null
+    suppressDirtyTracking = true
+    try {
+      nodesById.value = {}
+      edges.value = []
+      viewport.value = { x: 0, y: 0, zoom: 1 }
+      workflowData.value = null
+      scopeStack.value = [
+        { nodeId: null, label: '', nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+      ]
+      activeWorkflowPath.value = null
+      activeWorkflowSource.value = null
+      cmsRevisionIds.value = {}
+      isWorkflowDirty.value = false
+    }
+    finally {
+      nextTick(() => {
+        suppressDirtyTracking = false
+      })
+    }
   }
+
+  function markWorkflowSaved() {
+    isWorkflowDirty.value = false
+  }
+
+  watch(
+    [nodesById, edges, files],
+    () => {
+      if (suppressDirtyTracking)
+        return
+      if (hasNodes.value || activeWorkflowPath.value)
+        isWorkflowDirty.value = true
+    },
+    { deep: true },
+  )
 
   function setActiveWorkflowPath(path: string | null) {
     activeWorkflowPath.value = path
+  }
+
+  function setActiveWorkflowSource(source: 'local' | 'cms' | 'browser' | null) {
+    activeWorkflowSource.value = source
+  }
+
+  function setCmsProject(project: { id: number, title?: string } | null) {
+    const previousId = cmsProject.value?.id ?? null
+    const nextId = project?.id ?? null
+    cmsProject.value = project
+    if (previousId !== nextId) {
+      cmsRevisionIds.value = {}
+    }
+  }
+
+  function setExecutionMeta(meta: WorkflowExecutionMeta | null) {
+    executionMeta.value = meta
+  }
+
+  function setCmsRevisionId(refPath: string, revisionId: number) {
+    if (!refPath)
+      return
+    cmsRevisionIds.value = {
+      ...cmsRevisionIds.value,
+      [refPath]: revisionId,
+    }
+  }
+
+  function clearCmsRevisionId(refPath: string) {
+    if (!refPath || !(refPath in cmsRevisionIds.value))
+      return
+    const next = { ...cmsRevisionIds.value }
+    delete next[refPath]
+    cmsRevisionIds.value = next
   }
 
   function setWorkflowData(data: ExportedWorkflow) {
@@ -515,15 +592,22 @@ export const useFlowStore = defineStore('flow', () => {
    * unassigns its file and leaves the empty placeholder in place.
    */
   function removeFile(slug: string) {
+    const removed = files.value.find(entry => entry.slug === slug)
+    const removedPath = removed?.path ?? ''
+
     if (slug === 'main') {
-      const mainEntry = files.value.find(entry => entry.slug === 'main')
-      if (mainEntry) {
-        mainEntry.path = ''
-        mainEntry.hash = ''
+      if (removed) {
+        removed.path = ''
+        removed.hash = ''
       }
-      return
     }
-    files.value = files.value.filter(entry => entry.slug !== slug)
+    else {
+      files.value = files.value.filter(entry => entry.slug !== slug)
+    }
+
+    if (removedPath && !files.value.some(entry => entry.path === removedPath)) {
+      clearCmsRevisionId(removedPath)
+    }
   }
 
   /**
@@ -607,7 +691,18 @@ export const useFlowStore = defineStore('flow', () => {
     renameActiveSubworkflow,
     extractToSubworkflow,
     activeWorkflowPath,
+    activeWorkflowSource,
+    isWorkflowDirty,
+    cmsProject,
+    executionMeta,
+    cmsRevisionIds,
     setActiveWorkflowPath,
+    setActiveWorkflowSource,
+    markWorkflowSaved,
+    setCmsProject,
+    setExecutionMeta,
+    setCmsRevisionId,
+    clearCmsRevisionId,
     setWorkflowData,
     getWorkflowData,
     addFile,

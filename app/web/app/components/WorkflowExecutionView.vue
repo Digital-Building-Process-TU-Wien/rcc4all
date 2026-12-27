@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import type { WorkflowExecutionMeta } from '#shared/types/workflow-files'
 import type { CompleteResult, WorkflowData } from '~/composables/useWorkflowExecution'
 import { useWorkflowExecution } from '~/composables/useWorkflowExecution'
 
-const props = defineProps<{
+interface Props {
   workflow: WorkflowData
-}>()
+  executionMeta?: WorkflowExecutionMeta | null
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  executionMeta: null,
+})
 
 const emit = defineEmits<{
   complete: [result: CompleteResult]
@@ -14,6 +20,7 @@ const router = useRouter()
 const { t } = useI18n()
 
 const workflowRef = ref<WorkflowData>(props.workflow)
+const executionMetaRef = computed(() => props.executionMeta ?? null)
 const currentTab = ref<'output' | 'results'>('output')
 
 const {
@@ -26,7 +33,7 @@ const {
   status,
   outputContainerRef,
   startExecution,
-} = useWorkflowExecution(workflowRef)
+} = useWorkflowExecution(workflowRef, executionMetaRef)
 
 const safeParseError = computed(() => parseError.value ?? null)
 const safeExitCode = computed(() => exitCode.value ?? null)
@@ -46,12 +53,18 @@ function handleComplete(result: CompleteResult) {
   }
 }
 
+function handleError() {
+  currentTab.value = 'results'
+}
+
 onMounted(() => {
   startExecution({
     onStdout: () => {},
     onStderr: () => {},
-    onError: () => {},
+    onError: handleError,
     onComplete: handleComplete,
+  }).catch(() => {
+    currentTab.value = 'results'
   })
 })
 
@@ -118,9 +131,15 @@ watch(() => props.workflow, (newWorkflow) => {
             {{ log.chunk }}
           </div>
           <div v-if="!outputLogs.length" class="flex h-full items-center justify-center">
-            <div class="text-center text-muted">
+            <div v-if="status === 'running'" class="text-center text-muted">
               <UIcon name="i-lucide-loader" class="mx-auto mb-2 size-6 animate-spin" />
               <p>{{ t('execution.waitingForOutput') }}</p>
+            </div>
+            <div v-else-if="error" class="max-w-md text-center text-error">
+              <UIcon name="i-lucide-alert-triangle" class="mx-auto mb-2 size-6" />
+              <p class="font-medium">
+                {{ error.message }}
+              </p>
             </div>
           </div>
         </div>

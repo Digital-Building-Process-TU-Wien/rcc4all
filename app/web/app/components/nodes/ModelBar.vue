@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import type { EditorFileItem } from '~~/cms-layer/app/utils/editor-providers'
 import type { ModelFile } from '~/stores/flow'
+import { DEV_FILES_LABEL } from '#shared/types/workflow-files'
 import { useFlowStore } from '~/stores/flow'
 
 // Keep in sync with the runner validator:
@@ -8,20 +10,16 @@ const MODEL_SLUG_RE = /^[a-z0-9][a-z0-9-_]*$/
 
 const { t } = useI18n()
 const store = useFlowStore()
+const cmsEnabled = useCmsEnabled()
 
-const { data: devFilesData } = useFetch('/api/dev-files', {
-  default: () => ({ files: [] }),
-  lazy: true,
-  server: false,
-})
-
-const allFiles = computed(() =>
-  (devFilesData.value?.files ?? []).filter(file => file.toLowerCase().endsWith('.ifc')),
-)
+const hasActiveSource = computed(() => !cmsEnabled || store.cmsProject !== null)
 
 const isOpen = ref(false)
 const query = ref('')
-const selectedFile = ref('')
+const sourceFiles = ref<EditorFileItem[]>([])
+const loadingFiles = ref(false)
+const loadFilesError = ref('')
+const selectedItem = ref<EditorFileItem | null>(null)
 const isMain = ref(false)
 const nameInput = ref('')
 const error = ref('')
@@ -34,12 +32,20 @@ const isEditing = computed(() => editingSlug.value !== '')
 const filteredFiles = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (!q)
-    return allFiles.value
-  return allFiles.value.filter(file => file.toLowerCase().includes(q))
+    return sourceFiles.value
+  return sourceFiles.value.filter(file =>
+    file.label.toLowerCase().includes(q)
+    || file.ref.toLowerCase().includes(q)
+    || (file.subtitle?.toLowerCase().includes(q) ?? false),
+  )
 })
 
 function modelLabel(slug: string): string {
   return slug === 'main' ? t('library.modelMain') : slug
+}
+
+function fileDisplayLabel(path: string): string {
+  return path || t('library.noFileAssigned')
 }
 
 // The reserved `main` slot is pinned to the left; added models follow it.
@@ -47,6 +53,40 @@ const orderedFiles = computed(() => [
   ...store.files.filter(file => file.slug === 'main'),
   ...store.files.filter(file => file.slug !== 'main'),
 ])
+
+async function fetchSourceFiles() {
+  if (!hasActiveSource.value) {
+    sourceFiles.value = []
+    loadFilesError.value = ''
+    return
+  }
+
+  loadingFiles.value = true
+  loadFilesError.value = ''
+  try {
+    if (cmsEnabled) {
+      sourceFiles.value = await listCmsEditorFiles(store.cmsProject!.id, 'ifc')
+    }
+    else {
+      const result = await $fetch<{ files: string[] }>('/api/dev-files')
+      sourceFiles.value = (result?.files ?? [])
+        .filter(file => file.toLowerCase().endsWith('.ifc'))
+        .map(file => ({
+          key: file,
+          ref: file,
+          label: file,
+          subtitle: DEV_FILES_LABEL,
+        }))
+    }
+  }
+  catch (cause: unknown) {
+    sourceFiles.value = []
+    loadFilesError.value = cause instanceof Error ? cause.message : t('modelBar.loadFilesFailed')
+  }
+  finally {
+    loadingFiles.value = false
+  }
+}
 
 function open() {
   // The first assigned file defaults to main; later files default to a named
@@ -56,9 +96,10 @@ function open() {
   isMain.value = !store.files.find(file => file.slug === 'main')?.path
   nameInput.value = isMain.value ? 'main' : ''
   query.value = ''
-  selectedFile.value = ''
+  selectedItem.value = null
   error.value = ''
   isOpen.value = true
+  fetchSourceFiles()
 }
 
 function openReplace(file: ModelFile) {
@@ -66,9 +107,19 @@ function openReplace(file: ModelFile) {
   isMain.value = file.slug === 'main'
   nameInput.value = file.slug
   query.value = ''
-  selectedFile.value = file.path
+  const pinnedRevId = store.cmsRevisionIds[file.path]
+  selectedItem.value = file.path
+    ? {
+        key: pinnedRevId !== undefined ? String(pinnedRevId) : file.path,
+        ref: file.path,
+        label: fileDisplayLabel(file.path),
+        hash: file.hash,
+        cmsRevisionId: pinnedRevId,
+      }
+    : null
   error.value = ''
   isOpen.value = true
+  fetchSourceFiles()
 }
 
 function onMainChange(value: boolean | 'indeterminate') {
@@ -77,17 +128,23 @@ function onMainChange(value: boolean | 'indeterminate') {
     nameInput.value = 'main'
 }
 
-function selectFile(filename: string) {
-  selectedFile.value = filename
+function isItemSelected(item: EditorFileItem): boolean {
+  return selectedItem.value?.key === item.key
 }
 
-// Best-effort: records a bare SHA-256 hex digest so the runner can warn when a
-// file on disk changes after assignment. A failure records an empty hash, which
-// tells the runner to skip the check.
-async function hashFile(filename: string): Promise<string> {
+function selectItem(item: EditorFileItem) {
+  selectedItem.value = item
+  error.value = ''
+}
+
+async function resolveHash(item: EditorFileItem): Promise<string> {
+  if (item.hash)
+    return item.hash
+  if (cmsEnabled)
+    return ''
   try {
     const result = await $fetch<{ hash: string }>('/api/dev-file-hash', {
-      query: { name: filename },
+      query: { name: item.ref },
     })
     return result?.hash ?? ''
   }
@@ -98,7 +155,7 @@ async function hashFile(filename: string): Promise<string> {
 
 async function confirm() {
   error.value = ''
-  if (!selectedFile.value) {
+  if (!selectedItem.value?.ref) {
     error.value = t('modelBar.fileRequired')
     return
   }
@@ -124,8 +181,15 @@ async function confirm() {
 
   adding.value = true
   try {
-    const hash = await hashFile(selectedFile.value)
-    store.addFile({ slug, path: selectedFile.value, hash })
+    const item = selectedItem.value
+    const hash = await resolveHash(item)
+    if (item.cmsRevisionId !== undefined) {
+      store.setCmsRevisionId(item.ref, item.cmsRevisionId)
+    }
+    else {
+      store.clearCmsRevisionId(item.ref)
+    }
+    store.addFile({ slug, path: item.ref, hash })
     isOpen.value = false
   }
   finally {
@@ -156,8 +220,8 @@ async function confirm() {
             {{ t('library.mainBadge') }}
           </UBadge>
         </p>
-        <p class="truncate text-xs text-muted">
-          {{ file.path || t('library.noFileAssigned') }}
+        <p class="truncate text-xs text-muted" :title="file.path || undefined">
+          {{ fileDisplayLabel(file.path) }}
         </p>
       </div>
       <div class="flex shrink-0 flex-col items-center gap-1">
@@ -200,12 +264,36 @@ async function confirm() {
     <template #body>
       <div class="space-y-4">
         <UFormField :label="t('modelBar.fileLabel')">
-          <div class="flex flex-col gap-2">
+          <div v-if="!hasActiveSource" class="rounded-lg border border-dashed border-default bg-surface/50 px-4 py-6 text-center text-sm text-muted">
+            {{ t('modelBar.noActiveSource') }}
+          </div>
+
+          <div v-else class="flex flex-col gap-2">
             <UInput v-model="query" icon="i-lucide-search" :placeholder="t('modelBar.searchFiles')" clearable />
 
             <div class="max-h-64 overflow-y-auto rounded-lg border border-default bg-surface/50">
               <div
-                v-if="!filteredFiles.length"
+                v-if="loadingFiles"
+                class="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted"
+              >
+                <UIcon name="i-lucide-loader" class="size-4 animate-spin" />
+                {{ t('workflowFiles.loading') }}
+              </div>
+              <div
+                v-else-if="loadFilesError"
+                class="flex flex-col items-center gap-2 px-3 py-6 text-center text-sm text-error"
+              >
+                <p>{{ loadFilesError }}</p>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :label="t('workflowFiles.retry')"
+                  @click="fetchSourceFiles"
+                />
+              </div>
+              <div
+                v-else-if="!filteredFiles.length"
                 class="px-3 py-6 text-center text-sm text-muted"
               >
                 {{ t('modelBar.noFilesFound') }}
@@ -213,16 +301,21 @@ async function confirm() {
               <div v-else class="flex flex-col">
                 <button
                   v-for="file in filteredFiles"
-                  :key="file"
+                  :key="file.key"
                   type="button"
                   class="flex items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
-                  :class="selectedFile === file ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
-                  @click="selectFile(file)"
+                  :class="isItemSelected(file) ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
+                  @click="selectItem(file)"
                 >
                   <Icon name="i-lucide-file" class="size-4 shrink-0 text-muted" />
-                  <span class="truncate">{{ file }}</span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate">{{ file.label }}</span>
+                    <span v-if="file.subtitle" class="block truncate text-xs text-muted">
+                      {{ file.subtitle }}
+                    </span>
+                  </span>
                   <Icon
-                    v-if="selectedFile === file"
+                    v-if="isItemSelected(file)"
                     name="i-lucide-check"
                     class="ml-auto size-4 shrink-0 text-primary"
                   />

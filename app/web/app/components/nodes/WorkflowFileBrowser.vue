@@ -1,35 +1,44 @@
 <script setup lang="ts">
-import type { WorkflowDirectoryListing, WorkflowFileEntry } from '#shared/types/workflow-files'
+import type {
+  WorkflowBrowserEntry,
+  WorkflowBrowserListing,
+} from '~~/cms-layer/app/utils/editor-providers'
 import { DEV_FILES_LABEL } from '#shared/types/workflow-files'
-import { useWorkflowFiles, workflowFileErrorMessage } from '~/composables/useWorkflowFiles'
+import { workflowFileErrorMessage } from '~/composables/useWorkflowFiles'
 
 interface Props {
   dir: string
+  source: 'local' | 'cms'
+  cmsProjectId?: number | null
   mode?: 'files' | 'directories'
   selected?: string
   refreshToken?: number
+  latestOnly?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  cmsProjectId: null,
   mode: 'files',
   selected: '',
   refreshToken: 0,
+  latestOnly: false,
 })
 
 const emit = defineEmits<{
   'update:dir': [dir: string]
-  'select': [entry: WorkflowFileEntry]
+  'select': [entry: WorkflowBrowserEntry]
 }>()
 
 const { t, locale } = useI18n()
 const { listDirectory } = useWorkflowFiles()
 
-const listing = ref<WorkflowDirectoryListing | null>(null)
+const listing = ref<WorkflowBrowserListing | null>(null)
 const query = ref('')
 const pending = ref(false)
 const error = ref('')
 
 const isFileMode = computed(() => props.mode === 'files')
+const isLocalSource = computed(() => props.source === 'local')
 
 const searchPlaceholder = computed(() =>
   isFileMode.value
@@ -59,12 +68,16 @@ const hasResults = computed(() =>
 const emptyMessage = computed(() => {
   if (query.value.trim())
     return t('workflowFiles.noMatches')
-  return isFileMode.value
-    ? t('workflowFiles.noFiles')
-    : t('workflowFiles.noFolders')
+  if (!isFileMode.value)
+    return t('workflowFiles.noFolders')
+  if (!isLocalSource.value)
+    return t('workflowFiles.noFilesInSource')
+  return t('workflowFiles.noFiles')
 })
 
-function formatDate(value: string): string {
+function formatDate(value?: string): string {
+  if (!value)
+    return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime()))
     return ''
@@ -84,7 +97,26 @@ async function refresh() {
   pending.value = true
   error.value = ''
   try {
-    listing.value = await listDirectory(props.dir)
+    if (props.source === 'cms') {
+      if (props.cmsProjectId === null) {
+        listing.value = { dir: '', parent: null, directories: [], files: [] }
+        return
+      }
+      listing.value = await listCmsWorkflowFiles(props.cmsProjectId, props.latestOnly)
+    }
+    else {
+      const localListing = await listDirectory(props.dir)
+      listing.value = {
+        dir: localListing.dir,
+        parent: localListing.parent,
+        directories: localListing.directories,
+        files: localListing.files.map(entry => ({
+          ref: entry.path,
+          name: entry.name,
+          modifiedAt: entry.modifiedAt,
+        })),
+      }
+    }
   }
   catch (cause) {
     listing.value = null
@@ -96,7 +128,7 @@ async function refresh() {
 }
 
 watch(
-  [() => props.dir, () => props.refreshToken],
+  [() => props.dir, () => props.refreshToken, () => props.source, () => props.cmsProjectId],
   refresh,
   { immediate: true },
 )
@@ -156,19 +188,21 @@ watch(
 
         <button
           v-for="file in filteredFiles"
-          :key="file.path"
+          :key="file.ref"
           type="button"
           class="flex items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
-          :class="selected === file.path ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
+          :class="selected === file.ref ? 'bg-primary/10 font-medium text-primary' : 'text-default'"
           @click="emit('select', file)"
         >
           <UIcon name="i-lucide-file-json" class="size-4 shrink-0 text-muted" />
           <span class="min-w-0 flex-1">
             <span class="block truncate">{{ file.name }}</span>
-            <span class="block text-xs text-muted">{{ formatDate(file.modifiedAt) }}</span>
+            <span v-if="file.subtitle || file.modifiedAt" class="block text-xs text-muted">
+              {{ file.subtitle || formatDate(file.modifiedAt) }}
+            </span>
           </span>
           <UIcon
-            v-if="selected === file.path"
+            v-if="selected === file.ref"
             name="i-lucide-check"
             class="size-4 shrink-0 text-primary"
           />
@@ -180,7 +214,7 @@ watch(
       </div>
     </div>
 
-    <p class="flex items-center gap-1.5 truncate font-mono text-xs text-muted">
+    <p v-if="isLocalSource" class="flex items-center gap-1.5 truncate font-mono text-xs text-muted">
       <UIcon name="i-lucide-folder-open" class="size-3.5 shrink-0" />
       {{ DEV_FILES_LABEL }}/{{ listing?.dir ?? dir }}
     </p>

@@ -45,13 +45,13 @@ under it using the same conventions.
 ## Pull Request Guidelines
 
 - Please follow [conventional branch](https://conventionalbranch.org/) naming (e.g., `feat/element-position-node`, `fix/issue-123`, `chore/update-getting-started`) and [conventional commit](https://www.conventionalcommits.org/en/v1.0.0/) messages.
-- Check out our [Getting Started Guide](GettingStarted.md) and have a look at the READMEs ([web](./app/web/README.md), [runner](./app/runner/README.md), [cms](./app/cms/README.md)) of the subprojects.
+- Check out our [Getting Started Guide](GettingStarted.md) and have a look at the READMEs ([web](./app/web/README.md), [runner](./app/runner/README.md)) of the subprojects.
 - Run tests and linters — see [Development Tools & Verification](#development-tools--verification) below. The same checks run in CI on every PR.
 - Try to stick to existing types (pydantic & ts) and derive from them instead of defining new ones.
 
 ## Development Tools & Verification
 
-Each app is checked independently. The commands below are the single source of truth; the GitHub Actions workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same checks on every PR. CI currently covers the **runner** and **web** apps; the **CMS** is excluded for now (see its section below).
+Each app is checked independently. The commands below are the single source of truth; the GitHub Actions workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same checks on every PR for both the **runner** and **web** (including the optional `cms-layer/` unit and RBAC tests).
 
 ### Runner (`app/runner`) — Python
 
@@ -94,7 +94,3 @@ npm run generate:schema
 ```
 
 `shared/schemas/` and `app/web/app/schemas/generated/` contain generated files and are committed; CI fails if they drift from the runner's registry.
-
-### CMS (`app/cms`) — Payload *(not currently used)*
-
-Not currently in active use and not covered by CI.

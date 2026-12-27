@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { assertDevOnly, isMissingPathError } from '../utils/dev-files'
+import { assertLocalFilesEnabled, isMissingPathError } from '../utils/dev-files'
 import { resolveInDevFiles } from '../utils/workflow-files'
 
 export default defineEventHandler(async (event) => {
-  assertDevOnly()
+  assertLocalFilesEnabled()
 
   const { name } = getQuery(event)
   if (typeof name !== 'string' || !name) {

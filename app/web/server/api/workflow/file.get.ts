@@ -1,5 +1,5 @@
 import { toDevFilesRelativeModelPaths } from '#shared/utils/dev-paths'
-import { assertDevOnly, DEV_FILES_DIRECTORY } from '../../utils/dev-files'
+import { assertLocalFilesEnabled, DEV_FILES_DIRECTORY } from '../../utils/dev-files'
 import {
   ensureJsonExtension,
   readWorkflowFile,
@@ -7,7 +7,7 @@ import {
 } from '../../utils/workflow-files'
 
 export default defineEventHandler(async (event) => {
-  assertDevOnly()
+  assertLocalFilesEnabled()
 
   const { path } = getQuery(event)
   if (typeof path !== 'string' || !path.trim()) {
