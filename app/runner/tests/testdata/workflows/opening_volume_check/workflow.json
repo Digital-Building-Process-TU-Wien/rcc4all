@@ -1,0 +1,93 @@
+{
+  "files": [
+    {
+      "slug": "main",
+      "path": "../../models/specific/Testmodell-LightExposureSmall.ifc",
+      "hash": ""
+    }
+  ],
+  "nodes": [
+    {
+      "id": "model",
+      "type": "file_input",
+      "label": "Light exposure model",
+      "settings": {
+        "slug": "main"
+      },
+      "input_bindings": {},
+      "position": {
+        "x": 40,
+        "y": 200
+      }
+    },
+    {
+      "id": "walls",
+      "type": "ifc_element_filter",
+      "label": "All walls",
+      "settings": {
+        "filter_rows": [
+          {
+            "mode": "include",
+            "entity_type": "IFCWALL",
+            "predefined_type": "",
+            "property_set": "",
+            "property_name": "",
+            "operator": "==",
+            "value": ""
+          }
+        ]
+      },
+      "input_bindings": {
+        "model_slug": "model.model_slug"
+      },
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "openings",
+      "type": "opening_surface",
+      "label": "Wall opening surfaces",
+      "settings": {
+        "output_type": "envelope"
+      },
+      "input_bindings": {
+        "express_ids": "walls.express_ids"
+      },
+      "position": {
+        "x": 640,
+        "y": 200
+      }
+    },
+    {
+      "id": "opening_volume",
+      "type": "measurement",
+      "label": "Opening solid volume",
+      "settings": {
+        "measurement_type": "volume"
+      },
+      "input_bindings": {
+        "list_a": "openings.geometry_keys"
+      },
+      "position": {
+        "x": 960,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "model",
+      "target": "walls"
+    },
+    {
+      "source": "walls",
+      "target": "openings"
+    },
+    {
+      "source": "openings",
+      "target": "opening_volume"
+    }
+  ]
+}

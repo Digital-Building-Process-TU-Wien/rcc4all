@@ -28,6 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
         "workflow",
         help="Path to the workflow JSON file.",
     )
+    run_parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Directory for generated node output files (defaults to the workflow's directory).",
+    )
 
     export_parser = subparsers.add_parser(
         "export-schema",
@@ -142,9 +148,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     workflow_path = Path(args.workflow).resolve()
+    output_dir = args.output_dir.resolve() if args.output_dir is not None else None
 
     try:
-        node_outputs, node_lookup = execute_workflow(workflow_path)
+        node_outputs, node_lookup = execute_workflow(
+            workflow_path,
+            output_dir=output_dir,
+        )
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as error:
         print(error)
         return 1

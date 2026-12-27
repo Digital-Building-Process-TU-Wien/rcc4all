@@ -1,0 +1,116 @@
+{
+  "files": [
+    {
+      "slug": "main",
+      "path": "../../models/specific/Testmodell-LightExposureSmall.ifc",
+      "hash": ""
+    }
+  ],
+  "nodes": [
+    {
+      "id": "model",
+      "type": "file_input",
+      "label": "Light exposure model",
+      "settings": {
+        "slug": "main"
+      },
+      "input_bindings": {},
+      "position": {
+        "x": 40,
+        "y": 200
+      }
+    },
+    {
+      "id": "windows",
+      "type": "ifc_element_filter",
+      "label": "All windows",
+      "settings": {
+        "filter_rows": [
+          {
+            "mode": "include",
+            "entity_type": "IFCWINDOW",
+            "predefined_type": "",
+            "property_set": "",
+            "property_name": "",
+            "operator": "==",
+            "value": ""
+          }
+        ]
+      },
+      "input_bindings": {
+        "model_slug": "model.model_slug"
+      },
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "window_loi",
+      "type": "loi_check",
+      "label": "Window area >= 1.5 m2 and width >= 1.0 m",
+      "settings": {
+        "rows": [
+          {
+            "entity_type": "IFCWINDOW",
+            "property_set": "Qto_WindowBaseQuantities",
+            "property_name": "Area",
+            "condition": "ge",
+            "expected_value": "1.5"
+          },
+          {
+            "entity_type": "IFCWINDOW",
+            "property_set": "Qto_WindowBaseQuantities",
+            "property_name": "Width",
+            "condition": "ge",
+            "expected_value": "1.0"
+          }
+        ]
+      },
+      "input_bindings": {
+        "express_ids": "windows.express_ids"
+      },
+      "position": {
+        "x": 640,
+        "y": 200
+      }
+    },
+    {
+      "id": "bcf_issues",
+      "type": "bcf_output",
+      "label": "BCF issue report",
+      "settings": {
+        "mode": "auto",
+        "title_template": "{class_name} {name} failed {check_parameter}",
+        "description_template": "Element #{id} failed because {failure_reason}",
+        "project_name": "Light Exposure Check",
+        "author": "RCC4All",
+        "topic_type": "Model Check",
+        "topic_status": "Open",
+        "output_filename": "window-loi-check.bcf",
+        "included_elements": "failed"
+      },
+      "input_bindings": {
+        "elements": "window_loi.elements"
+      },
+      "position": {
+        "x": 960,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "model",
+      "target": "windows"
+    },
+    {
+      "source": "windows",
+      "target": "window_loi"
+    },
+    {
+      "source": "window_loi",
+      "target": "bcf_issues"
+    }
+  ]
+}

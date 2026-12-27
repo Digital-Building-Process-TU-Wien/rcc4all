@@ -26,6 +26,30 @@ from rcc4all_runner.workflow.loader import (
 from rcc4all_runner.workflow.model import ModelFile, WorkflowNode, describe_node
 
 
+class ModelCache:
+    """In-memory cache of opened IFC models and their base geometry caches.
+
+    Intended for test suites that execute multiple workflows against the same
+    IFC files so each model is parsed and tessellated only once per session.
+    Each workflow run gets a fresh copy of the geometry cache dict because
+    nodes add per-run ``gen:`` / ``inter:`` entries to it.
+    """
+
+    def __init__(self) -> None:
+        self._entries: dict[tuple[Path, str], tuple[Any, dict[str, Any]]] = {}
+
+    def get_or_load(self, resolved_path: Path, slug: str) -> tuple[Any, dict[str, Any]]:
+        key = (resolved_path.resolve(), slug)
+        cached = self._entries.get(key)
+        if cached is not None:
+            return cached
+        model = ifcopenshell.open(str(resolved_path))  # pyright: ignore[reportUnknownMemberType]
+        geometry = build_geometry_cache(model, slug=slug)
+        entry = (model, geometry)
+        self._entries[key] = entry
+        return entry
+
+
 def _resolve_ifc_path(workflow_path: Path, ifc_path: str) -> Path:
     candidate_path = Path(ifc_path)
     if candidate_path.is_absolute():
@@ -36,6 +60,9 @@ def _resolve_ifc_path(workflow_path: Path, ifc_path: str) -> Path:
 
 async def execute_workflow_async(
     workflow_path: Path,
+    *,
+    output_dir: Path | None = None,
+    model_cache: ModelCache | None = None,
 ) -> tuple[dict[str, NodeModel], dict[str, WorkflowNode]]:
     prepared = prepare_workflow(workflow_path)
     workflow = prepared.workflow
@@ -43,16 +70,21 @@ async def execute_workflow_async(
     execution_order = prepared.execution_order
 
     models: dict[str, Any] = {}
+    geometry_cache: dict[str, Any] = {}
     for model_file in workflow.files:
         resolved_path = _resolve_ifc_path(workflow_path, model_file.path)
-        model = ifcopenshell.open(str(resolved_path))  # pyright: ignore[reportUnknownMemberType]
-        models[model_file.slug] = model
+        if model_cache is not None:
+            model, base_geometry = model_cache.get_or_load(
+                resolved_path, model_file.slug
+            )
+            models[model_file.slug] = model
+            geometry_cache.update(base_geometry)
+        else:
+            model = ifcopenshell.open(str(resolved_path))  # pyright: ignore[reportUnknownMemberType]
+            models[model_file.slug] = model
+            geometry_cache.update(build_geometry_cache(model, slug=model_file.slug))
         if model_file.hash:
             _warn_on_hash_mismatch(model_file, resolved_path)
-
-    geometry_cache: dict[str, Any] = {}
-    for slug, model in models.items():
-        geometry_cache.update(build_geometry_cache(model, slug=slug))
 
     node_outputs: dict[str, NodeModel] = {}
 
@@ -73,7 +105,7 @@ async def execute_workflow_async(
             node_outputs=node_outputs,
             workflow_dir=workflow_path.parent,
             geometry_cache=geometry_cache,
-            output_dir=workflow_path.parent,
+            output_dir=output_dir or workflow_path.parent,
             node_id=node_id,
         )
         node_outputs[node_id] = await dispatch(
@@ -107,8 +139,17 @@ def _warn_on_hash_mismatch(model_file: ModelFile, resolved_path: Path) -> None:
 
 def execute_workflow(
     workflow_path: Path,
+    *,
+    output_dir: Path | None = None,
+    model_cache: ModelCache | None = None,
 ) -> tuple[dict[str, NodeModel], dict[str, WorkflowNode]]:
-    return asyncio.run(execute_workflow_async(workflow_path))
+    return asyncio.run(
+        execute_workflow_async(
+            workflow_path,
+            output_dir=output_dir,
+            model_cache=model_cache,
+        )
+    )
 
 
 def dump_results(

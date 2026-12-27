@@ -1,0 +1,169 @@
+{
+  "files": [
+    {
+      "slug": "main",
+      "path": "../../test.ifc",
+      "hash": ""
+    }
+  ],
+  "nodes": [
+    {
+      "id": "model",
+      "type": "file_input",
+      "label": "Test model",
+      "settings": {
+        "slug": "main"
+      },
+      "input_bindings": {},
+      "position": {
+        "x": 40,
+        "y": 200
+      }
+    },
+    {
+      "id": "filter",
+      "type": "ifc_element_filter",
+      "label": "Walls and slabs",
+      "settings": {
+        "filter_rows": [
+          {
+            "mode": "include",
+            "entity_type": "IFCWALL",
+            "predefined_type": "",
+            "property_set": "",
+            "property_name": "",
+            "operator": "==",
+            "value": ""
+          },
+          {
+            "mode": "include",
+            "entity_type": "IFCSLAB",
+            "predefined_type": "",
+            "property_set": "",
+            "property_name": "",
+            "operator": "==",
+            "value": ""
+          }
+        ]
+      },
+      "input_bindings": {
+        "model_slug": "model.model_slug"
+      },
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "projection",
+      "type": "geometry_projection",
+      "label": "Footprints",
+      "settings": {},
+      "input_bindings": {
+        "geometries": "filter.express_ids"
+      },
+      "position": {
+        "x": 640,
+        "y": 200
+      }
+    },
+    {
+      "id": "collision",
+      "type": "collision",
+      "label": "Footprint collisions",
+      "settings": {
+        "mode": "intersection_mesh"
+      },
+      "input_bindings": {
+        "list_a": "projection.projected_geometries",
+        "list_b": "projection.projected_geometries"
+      },
+      "position": {
+        "x": 960,
+        "y": 200
+      }
+    },
+    {
+      "id": "overlap_area",
+      "type": "measurement",
+      "label": "Overlap area",
+      "settings": {
+        "measurement_type": "surface_area"
+      },
+      "input_bindings": {
+        "list_a": "collision.intersection_meshes"
+      },
+      "position": {
+        "x": 1280,
+        "y": 200
+      }
+    },
+    {
+      "id": "overlap_check",
+      "type": "comparison",
+      "label": "Overlap <= 0.5 m2",
+      "settings": {
+        "condition": "le",
+        "target_value": 0.5
+      },
+      "input_bindings": {
+        "values": "overlap_area.measurements",
+        "unit": "overlap_area.unit",
+        "check_parameter": "overlap_area.type"
+      },
+      "position": {
+        "x": 1600,
+        "y": 200
+      }
+    },
+    {
+      "id": "bcf_issues",
+      "type": "bcf_output",
+      "label": "BCF issue report",
+      "settings": {
+        "mode": "auto",
+        "title_template": "{class_name} {name} failed {check_parameter}",
+        "description_template": "Element #{id} failed because {failure_reason}",
+        "project_name": "Footprint Check",
+        "author": "RCC4All",
+        "topic_type": "Model Check",
+        "topic_status": "Open",
+        "output_filename": "footprint-collision.bcf",
+        "included_elements": "failed"
+      },
+      "input_bindings": {
+        "elements": "overlap_check.elements"
+      },
+      "position": {
+        "x": 1920,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "model",
+      "target": "filter"
+    },
+    {
+      "source": "filter",
+      "target": "projection"
+    },
+    {
+      "source": "projection",
+      "target": "collision"
+    },
+    {
+      "source": "collision",
+      "target": "overlap_area"
+    },
+    {
+      "source": "overlap_area",
+      "target": "overlap_check"
+    },
+    {
+      "source": "overlap_check",
+      "target": "bcf_issues"
+    }
+  ]
+}

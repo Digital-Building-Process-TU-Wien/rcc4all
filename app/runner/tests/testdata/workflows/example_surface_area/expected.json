@@ -1,0 +1,707 @@
+{
+  "filter": {
+    "label": "ifc_element_filter",
+    "type": "ifc_element_filter",
+    "result": {
+      "express_ids": [
+        "main:expr:581",
+        "main:expr:759",
+        "main:expr:933",
+        "main:expr:1146",
+        "main:expr:1322",
+        "main:expr:1462",
+        "main:expr:1652",
+        "main:expr:1871",
+        "main:expr:2293",
+        "main:expr:2637",
+        "main:expr:2798",
+        "main:expr:2955",
+        "main:expr:3151",
+        "main:expr:3316",
+        "main:expr:3456",
+        "main:expr:3640",
+        "main:expr:3835",
+        "main:expr:4340",
+        "main:expr:265",
+        "main:expr:4616",
+        "main:expr:498",
+        "main:expr:2524"
+      ],
+      "guids": [
+        "main:guid:3DdiEU7Q4un7mwC1zHTyp0",
+        "main:guid:14TTpfgIqqXKoEa6jv7OkY",
+        "main:guid:0zkqSH3DbpLamq0wshkJ$f",
+        "main:guid:14APRznEv$K4f8TCsCtJ4C",
+        "main:guid:0F31H75VKG_7I1LDl5xp_j",
+        "main:guid:3oOLf36TBuUyr0C6MaKfdd",
+        "main:guid:0x4lbUrRhnX5le42yt30Uy",
+        "main:guid:0N1lnH7Krg7ldzeXDueZQf",
+        "main:guid:06r8Qm14xp$6doW8imj355",
+        "main:guid:0bM8JhDVAmF5h_j2W4GjKz",
+        "main:guid:0bl9mOCT5pDc7aYgKeHo8p",
+        "main:guid:18BEgPaiRWGN5JXcJ0xcU_",
+        "main:guid:0K1JYSS3AoRqx5eEuUIaKA",
+        "main:guid:1eFsD2p5zd1ySmJgK0tKOq",
+        "main:guid:1tLciuDB4UyWLbU9z502UE",
+        "main:guid:0_X3Zw84zD7BYhZoX3esOa",
+        "main:guid:3MHXMuYzhv8W4HDZAAfk65",
+        "main:guid:3sTOJcqH1LS_2FuN7IUrEA",
+        "main:guid:0ZgRtrijT7AOaPbfvl3YYg",
+        "main:guid:1HMYH3HR18BhmqnurvRcz2",
+        "main:guid:0eEps2md92zfQ0W6s9tLR_",
+        "main:guid:0Oe3fObdr0q8l85EKdHyqb"
+      ]
+    }
+  },
+  "projection": {
+    "label": "geometry_projection",
+    "type": "geometry_projection",
+    "result": {
+      "projected_geometries": {
+        "main:expr:581": "gen:proj_main_expr_581",
+        "main:expr:759": "gen:proj_main_expr_759",
+        "main:expr:933": "gen:proj_main_expr_933",
+        "main:expr:1146": "gen:proj_main_expr_1146",
+        "main:expr:1322": "gen:proj_main_expr_1322",
+        "main:expr:1462": "gen:proj_main_expr_1462",
+        "main:expr:1652": "gen:proj_main_expr_1652",
+        "main:expr:1871": "gen:proj_main_expr_1871",
+        "main:expr:2293": "gen:proj_main_expr_2293",
+        "main:expr:2637": "gen:proj_main_expr_2637",
+        "main:expr:2798": "gen:proj_main_expr_2798",
+        "main:expr:2955": "gen:proj_main_expr_2955",
+        "main:expr:3151": "gen:proj_main_expr_3151",
+        "main:expr:3316": "gen:proj_main_expr_3316",
+        "main:expr:3456": "gen:proj_main_expr_3456",
+        "main:expr:3640": "gen:proj_main_expr_3640",
+        "main:expr:3835": "gen:proj_main_expr_3835",
+        "main:expr:4340": "gen:proj_main_expr_4340",
+        "main:expr:265": "gen:proj_main_expr_265",
+        "main:expr:4616": "gen:proj_main_expr_4616",
+        "main:expr:498": "gen:proj_main_expr_498",
+        "main:expr:2524": "gen:proj_main_expr_2524"
+      },
+      "errors": []
+    }
+  },
+  "measure": {
+    "label": "measurement",
+    "type": "measurement",
+    "result": {
+      "type": "surface_area",
+      "unit": "area_unit",
+      "measurements": [
+        {
+          "reference": "gen:proj_main_expr_581",
+          "value": 0.0547010489924965,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_759",
+          "value": 0.32821320006719795,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_933",
+          "value": 0.8736149835139293,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_1146",
+          "value": 2.1418719524125946,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_1322",
+          "value": 1.0600190045720008,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_1462",
+          "value": 0.3113766968290165,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_1652",
+          "value": 0.5100095022619981,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_1871",
+          "value": 3.1503072457534094,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_2293",
+          "value": 3.023197578671493,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_2637",
+          "value": 0.050914019401217085,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_2798",
+          "value": 0.30428300569731925,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_2955",
+          "value": 0.7890226460886018,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_3151",
+          "value": 1.8458344924103123,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_3316",
+          "value": 0.9462785520359965,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_3456",
+          "value": 0.2874072996108224,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_3640",
+          "value": 0.4631392760180066,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_3835",
+          "value": 1.4715920988486764,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_4340",
+          "value": 2.7909704190586693,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_265",
+          "value": 26.136850222814314,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_4616",
+          "value": 24.130552649766177,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_498",
+          "value": 3.165397476637916,
+          "error": null
+        },
+        {
+          "reference": "gen:proj_main_expr_2524",
+          "value": 2.7909702890598678,
+          "error": null
+        }
+      ]
+    }
+  },
+  "check": {
+    "label": "comparison",
+    "type": "comparison",
+    "result": {
+      "summary_element_count": 22,
+      "summary_passed_count": 11,
+      "summary_failed_count": 11,
+      "summary_check_count": 22,
+      "passed_express_ids": [
+        "gen:proj_main_expr_1146",
+        "gen:proj_main_expr_1322",
+        "gen:proj_main_expr_1871",
+        "gen:proj_main_expr_2293",
+        "gen:proj_main_expr_3151",
+        "gen:proj_main_expr_3835",
+        "gen:proj_main_expr_4340",
+        "gen:proj_main_expr_265",
+        "gen:proj_main_expr_4616",
+        "gen:proj_main_expr_498",
+        "gen:proj_main_expr_2524"
+      ],
+      "failed_express_ids": [
+        "gen:proj_main_expr_581",
+        "gen:proj_main_expr_759",
+        "gen:proj_main_expr_933",
+        "gen:proj_main_expr_1462",
+        "gen:proj_main_expr_1652",
+        "gen:proj_main_expr_2637",
+        "gen:proj_main_expr_2798",
+        "gen:proj_main_expr_2955",
+        "gen:proj_main_expr_3316",
+        "gen:proj_main_expr_3456",
+        "gen:proj_main_expr_3640"
+      ],
+      "elements": [
+        {
+          "express_ids": [
+            "gen:proj_main_expr_581"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.0547010489924965",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_759"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.32821320006719795",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_933"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.8736149835139293",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_1146"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "2.1418719524125946",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_1322"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "1.0600190045720008",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_1462"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.3113766968290165",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_1652"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.5100095022619981",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_1871"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "3.1503072457534094",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_2293"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "3.023197578671493",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_2637"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.050914019401217085",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_2798"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.30428300569731925",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_2955"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.7890226460886018",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_3151"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "1.8458344924103123",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_3316"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.9462785520359965",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_3456"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.2874072996108224",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_3640"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "0.4631392760180066",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_3835"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "1.4715920988486764",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_4340"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "2.7909704190586693",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_265"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "26.136850222814314",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_4616"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "24.130552649766177",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_498"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "3.165397476637916",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "gen:proj_main_expr_2524"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "1.0",
+              "actual_value": "2.7909702890598678",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "gt",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

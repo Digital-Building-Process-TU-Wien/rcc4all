@@ -31,6 +31,8 @@ tests/ <-- integration tests / multiple nodes / workflows
    testdata/
       demo.json
       test.ifc
+      models/
+      workflows/ <-- auto-discovered workflow E2E test cases (see workflows/README.md)
 ```
 
 - `base.py` defines the shared Pydantic base model (`NodeModel`), the `@node()` decorator, and the dispatcher.

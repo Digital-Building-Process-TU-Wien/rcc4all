@@ -1,0 +1,597 @@
+{
+  "model": {
+    "label": "Light exposure model",
+    "type": "file_input",
+    "result": {
+      "model_slug": "main"
+    }
+  },
+  "windows": {
+    "label": "All windows",
+    "type": "ifc_element_filter",
+    "result": {
+      "express_ids": [
+        "main:expr:948",
+        "main:expr:1137",
+        "main:expr:1135",
+        "main:expr:1139",
+        "main:expr:1326",
+        "main:expr:1726",
+        "main:expr:1728",
+        "main:expr:1971",
+        "main:expr:1985",
+        "main:expr:2072",
+        "main:expr:2180",
+        "main:expr:2249",
+        "main:expr:2805",
+        "main:expr:2885",
+        "main:expr:3115",
+        "main:expr:3541"
+      ],
+      "guids": [
+        "main:guid:03g694qMD4FvOKwG18CAnd",
+        "main:guid:3r_0x5PIfFMwioM6X3ylat",
+        "main:guid:1PPMfmujTECxGAQu7938iV",
+        "main:guid:3fsHd52BT5d9PHS0i7dqU6",
+        "main:guid:0hVLQNsir9ShWoJkQNzr2K",
+        "main:guid:1cFL_W0WbESvnkjU5BO_W6",
+        "main:guid:3BxEm2uhDDDOnb$0Zrfsqt",
+        "main:guid:0Wgf$q02XCb8fk57oSac6u",
+        "main:guid:0jC9owMWXA3RkkrHgu6DAh",
+        "main:guid:2oYFwyiuz8q8hMHiaZaC3R",
+        "main:guid:3h1Y2FTHTD$up5o1JGaurr",
+        "main:guid:00AWeDhA53EPQ6h2JoTfZr",
+        "main:guid:3EWKCNoXHFMQNLNlmr6rT0",
+        "main:guid:2fGakBWBHBSehJFWE0D7pJ",
+        "main:guid:1Ad5yFdZPE1fJU57bLcXeK",
+        "main:guid:0wdLmg2tD4bxeI8NWpmX$v"
+      ]
+    }
+  },
+  "window_height": {
+    "label": "Window vertical height",
+    "type": "measurement",
+    "result": {
+      "type": "component_height",
+      "unit": "length_unit",
+      "measurements": [
+        {
+          "reference": "main:expr:948",
+          "value": 1.0383334454356397,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1137",
+          "value": 1.03833344543564,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1135",
+          "value": 1.0383334454356414,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1139",
+          "value": 1.0383334454356405,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1326",
+          "value": 1.361067854295229,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1726",
+          "value": 1.5000200000000001,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1728",
+          "value": 1.5000200000000001,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1971",
+          "value": 1.56502,
+          "error": null
+        },
+        {
+          "reference": "main:expr:1985",
+          "value": 1.56502,
+          "error": null
+        },
+        {
+          "reference": "main:expr:2072",
+          "value": 1.56502,
+          "error": null
+        },
+        {
+          "reference": "main:expr:2180",
+          "value": 1.56502,
+          "error": null
+        },
+        {
+          "reference": "main:expr:2249",
+          "value": 1.56502,
+          "error": null
+        },
+        {
+          "reference": "main:expr:2805",
+          "value": 0.8049999999999997,
+          "error": null
+        },
+        {
+          "reference": "main:expr:2885",
+          "value": 0.9049999999999994,
+          "error": null
+        },
+        {
+          "reference": "main:expr:3115",
+          "value": 0.5499999999999998,
+          "error": null
+        },
+        {
+          "reference": "main:expr:3541",
+          "value": 1.005,
+          "error": null
+        }
+      ]
+    }
+  },
+  "min_height_check": {
+    "label": "Minimum height >= 1.2 m",
+    "type": "comparison",
+    "result": {
+      "summary_element_count": 16,
+      "summary_passed_count": 8,
+      "summary_failed_count": 8,
+      "summary_check_count": 16,
+      "passed_express_ids": [
+        "main:expr:1326",
+        "main:expr:1726",
+        "main:expr:1728",
+        "main:expr:1971",
+        "main:expr:1985",
+        "main:expr:2072",
+        "main:expr:2180",
+        "main:expr:2249"
+      ],
+      "failed_express_ids": [
+        "main:expr:948",
+        "main:expr:1137",
+        "main:expr:1135",
+        "main:expr:1139",
+        "main:expr:2805",
+        "main:expr:2885",
+        "main:expr:3115",
+        "main:expr:3541"
+      ],
+      "elements": [
+        {
+          "express_ids": [
+            "main:expr:948"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.0383334454356397",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1137"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.03833344543564",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1135"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.0383334454356414",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1139"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.0383334454356405",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1326"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.361067854295229",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1726"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.5000200000000001",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1728"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.5000200000000001",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1971"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.56502",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1985"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.56502",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2072"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.56502",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2180"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.56502",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2249"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.56502",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2805"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "0.8049999999999997",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2885"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "0.9049999999999994",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:3115"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "0.5499999999999998",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:3541"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "component_height",
+              "check_parameter": "component_height",
+              "expected_value": "1.2",
+              "actual_value": "1.005",
+              "unit": "length_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "bcf_issues": {
+    "label": "BCF issue report",
+    "type": "bcf_output",
+    "result": {
+      "output_path": "C:\\Users\\TU\\AppData\\Local\\Temp\\tmpeizc6amc\\window-height-check.bcf",
+      "topic_count": 8,
+      "viewpoint_count": 8,
+      "processed_result_count": 8,
+      "element_count": 16,
+      "failure_count": 8,
+      "skipped": 0,
+      "warnings": [],
+      "topics": [
+        {
+          "guids": [
+            "03g694qMD4FvOKwG18CAnd"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-001 failed component_height",
+          "description": "Element #948 failed because value for component_height is 1.0383334454356397 (expected >= 1.2)"
+        },
+        {
+          "guids": [
+            "3r_0x5PIfFMwioM6X3ylat"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-004 failed component_height",
+          "description": "Element #1137 failed because value for component_height is 1.03833344543564 (expected >= 1.2)"
+        },
+        {
+          "guids": [
+            "1PPMfmujTECxGAQu7938iV"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-002 failed component_height",
+          "description": "Element #1135 failed because value for component_height is 1.0383334454356414 (expected >= 1.2)"
+        },
+        {
+          "guids": [
+            "3fsHd52BT5d9PHS0i7dqU6"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-004 failed component_height",
+          "description": "Element #1139 failed because value for component_height is 1.0383334454356405 (expected >= 1.2)"
+        },
+        {
+          "guids": [
+            "3EWKCNoXHFMQNLNlmr6rT0"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-012 failed component_height",
+          "description": "Element #2805 failed because value for component_height is 0.8049999999999997 (expected >= 1.2)"
+        },
+        {
+          "guids": [
+            "2fGakBWBHBSehJFWE0D7pJ"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-010 failed component_height",
+          "description": "Element #2885 failed because value for component_height is 0.9049999999999994 (expected >= 1.2)"
+        },
+        {
+          "guids": [
+            "1Ad5yFdZPE1fJU57bLcXeK"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-011 failed component_height",
+          "description": "Element #3115 failed because value for component_height is 0.5499999999999998 (expected >= 1.2)"
+        },
+        {
+          "guids": [
+            "0wdLmg2tD4bxeI8NWpmX$v"
+          ],
+          "key": "component_height",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-012 failed component_height",
+          "description": "Element #3541 failed because value for component_height is 1.005 (expected >= 1.2)"
+        }
+      ]
+    }
+  }
+}

@@ -43,6 +43,9 @@ testpaths = [
     "src/rcc4all_runner/nodes",
     "tests",
 ]
+markers = [
+    "workflow: end-to-end workflow tests discovered under tests/testdata/workflows/",
+]
 
 [tool.ruff]
 target-version = "py311"

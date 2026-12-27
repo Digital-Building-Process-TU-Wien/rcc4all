@@ -356,8 +356,37 @@ def test_output_filename_used(tmp_path: Path) -> None:
         tmp_path,
         writer,
     )
-    assert writer.saved_to == tmp_path / "custom.bcf"
-    assert result.output_path == str(tmp_path / "custom.bcf")
+    assert writer.saved_to == tmp_path.resolve() / "custom.bcf"
+    assert result.output_path == str(tmp_path.resolve() / "custom.bcf")
+
+
+@pytest.mark.parametrize("raw_name", ["../escaped.bcf", "/abs/dir/escaped.bcf"])
+def test_output_filename_cannot_escape_output_dir(
+    tmp_path: Path, raw_name: str
+) -> None:
+    writer = FakeWriter()
+    elements = [
+        HarmonizedElement(
+            express_ids=[_REF_101],
+            class_name="IFCWALL",
+            failed=True,
+            checks=[_failing_check()],
+        )
+    ]
+    result = _run(
+        _model(),
+        BcfOutputSettings(
+            output_filename=raw_name,
+            title_template="{guid}",
+            description_template="d",
+        ),
+        elements,
+        tmp_path,
+        writer,
+    )
+    expected = tmp_path.resolve() / "escaped.bcf"
+    assert writer.saved_to == expected
+    assert result.output_path == str(expected)
 
 
 def test_timestamp_placeholder_replaced(tmp_path: Path) -> None:

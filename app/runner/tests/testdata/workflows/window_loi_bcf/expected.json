@@ -1,0 +1,663 @@
+{
+  "model": {
+    "label": "Light exposure model",
+    "type": "file_input",
+    "result": {
+      "model_slug": "main"
+    }
+  },
+  "windows": {
+    "label": "All windows",
+    "type": "ifc_element_filter",
+    "result": {
+      "express_ids": [
+        "main:expr:948",
+        "main:expr:1137",
+        "main:expr:1135",
+        "main:expr:1139",
+        "main:expr:1326",
+        "main:expr:1726",
+        "main:expr:1728",
+        "main:expr:1971",
+        "main:expr:1985",
+        "main:expr:2072",
+        "main:expr:2180",
+        "main:expr:2249",
+        "main:expr:2805",
+        "main:expr:2885",
+        "main:expr:3115",
+        "main:expr:3541"
+      ],
+      "guids": [
+        "main:guid:03g694qMD4FvOKwG18CAnd",
+        "main:guid:3r_0x5PIfFMwioM6X3ylat",
+        "main:guid:1PPMfmujTECxGAQu7938iV",
+        "main:guid:3fsHd52BT5d9PHS0i7dqU6",
+        "main:guid:0hVLQNsir9ShWoJkQNzr2K",
+        "main:guid:1cFL_W0WbESvnkjU5BO_W6",
+        "main:guid:3BxEm2uhDDDOnb$0Zrfsqt",
+        "main:guid:0Wgf$q02XCb8fk57oSac6u",
+        "main:guid:0jC9owMWXA3RkkrHgu6DAh",
+        "main:guid:2oYFwyiuz8q8hMHiaZaC3R",
+        "main:guid:3h1Y2FTHTD$up5o1JGaurr",
+        "main:guid:00AWeDhA53EPQ6h2JoTfZr",
+        "main:guid:3EWKCNoXHFMQNLNlmr6rT0",
+        "main:guid:2fGakBWBHBSehJFWE0D7pJ",
+        "main:guid:1Ad5yFdZPE1fJU57bLcXeK",
+        "main:guid:0wdLmg2tD4bxeI8NWpmX$v"
+      ]
+    }
+  },
+  "window_loi": {
+    "label": "Window area >= 1.5 m2 and width >= 1.0 m",
+    "type": "loi_check",
+    "result": {
+      "summary_element_count": 16,
+      "summary_passed_count": 12,
+      "summary_failed_count": 4,
+      "summary_check_count": 32,
+      "passed_express_ids": [
+        "main:expr:1135",
+        "main:expr:1326",
+        "main:expr:1726",
+        "main:expr:1728",
+        "main:expr:1971",
+        "main:expr:1985",
+        "main:expr:2072",
+        "main:expr:2180",
+        "main:expr:2249",
+        "main:expr:2885",
+        "main:expr:3115",
+        "main:expr:3541"
+      ],
+      "failed_express_ids": [
+        "main:expr:948",
+        "main:expr:1137",
+        "main:expr:1139",
+        "main:expr:2805"
+      ],
+      "elements": [
+        {
+          "express_ids": [
+            "main:expr:948"
+          ],
+          "class_name": "IfcWindow",
+          "failed": true,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "1.08",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "0.9",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1137"
+          ],
+          "class_name": "IfcWindow",
+          "failed": true,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "1.08",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "0.9",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1135"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "4.68",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "3.9",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1139"
+          ],
+          "class_name": "IfcWindow",
+          "failed": true,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "1.08",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "0.9",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1326"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "4.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "2.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1726"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.25003",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.5",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1728"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.25003",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.5",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1971"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.550982599999992",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.629999999999995",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:1985"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.550982599999992",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.629999999999995",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2072"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.550982599999992",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.629999999999995",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2180"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.550982599999992",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.629999999999995",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2249"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.550982599999998",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.629999999999999",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2805"
+          ],
+          "class_name": "IfcWindow",
+          "failed": true,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "0.8602387002944836",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "0.9510565162951536",
+              "unit": "",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:2885"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:3115"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "2.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "1.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "main:expr:3541"
+          ],
+          "class_name": "IfcWindow",
+          "failed": false,
+          "checks": [
+            {
+              "key": "Qto_WindowBaseQuantities.Area",
+              "check_parameter": "Area",
+              "expected_value": "1.5",
+              "actual_value": "4.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            },
+            {
+              "key": "Qto_WindowBaseQuantities.Width",
+              "check_parameter": "Width",
+              "expected_value": "1.0",
+              "actual_value": "2.0",
+              "unit": "",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "ge",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "bcf_issues": {
+    "label": "BCF issue report",
+    "type": "bcf_output",
+    "result": {
+      "output_path": "C:\\Users\\TU\\AppData\\Local\\Temp\\tmprxw2zxwj\\window-loi-check.bcf",
+      "topic_count": 4,
+      "viewpoint_count": 4,
+      "processed_result_count": 8,
+      "element_count": 16,
+      "failure_count": 8,
+      "skipped": 0,
+      "warnings": [],
+      "topics": [
+        {
+          "guids": [
+            "03g694qMD4FvOKwG18CAnd"
+          ],
+          "key": "Qto_WindowBaseQuantities.Area",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-001 failed Area",
+          "description": "Element #948 failed because value for Area is 1.08 (expected >= 1.5)"
+        },
+        {
+          "guids": [
+            "3r_0x5PIfFMwioM6X3ylat"
+          ],
+          "key": "Qto_WindowBaseQuantities.Area",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-004 failed Area",
+          "description": "Element #1137 failed because value for Area is 1.08 (expected >= 1.5)"
+        },
+        {
+          "guids": [
+            "3fsHd52BT5d9PHS0i7dqU6"
+          ],
+          "key": "Qto_WindowBaseQuantities.Area",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-004 failed Area",
+          "description": "Element #1139 failed because value for Area is 1.08 (expected >= 1.5)"
+        },
+        {
+          "guids": [
+            "3EWKCNoXHFMQNLNlmr6rT0"
+          ],
+          "key": "Qto_WindowBaseQuantities.Area",
+          "element_count": 1,
+          "title": "IfcWindow DFenst-012 failed Area",
+          "description": "Element #2805 failed because value for Area is 0.8602387002944836 (expected >= 1.5)"
+        }
+      ]
+    }
+  }
+}
