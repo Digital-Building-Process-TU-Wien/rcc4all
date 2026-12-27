@@ -303,12 +303,8 @@ def _resolve_limits(settings: TiltOfComponentsSettings) -> _ResolvedLimits:
         comparison_method=settings.comparison_method,
         lower_limit=_limit_to_degrees(settings.lower_limit, settings.limit_unit),
         upper_limit=_limit_to_degrees(settings.upper_limit, settings.limit_unit),
-        interval_lower=_limit_to_degrees(
-            settings.interval_lower, settings.limit_unit
-        ),
-        interval_upper=_limit_to_degrees(
-            settings.interval_upper, settings.limit_unit
-        ),
+        interval_lower=_limit_to_degrees(settings.interval_lower, settings.limit_unit),
+        interval_upper=_limit_to_degrees(settings.interval_upper, settings.limit_unit),
         exact_value=_limit_to_degrees(settings.exact_value, settings.limit_unit),
         tolerance=settings.tolerance,
     )
@@ -724,7 +720,9 @@ def _expected_text(limits: _ResolvedLimits) -> str:
             f"outside {_format(limits.interval_lower)} and "
             f"{_format(limits.interval_upper)}"
         )
-    return f"inside {_format(limits.interval_lower)} and {_format(limits.interval_upper)}"
+    return (
+        f"inside {_format(limits.interval_lower)} and {_format(limits.interval_upper)}"
+    )
 
 
 def _is_flagged(limits: _ResolvedLimits, tilt: float) -> bool:
@@ -740,9 +738,7 @@ def _is_flagged(limits: _ResolvedLimits, tilt: float) -> bool:
             tilt < limits.interval_upper + tol
         )
     # outside_interval
-    return (tilt < limits.interval_lower - tol) or (
-        tilt > limits.interval_upper + tol
-    )
+    return (tilt < limits.interval_lower - tol) or (tilt > limits.interval_upper + tol)
 
 
 def _build_submesh(

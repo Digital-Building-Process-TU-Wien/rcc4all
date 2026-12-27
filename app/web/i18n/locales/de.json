@@ -685,7 +685,7 @@
       "diagram1dCaption": "Blau = Längsachse (gemessen). α = Neigung der Achse zur Horizontalen.",
       "diagramFittingsBendAria": "Bogen-Diagramm: ein um 90 Grad gebogener Bogen, zu einer Senke gekippt, sodass beide Stutzen leicht nach oben zeigen. Blau = nachvollzogener Verlauf; Alpha = Gefälle zwischen den Stutzen; s = Durchhangtiefe.",
       "diagramFittingsTeeAria": "T-Stück-Diagramm: ein gekipptes T-Stück mit drei Stutzen und blauen nachvollzogenen Armen von jedem Stutzen zum Knotenpunkt. Gestrichelte Linie = horizontale Referenz; Alpha = Gefälle zwischen linkem Stutzen und Knotenpunkt.",
-      "diagramFittingsCaption": "Links: 90°-Bogen, zu einer Senke gekippt. Rechts: T-Stück mit drei Stutzen. Blau = nachvollzogene Verlauf(e) (gemessen). Beim Bogen: α = Gefälle zwischen den Stutzen und s = Durchhangtiefe; beim T-Stück: α = Gefälle zwischen einem Stutzen und dem Knotenpunkt, und jeder blaue Arm wird auf Gefälle und Durchhang geprüft.",
+      "diagramFittingsCaption": "Links: 90°-Bogen, zu einer Senke gekippt. Rechts: T-Stück mit drei Stutzen. Blau = nachvollzogene Verläufe (gemessen). Beim Bogen: α = Gefälle zwischen den Stutzen und s = Durchhangtiefe; beim T-Stück: α = Gefälle zwischen einem Stutzen und dem Knotenpunkt, und jeder blaue Arm wird auf Gefälle und Durchhang geprüft.",
       "comparisonMethod": "Vergleichsmethode",
       "comparisonGreaterLower": "Maximalwinkel",
       "comparisonLessUpper": "Mindestwinkel",
@@ -701,6 +701,7 @@
       "termSurface": "einer Fläche",
       "termAxis": "einer Achse",
       "termPath": "eines Achsverlaufs",
+      "angle2d": "α₁ oder α₂",
       "flaggedAbove": "Gekennzeichnet, wenn die Neigung {measured} ({angle}) diesen Wert überschreitet.",
       "flaggedBelow": "Gekennzeichnet, wenn die Neigung {measured} ({angle}) unter diesem Wert liegt.",
       "flaggedInside": "Gekennzeichnet, wenn die Neigung {measured} ({angle}) innerhalb des Intervalls liegt.",
@@ -718,12 +719,12 @@
       "sagTolerance": "Durchhangtoleranz (m)",
       "sagToleranceHelp1": "Maximale Tiefe einer lokalen Senke entlang des nachvollzogenen Formstückverlaufs.",
       "sagToleranceHelp2": "Eine tiefere Senke wird gekennzeichnet, selbst wenn das Gesamtgefälle ausreicht. Wird nur von der Kategorie Rohrformstücke verwendet.",
-      "decimalTooltip": "Dezimalwerte verwenden einen Punkt: z. B. 0.25. Ein Komma wird nicht akzeptiert.",
+      "decimalTooltip": "Dezimalwerte: Das Dezimaltrennzeichen folgt Ihrer Browser-Sprache (z. B. 0,25 oder 0.25).",
       "limitUnit": "Grenzwerteinheit",
       "limitUnitDegrees": "Grad (°)",
-      "limitUnitPercentSlope": "Prozentiges Gefälle (%)",
-      "limitUnitHelp": "Prozentiges Gefälle bedeutet Steigung über horizontalen Lauf x 100 (1 % ≈ 0,5729°, 100 % = 45°). Grenzwerte werden vor der Prüfung in Grad umgerechnet; Ergebnisse werden immer in Grad angegeben. Toleranz und horizontaler Trennungswinkel verwenden immer Grad.",
-      "limitUnitVerticalError": "Ein aktiver Grenzwert von 90° kann nicht als endliches prozentiges Gefälle ausgedrückt werden. Verwenden Sie für senkrechte Grenzwerte Grad."
+      "limitUnitPercentSlope": "Gefälle in Prozent (%)",
+      "limitUnitHelp": "Gefälle in Prozent bedeutet Höhenunterschied geteilt durch horizontale Länge × 100 (1 % ≈ 0,5729°, 100 % = 45°). Grenzwerte werden vor der Prüfung in Grad umgerechnet; Ergebnisse werden immer in Grad angegeben. Toleranz und horizontaler Trennungswinkel verwenden immer Grad.",
+      "limitUnitVerticalError": "Ein aktiver Grenzwert von 90° kann nicht als endliches prozentuales Gefälle ausgedrückt werden. Verwenden Sie für vertikale Grenzwerte Grad."
     },
     "pipePortFlowCheck": {
       "title": "Prüfung der Rohr-Flussrichtung",

@@ -90,7 +90,7 @@ const elementCategory = computed<ElementCategory | undefined>(
 )
 
 const angleLabel = computed<string>(() =>
-  elementCategory.value === '2d' ? 'α₁ or α₂' : 'α',
+  elementCategory.value === '2d' ? t('node.tiltOfComponents.angle2d') : 'α',
 )
 
 const measuredTerm = computed<string>(() => {

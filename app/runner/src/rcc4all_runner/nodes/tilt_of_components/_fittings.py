@@ -20,6 +20,10 @@ import trimesh
 # covariance for an axis to count as measurable. Shared with the node's 1D
 # principal-axis measurement, which imports this constant.
 MIN_AXIS_EIGENVALUE_RATIO = 5.0
+# Minimum singular-value ratio (sigma1/sigma2) of traced arm points for
+# least-squares junction estimation.
+_ARM_AXIS_SINGULAR_VALUE_RATIO = 5.0
+_MAX_JUNCTION_CONDITION_NUMBER = 1e6
 # Pipe-fitting tracing: slice step as a fraction of the start socket's radius,
 # and the maximum distance between a slice group's centroid and the trace head
 # for the group to count as a continuation of the traced tube.
@@ -307,7 +311,9 @@ def _same_socket(
     centroid_distance = float(np.linalg.norm(loop.centroid - cluster_centroid))
     if centroid_distance > _FITTING_SOCKET_CLUSTER_FACTOR * max_radius:
         return False
-    if float(abs(np.dot(loop.normal, cluster_normal))) < math.cos(math.radians(_SOCKET_NORMAL_TOLERANCE_DEGREES)):
+    if float(abs(np.dot(loop.normal, cluster_normal))) < math.cos(
+        math.radians(_SOCKET_NORMAL_TOLERANCE_DEGREES)
+    ):
         return False
     plane_distance = float(
         abs(np.dot(loop.centroid - cluster_centroid, cluster_normal))
@@ -390,7 +396,10 @@ def _detect_sockets(mesh: trimesh.Trimesh) -> list[_Socket] | None:
         )
         radius = max(loop.radius for loop in cluster)
         normal = _cluster_normal(cluster)
-        if not bool(np.isfinite(normal).all()) or float(np.linalg.norm(normal)) <= 1e-12:
+        if (
+            not bool(np.isfinite(normal).all())
+            or float(np.linalg.norm(normal)) <= 1e-12
+        ):
             return None
         prepared.append((centroid, radius, normal))
 
@@ -530,7 +539,10 @@ def _reached_socket(
             continue
         if float(np.dot(direction, vector)) <= 0.0:
             continue
-        if max(radius, socket.radius) / min(radius, socket.radius) > _SOCKET_RADIUS_RATIO_MAX:
+        if (
+            max(radius, socket.radius) / min(radius, socket.radius)
+            > _SOCKET_RADIUS_RATIO_MAX
+        ):
             continue
         return socket, socket.centroid.copy()
     return None
@@ -733,7 +745,7 @@ def _fit_axis(points: np.ndarray) -> np.ndarray | None:
         ratio = math.inf
     else:
         return None
-    if ratio < MIN_AXIS_EIGENVALUE_RATIO:
+    if ratio < _ARM_AXIS_SINGULAR_VALUE_RATIO:
         return None
 
     direction = vh[0]
@@ -756,6 +768,8 @@ def _junction_from_axes(traces: list[_TracedPath]) -> np.ndarray | None:
         matrix_a += projector
         vector_b += projector @ point
 
+    if float(np.linalg.cond(matrix_a)) > _MAX_JUNCTION_CONDITION_NUMBER:
+        return None
     try:
         junction = np.linalg.solve(matrix_a, vector_b)
     except np.linalg.LinAlgError:

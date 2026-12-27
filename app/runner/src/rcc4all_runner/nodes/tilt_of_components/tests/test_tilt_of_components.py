@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections.abc import Sequence
 from typing import Any, cast
 
 import numpy as np
@@ -13,19 +14,19 @@ from conftest import main_ref as _ref
 from rcc4all_runner.nodes.base import ExecutionContext
 from rcc4all_runner.nodes.tilt_of_components import _fittings
 from rcc4all_runner.nodes.tilt_of_components._fittings import (
-    _dip_depth as dip_depth,
+    _dip_depth as dip_depth,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.tilt_of_components._fittings import (
-    _Socket,
-    _trace_two_socket_path,
-    _TracedPath,
+    _Socket,  # pyright: ignore[reportPrivateUsage]
+    _trace_two_socket_path,  # pyright: ignore[reportPrivateUsage]
+    _TracedPath,  # pyright: ignore[reportPrivateUsage]
 )
 from rcc4all_runner.nodes.tilt_of_components.tilt_of_components import (
     TiltOfComponentsInputs,
     TiltOfComponentsResult,
     TiltOfComponentsSettings,
-    _limit_to_degrees,
-    _resolve_limits,
+    _limit_to_degrees,  # pyright: ignore[reportPrivateUsage]
+    _resolve_limits,  # pyright: ignore[reportPrivateUsage]
     tilt_of_components,
 )
 from rcc4all_runner.util.geometry import cache_mesh, resolve_mesh
@@ -63,6 +64,11 @@ class _FakeHeader:
 class _FakeFileName:
     def __init__(self, name: str) -> None:
         self.name = name
+
+
+def _as_float(value: str | float | bool | int | None) -> float:
+    assert value is not None
+    return float(value)
 
 
 def _context() -> ExecutionContext:
@@ -144,7 +150,9 @@ def _open_tube_rings(
     return trimesh.Trimesh(vertices=vertices, faces=np.asarray(faces), process=False)
 
 
-def _open_tube_pair(radius_outer: float, radius_inner: float, height: float) -> trimesh.Trimesh:
+def _open_tube_pair(
+    radius_outer: float, radius_inner: float, height: float
+) -> trimesh.Trimesh:
     """Two concentric open tubes with no connecting faces.
 
     Each mouth then has an inner and an outer boundary ring, as a fitting
@@ -608,9 +616,7 @@ def test_1d_stubby_tube_is_unmeasurable_for_any_ring_count(n_along: int) -> None
 def test_1d_unreferenced_vertices_do_not_bias_axis() -> None:
     context = _context()
     mesh = _rotate_about_y(_open_tube(0.05, 0.4), 90.0)
-    stray = np.asarray(
-        [[5.0, 5.0, 5.0], [-5.0, 0.0, 0.0], [0.0, -5.0, 0.0]] * 4
-    )
+    stray = np.asarray([[5.0, 5.0, 5.0], [-5.0, 0.0, 0.0], [0.0, -5.0, 0.0]] * 4)
     mesh = trimesh.Trimesh(
         vertices=np.vstack([mesh.vertices, stray]), faces=mesh.faces, process=False
     )
@@ -664,12 +670,12 @@ def test_fittings_straight_pipe_measures_slope_and_passes_minimum_tilt() -> None
     slope, sag = element.checks
     assert slope.key == "path_0_slope"
     assert slope.check_parameter == "angle"
-    assert float(slope.actual_value) == pytest.approx(5.0, abs=0.1)
+    assert _as_float(slope.actual_value) == pytest.approx(5.0, abs=0.1)
     assert slope.expected_value == "greater than or equal to 1"
     assert slope.passed is True
     assert sag.key == "path_0_sag"
     assert sag.check_parameter == "dip depth"
-    assert float(sag.actual_value) == pytest.approx(0.0, abs=1e-9)
+    assert _as_float(sag.actual_value) == pytest.approx(0.0, abs=1e-9)
     assert sag.expected_value == "less than or equal to 0.001 m"
     assert sag.unit == "m"
     assert sag.passed is True
@@ -725,7 +731,7 @@ def test_fittings_bend_traces_single_path_with_chord_slope() -> None:
     assert element.failed is False
     assert len(element.checks) == 2  # one path: not split into two legs
     slope, sag = element.checks
-    assert float(slope.actual_value) == pytest.approx(63.43, abs=1.0)
+    assert _as_float(slope.actual_value) == pytest.approx(63.43, abs=1.0)
     assert slope.passed is True  # the horizontal exit tangent does not fail it
     assert sag.passed is True
 
@@ -747,9 +753,9 @@ def test_fittings_s_bend_dip_fails_sag_but_passes_slope() -> None:
     element = result.elements[0]
     assert element.failed is True
     slope, sag = element.checks
-    assert float(slope.actual_value) == pytest.approx(5.0, abs=0.1)
+    assert _as_float(slope.actual_value) == pytest.approx(5.0, abs=0.1)
     assert slope.passed is True  # overall slope is fine …
-    assert float(sag.actual_value) == pytest.approx(0.05, abs=0.01)
+    assert _as_float(sag.actual_value) == pytest.approx(0.05, abs=0.01)
     assert sag.passed is False  # … but the interior dip is flagged
     assert result.failed_express_ids == [_ref(43)]
     assert result.summary_failed_count == 1
@@ -779,7 +785,7 @@ def test_fittings_s_bend_small_dip_within_tolerance_passes() -> None:
     element = result.elements[0]
     assert element.failed is False
     _, sag = element.checks
-    assert float(sag.actual_value) == pytest.approx(0.0004, abs=0.0003)
+    assert _as_float(sag.actual_value) == pytest.approx(0.0004, abs=0.0003)
     assert sag.passed is True
 
 
@@ -806,7 +812,7 @@ def test_fittings_sag_tolerance_setting_relaxes_dip_check() -> None:
 
 
 def _cylinder_between(
-    p0: list[float], p1: list[float], radius: float, sections: int = 24
+    p0: Sequence[float], p1: Sequence[float], radius: float, sections: int = 24
 ) -> trimesh.Trimesh:
     """A closed cylinder between two points."""
     start = np.asarray(p0, dtype=np.float64)
@@ -832,7 +838,7 @@ def _cylinder_between(
 
 def _open_boolean_fitting(
     cylinders: list[trimesh.Trimesh],
-    mouths: list[tuple[list[float], list[float]]],
+    mouths: Sequence[tuple[Sequence[float], Sequence[float]]],
 ) -> trimesh.Trimesh:
     """Union closed cylinders and remove the caps at the given mouths."""
     union = trimesh.boolean.union(cylinders, engine="manifold")
@@ -934,7 +940,9 @@ def test_fittings_tee_traces_one_path_per_arm() -> None:
     ]
     for check in element.checks:
         assert check.passed is True
-    slopes = [float(c.actual_value) for c in element.checks if c.key.endswith("_slope")]
+    slopes = [
+        _as_float(c.actual_value) for c in element.checks if c.key.endswith("_slope")
+    ]
     assert all(slope > 1.0 for slope in slopes)
     assert result.summary_check_count == 6
 
@@ -990,7 +998,9 @@ def test_fittings_cross_traces_four_rising_arms() -> None:
     assert len(element.checks) == 8  # four arms: slope + sag each
     for check in element.checks:
         assert check.passed is True
-    slopes = [float(c.actual_value) for c in element.checks if c.key.endswith("_slope")]
+    slopes = [
+        _as_float(c.actual_value) for c in element.checks if c.key.endswith("_slope")
+    ]
     assert all(slope > 1.0 for slope in slopes)
 
 
@@ -1065,7 +1075,7 @@ def test_fittings_short_two_socket_fitting_keeps_sockets_apart() -> None:
     assert element.failed is False
     assert len(element.checks) == 2
     slope, sag = element.checks
-    assert float(slope.actual_value) == pytest.approx(5.0, abs=1.0)
+    assert _as_float(slope.actual_value) == pytest.approx(5.0, abs=1.0)
     assert slope.passed is True
     assert sag.passed is True
 
@@ -1092,7 +1102,7 @@ def test_fittings_dip_next_to_socket_is_detected() -> None:
     assert element.failed is True
     slope, sag = element.checks
     assert slope.passed is True
-    assert float(sag.actual_value) == pytest.approx(0.05, abs=0.01)
+    assert _as_float(sag.actual_value) == pytest.approx(0.05, abs=0.01)
     assert sag.passed is False
 
 
@@ -1106,9 +1116,7 @@ def test_fittings_dip_depth_is_unmeasurable_without_candidates() -> None:
 def test_fittings_inner_and_outer_socket_rings_merge_into_one_socket() -> None:
     context = _context()
     # wall-thickness pipe rising 5 degrees: inner and outer ring per mouth
-    _add_element(
-        context, 61, _rotate_about_y(_open_tube_pair(0.06, 0.04, 0.6), 85.0)
-    )
+    _add_element(context, 61, _rotate_about_y(_open_tube_pair(0.06, 0.04, 0.6), 85.0))
 
     result = _run(
         TiltOfComponentsSettings(
@@ -1124,7 +1132,7 @@ def test_fittings_inner_and_outer_socket_rings_merge_into_one_socket() -> None:
     assert element.failed is False
     assert len(element.checks) == 2
     slope, sag = element.checks
-    assert float(slope.actual_value) == pytest.approx(5.0, abs=0.5)
+    assert _as_float(slope.actual_value) == pytest.approx(5.0, abs=0.5)
     assert slope.passed is True
     assert sag.passed is True
 
@@ -1183,7 +1191,7 @@ def test_two_socket_path_uses_single_completed_trace(
 
     monkeypatch.setattr(_fittings, "_trace_from_socket", fake_trace)
 
-    arms = _trace_two_socket_path(object(), [socket_a, socket_b])
+    arms = _trace_two_socket_path(cast(Any, object()), [socket_a, socket_b])
     assert arms is not None
     assert len(arms) == 1
     assert np.allclose(arms[0].points, points)
@@ -1296,7 +1304,7 @@ def test_fittings_tessellation_jitter_stays_below_sag_tolerance() -> None:
     element = result.elements[0]
     assert element.failed is False
     slope, sag = element.checks
-    assert float(slope.actual_value) == pytest.approx(5.0, abs=0.5)
+    assert _as_float(slope.actual_value) == pytest.approx(5.0, abs=0.5)
     assert sag.passed is True
 
 
@@ -1318,7 +1326,7 @@ def test_fittings_reducer_measures_slope_across_radius_change() -> None:
     assert element.failed is False
     assert len(element.checks) == 2
     slope, sag = element.checks
-    assert float(slope.actual_value) == pytest.approx(10.0, abs=0.5)
+    assert _as_float(slope.actual_value) == pytest.approx(10.0, abs=0.5)
     assert slope.passed is True
     assert sag.passed is True
 
@@ -1491,7 +1499,7 @@ def test_fittings_slope_uses_exact_value() -> None:
     element = result.elements[0]
     slope, sag = element.checks
     assert slope.expected_value == "equal to 63.4"
-    assert float(slope.actual_value) == pytest.approx(63.4, abs=0.1)
+    assert _as_float(slope.actual_value) == pytest.approx(63.4, abs=0.1)
     assert slope.passed is True
     assert sag.passed is True
 
@@ -1535,4 +1543,3 @@ def test_unbound_express_ids_fails_validation() -> None:
 
     with pytest.raises(ValidationError, match="express_ids"):
         TiltOfComponentsInputs.model_validate({})
-

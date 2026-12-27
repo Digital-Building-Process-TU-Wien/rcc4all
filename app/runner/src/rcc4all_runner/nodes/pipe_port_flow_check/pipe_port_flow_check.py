@@ -111,9 +111,7 @@ async def pipe_port_flow_check(
             entity = model.by_id(element.express_id)
         except RuntimeError:
             elements.append(
-                _unmeasurable_element(
-                    reference, "unknown", "unknown_entity", settings
-                )
+                _unmeasurable_element(reference, "unknown", "unknown_entity", settings)
             )
             continue
 
@@ -134,9 +132,7 @@ async def pipe_port_flow_check(
         sinks = _ports_with_direction(ports, "SINK")
         if not sources or not sinks:
             elements.append(
-                _unmeasurable_element(
-                    reference, class_name, "missing_ports", settings
-                )
+                _unmeasurable_element(reference, class_name, "missing_ports", settings)
             )
             continue
 

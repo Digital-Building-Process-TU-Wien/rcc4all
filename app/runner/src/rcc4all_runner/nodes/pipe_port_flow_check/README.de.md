@@ -60,7 +60,7 @@ direkt verarbeiten kann:
   Projekteinheit des Modells in Meter umgerechnet.
 - Bei Elementen mit mehreren Anschlussstellen wird jede `SOURCE` × `SINK`-
   Kombination einzeln geprüft; das Element besteht nur, wenn jedes Paar besteht.
-  Dies ist eine Prüfung der Nett-Höhe der Anschlussstellen, kein
+  Dies ist eine Prüfung der Netto-Höhe der Anschlussstellen, kein
   durchgehender Verlaufstest; lokale Neigung und Durchhang von Formstücken
   prüft `tilt_of_components` (`pipe_fittings`).
 - Anschlussstellen mit Flussrichtung `NOTDEFINED` oder `SOURCEANDSINK` werden

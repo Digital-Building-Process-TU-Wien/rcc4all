@@ -63,7 +63,7 @@ Eingabe-Element verwendet wird:
 |-------------|-----|----------|--------------|
 | Element-Kategorie | `2d` / `1d` / `pipe_fittings` | `2d` | `2d` misst Wände & Decken (zwei größte Flächen); `1d` misst längliche Bauteile (Längsachse); `pipe_fittings` vollzieht den Rohrverlauf von Formstücken (Bögen, T-Stücke, Reduzierungen) zwischen ihren Stutzen nach. |
 | Vergleichsmethode | Auswahl | `greater_than_lower` | Wie die gemessene Neigung mit den Grenzwerten verglichen wird (siehe unten). |
-| Grenzwerteinheit | `deg` / `slope_percent` | `deg` | Einheit der Grenzwerte unten. `slope_percent` ist prozentiges Gefälle (Steigung über horizontalen Lauf × 100) und wird vor dem Vergleich in Grad umgerechnet. Toleranz und horizontaler Trennungswinkel verwenden immer Grad; Ergebnisse werden immer in Grad angegeben. |
+| Grenzwerteinheit | `deg` / `slope_percent` | `deg` | Einheit der Grenzwerte unten. `slope_percent` ist das Gefälle in Prozent (Höhenunterschied geteilt durch horizontale Länge × 100) und wird vor dem Vergleich in Grad umgerechnet. Toleranz und horizontaler Trennungswinkel verwenden immer Grad; Ergebnisse werden immer in Grad angegeben. |
 | Untergrenze | Zahl | `0` | Bauteil wird gekennzeichnet, wenn die Neigung größer als dieser Wert ist (Methode `greater_than_lower`). In der Grenzwerteinheit eingegeben. |
 | Obergrenze | Zahl | `90` | Bauteil wird gekennzeichnet, wenn die Neigung unter diesem Wert liegt (Methode `less_than_upper`). In der Grenzwerteinheit eingegeben. |
 | Intervall-Untergrenze | Zahl | `0` | Untere Grenze für die Intervallmethoden. In der Grenzwerteinheit eingegeben. |

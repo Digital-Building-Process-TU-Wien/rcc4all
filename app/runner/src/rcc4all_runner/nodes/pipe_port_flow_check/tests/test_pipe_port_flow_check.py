@@ -39,9 +39,7 @@ def _model() -> ifcopenshell.file:
     return ifcopenshell.file(schema="IFC4")
 
 
-def _placement(
-    model: ifcopenshell.file, z: float, parent: Any | None = None
-) -> Any:
+def _placement(model: ifcopenshell.file, z: float, parent: Any | None = None) -> Any:
     axis = model.create_entity("IfcDirection", DirectionRatios=[0.0, 0.0, 1.0])
     reference_direction = model.create_entity(
         "IfcDirection", DirectionRatios=[1.0, 0.0, 0.0]
@@ -363,9 +361,7 @@ def test_only_sink_ports_are_unmeasurable() -> None:
 
 def test_ports_without_flow_direction_are_unmeasurable() -> None:
     model = _model()
-    element = _add_element(
-        model, ports=[("NOTDEFINED", 0.0), ("SOURCEANDSINK", 1.0)]
-    )
+    element = _add_element(model, ports=[("NOTDEFINED", 0.0), ("SOURCEANDSINK", 1.0)])
 
     result = _run(model, [element.id()])
 
@@ -389,9 +385,7 @@ def test_unknown_entity_is_unmeasurable() -> None:
 def test_sub_resolution_difference_fails_and_reports_zero() -> None:
     model = _model()
     rising_element = _add_element(model, ports=[("SINK", 0.0), ("SOURCE", 0.00004)])
-    falling_element = _add_element(
-        model, ports=[("SINK", 0.0), ("SOURCE", -0.00004)]
-    )
+    falling_element = _add_element(model, ports=[("SINK", 0.0), ("SOURCE", -0.00004)])
 
     rising = _run(model, [rising_element.id()])
     falling = _run(
@@ -410,9 +404,7 @@ def test_sub_resolution_difference_fails_and_reports_zero() -> None:
 def test_resolution_difference_passes() -> None:
     model = _model()
     rising_element = _add_element(model, ports=[("SINK", 0.0), ("SOURCE", 0.0001)])
-    falling_element = _add_element(
-        model, ports=[("SINK", 0.0), ("SOURCE", -0.0001)]
-    )
+    falling_element = _add_element(model, ports=[("SINK", 0.0), ("SOURCE", -0.0001)])
 
     rising = _run(model, [rising_element.id()])
     falling = _run(
@@ -555,7 +547,7 @@ def test_port_elevation_rejects_non_finite(
     monkeypatch.setattr(module, "get_local_placement", fake_placement)
 
     assert (
-        module._port_elevation(SimpleNamespace(ObjectPlacement=object()), 1.0)
+        module._port_elevation(SimpleNamespace(ObjectPlacement=object()), 1.0)  # pyright: ignore[reportPrivateUsage]
         is None
     )
 
