@@ -10,6 +10,9 @@ export interface EditorFileItem {
   hash?: string
   subtitle?: string
   cmsRevisionId?: number
+  revisionNumber?: number
+  fileSize?: number
+  createdAt?: string
 }
 
 export interface WorkflowBrowserEntry {
@@ -24,14 +27,6 @@ export interface WorkflowBrowserListing {
   parent: string | null
   directories: WorkflowDirectoryEntry[]
   files: WorkflowBrowserEntry[]
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024)
-    return `${bytes} B`
-  if (bytes < 1024 * 1024)
-    return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
 function resolvePlainWorkflowFilename(
@@ -57,21 +52,21 @@ function mapEntriesToFileItems(
       : (entry.latestRevision ? [entry.latestRevision] : [])
 
     for (const rev of revisions) {
-      const isLatest = rev.id === entry.latestRevisionId
       const plainFilename = resolvePlainWorkflowFilename(entry.entryKey, rev.filename, expectedExt)
       items.push({
         key: String(rev.id),
         ref: plainFilename,
-        label: isLatest
-          ? entry.entryKey
-          : `${entry.entryKey} (Rev ${rev.revisionNumber})`,
+        label: entry.entryKey,
         hash: rev.sha256,
-        subtitle: `Rev ${rev.revisionNumber} · ${rev.filename} · ${formatFileSize(rev.filesize)}`,
+        subtitle: rev.filename !== entry.entryKey ? rev.filename : undefined,
         cmsRevisionId: rev.id,
+        revisionNumber: rev.revisionNumber,
+        fileSize: rev.filesize,
+        createdAt: rev.createdAt,
       })
     }
   }
-  return items
+  return items.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
 }
 
 export async function listCmsEditorFiles(
@@ -89,6 +84,8 @@ export async function listCmsWorkflowFiles(
 ): Promise<WorkflowBrowserListing> {
   const entries = await cmsApi.listProjectFiles(projectId, { type: 'Workflow JSON' })
   const files: WorkflowBrowserEntry[] = []
+  const revisionSubtitle = (revisionNumber: number, filename: string, entryKey: string) =>
+    filename === entryKey ? `Rev ${revisionNumber}` : `Rev ${revisionNumber} · ${filename}`
 
   for (const entry of entries) {
     if (latestOnly) {
@@ -99,7 +96,7 @@ export async function listCmsWorkflowFiles(
         ref: String(latest.id),
         name: entry.entryKey,
         modifiedAt: latest.createdAt,
-        subtitle: `Rev ${latest.revisionNumber} · ${latest.filename}`,
+        subtitle: revisionSubtitle(latest.revisionNumber, latest.filename, entry.entryKey),
       })
       continue
     }
@@ -113,7 +110,7 @@ export async function listCmsWorkflowFiles(
         ref: String(rev.id),
         name: entry.entryKey,
         modifiedAt: rev.createdAt,
-        subtitle: `Rev ${rev.revisionNumber} · ${rev.filename}`,
+        subtitle: revisionSubtitle(rev.revisionNumber, rev.filename, entry.entryKey),
       })
     }
   }
@@ -160,7 +157,7 @@ export async function saveCmsWorkflowFile(
   projectId: number,
   entryKey: string,
   workflow: { files?: unknown[], nodes?: unknown[], edges?: unknown[] },
-): Promise<{ ref: string, label: string, revisionNumber: number }> {
+): Promise<{ ref: string, label: string, revisionNumber: number, revisionId: number }> {
   const saved = await cmsApi.saveProjectWorkflowJson(projectId, {
     entryKey,
     filename: entryKey,
@@ -174,5 +171,6 @@ export async function saveCmsWorkflowFile(
     ref: String(saved.revision.id),
     label: saved.entry.entryKey,
     revisionNumber: saved.revision.revisionNumber,
+    revisionId: saved.revision.id,
   }
 }

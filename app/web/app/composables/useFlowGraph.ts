@@ -1,7 +1,7 @@
 import type { Node } from '@vue-flow/core'
 import type { NodeData } from '~/utils/nodes'
 import { useFlowStore } from '@/stores/flow'
-import { formatLabel, getNodeOutputs } from '~/schemas'
+import { getNodeOutputs } from '~/schemas'
 
 export interface BindingOption {
   id: string
@@ -51,32 +51,18 @@ export function useFlowGraph() {
   }
 
   function getBindingOptions(targetNodeId: string): BindingOption[] {
-    const targetNode = store.nodesById[targetNodeId]
-    const ancestors = getAncestorNodes(targetNodeId)
-    // Input nodes are valid binding sources even before an edge is drawn.
-    const inputNodes = store.nodes.filter(
-      node => node.data?.nodeName === 'subworkflow_input' && node.id !== targetNodeId,
-    )
-    const sources = [...ancestors]
-    for (const inputNode of inputNodes) {
-      if (!sources.some(node => node.id === inputNode.id))
-        sources.push(inputNode)
-    }
-    // The subworkflow output node is a sink: any inner node can be its producer.
-    if (targetNode?.data?.nodeName === 'subworkflow_output') {
-      for (const node of store.nodes) {
-        if (node.id !== targetNodeId && !sources.some(source => source.id === node.id))
-          sources.push(node)
-      }
-    }
-
-    return sources.map(ancestor => ({
-      id: ancestor.id,
-      label: `${ancestor.data.label} (${formatLabel(ancestor.data.nodeName)})`,
-      nodeName: ancestor.data.nodeName,
-      node: ancestor as Node<NodeData>,
-      outputs: getNodeOutputs(ancestor),
-    }))
+    // Any other node can be a source. InputBindingRow filters by compatible
+    // outputs and checks for cycles before writing the binding/edge.
+    return store.nodes
+      .filter(node => node.id !== targetNodeId)
+      .map(node => ({
+        id: node.id,
+        label: node.data.label,
+        nodeName: node.data.nodeName,
+        node: node as Node<NodeData>,
+        outputs: getNodeOutputs(node),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label))
   }
 
   return {

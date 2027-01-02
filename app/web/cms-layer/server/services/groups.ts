@@ -114,6 +114,21 @@ async function hydrateGroups(
     }
   }
 
+  // Super-admins have implicit access to every group and are never listed as
+  // explicit members/admins (neither direct nor inherited).
+  for (const [groupId, ids] of directAdminsByGroupId) {
+    directAdminsByGroupId.set(
+      groupId,
+      ids.filter(id => !userById.get(id)?.roles.includes('super-admin')),
+    )
+  }
+  for (const [groupId, ids] of directUsersByGroupId) {
+    directUsersByGroupId.set(
+      groupId,
+      ids.filter(id => !userById.get(id)?.roles.includes('super-admin')),
+    )
+  }
+
   const actorIsSuper = isSuperAdmin(actor)
   const adminGroupSet = new Set(
     actor && !actorIsSuper ? await getAdminGroupIds(db, actor.id) : [],
@@ -271,13 +286,15 @@ export async function createGroup(
   const title = input.title.trim()
   await assertUniqueGroupTitle(db, title, parentId)
 
-  const adminIds = Array.from(new Set(input.adminIds ?? []))
-  const userIds = Array.from(new Set(input.userIds ?? []))
-  const allUserIds = Array.from(new Set([...adminIds, ...userIds]))
+  const requestedAdminIds = Array.from(new Set(input.adminIds ?? []))
+  const requestedUserIds = Array.from(new Set(input.userIds ?? []))
+  const allUserIds = Array.from(new Set([...requestedAdminIds, ...requestedUserIds]))
+  let adminIds = requestedAdminIds
+  let userIds = requestedUserIds
 
   if (allUserIds.length > 0) {
     const existingUsers = await db
-      .select({ id: users.id })
+      .select({ id: users.id, roles: users.roles })
       .from(users)
       .where(inArray(users.id, allUserIds))
     if (existingUsers.length !== allUserIds.length) {
@@ -289,6 +306,13 @@ export async function createGroup(
         throw new CmsServiceError(403, 'You can only add users who share a group with you')
       }
     }
+    const superAdminIds = new Set(
+      existingUsers
+        .filter(user => user.roles.includes('super-admin'))
+        .map(user => user.id),
+    )
+    adminIds = adminIds.filter(id => !superAdminIds.has(id))
+    userIds = userIds.filter(id => !superAdminIds.has(id))
   }
 
   const now = new Date().toISOString()
@@ -614,12 +638,18 @@ export async function addGroupMember(
 
   const [groupRow, userRow] = await Promise.all([
     db.select({ id: groups.id }).from(groups).where(eq(groups.id, groupId)).limit(1),
-    db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1),
+    db.select({ id: users.id, roles: users.roles }).from(users).where(eq(users.id, userId)).limit(1),
   ])
   if (!groupRow[0])
     throw new CmsServiceError(404, 'Group not found')
   if (!userRow[0])
     throw new CmsServiceError(404, 'User not found')
+  if (userRow[0].roles.includes('super-admin')) {
+    throw new CmsServiceError(
+      400,
+      'Super-admins already have access to every group and cannot be added as members',
+    )
+  }
 
   if (!isSuperAdmin(actor)) {
     const visibleIds = await getSharedGroupUserIds(db, actor)

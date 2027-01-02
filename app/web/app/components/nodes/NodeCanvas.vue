@@ -24,6 +24,7 @@ const emit = defineEmits<{
   nodeDoubleClick: [params: { node: Node<NodeData> }]
   selectionStart: []
   extract: [nodeIds: string[]]
+  openTemplates: []
 }>()
 
 const store = useFlowStore()
@@ -58,9 +59,17 @@ const vueFlowRef = ref<InstanceType<typeof VueFlow> | null>(null)
 const isConnecting = ref(false)
 const interactionMode = ref<InteractionMode>('pan')
 const isSelectMode = computed(() => interactionMode.value === 'select')
-const interactionHint = computed(() =>
-  isSelectMode.value ? t('editor.hintSelect') : t('editor.hintPan'),
+const hasSubworkflowNodes = computed(() =>
+  props.nodes.some((node) => {
+    const nodeName = node.data?.nodeName
+    return typeof nodeName === 'string' && nodeName.startsWith('subworkflow')
+  }),
 )
+const interactionHint = computed(() => {
+  if (isConnecting.value)
+    return t('editor.clickConnectHint')
+  return isSelectMode.value ? t('editor.hintSelect') : t('editor.hintPan')
+})
 const selectedNodeIds = computed(() =>
   (props.nodes as SelectableNode[]).filter(node => node.selected).map(node => node.id),
 )
@@ -99,6 +108,10 @@ watch(selectedNodeIds, (ids) => {
 
 function setInteractionMode(mode: InteractionMode) {
   interactionMode.value = mode
+}
+
+function fitCanvas() {
+  void vueFlowRef.value?.fitView({ padding: 0.2, duration: 200 })
 }
 
 function handleDragOver(event: DragEvent) {
@@ -154,6 +167,17 @@ function handleDrop(event: DragEvent) {
           <span class="mr-3 hidden text-xs text-muted md:inline">
             {{ interactionHint }}
           </span>
+          <UButton
+            class="mr-2"
+            icon="i-lucide-maximize-2"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :aria-label="t('editor.fitView')"
+            :title="t('editor.fitView')"
+            :disabled="!hasNodes"
+            @click="fitCanvas"
+          />
           <div class="mr-3 flex items-center rounded-md border border-default p-0.5">
             <UButton
               icon="i-lucide-mouse-pointer-2"
@@ -224,6 +248,7 @@ function handleDrop(event: DragEvent) {
           :selection-key-code="isSelectMode ? true : undefined"
           :delete-key-code="['Delete', 'Backspace']"
           :pan-on-drag="isSelectMode ? false : [0, 1, 2]"
+          :connect-on-click="true"
           class="h-full bg-default"
           @update:nodes="(newNodes: Node[]) => {
             const newById: Record<string, Node> = {}
@@ -241,6 +266,8 @@ function handleDrop(event: DragEvent) {
           @connect="emit('connect', $event)"
           @connect-start="isConnecting = true"
           @connect-end="isConnecting = false"
+          @click-connect-start="isConnecting = true"
+          @click-connect-end="isConnecting = false"
           @node-click="handleNodeClick"
           @edge-click="handleEdgeClick"
           @node-double-click="emit('nodeDoubleClick', $event)"
@@ -248,7 +275,7 @@ function handleDrop(event: DragEvent) {
           @dragover.prevent="handleDragOver"
           @drop.prevent="handleDrop"
         >
-          <EmptyCanvasPrompt v-if="!hasNodes" />
+          <EmptyCanvasPrompt v-if="!hasNodes" @open-templates="emit('openTemplates')" />
         </VueFlow>
 
         <div
@@ -272,6 +299,7 @@ function handleDrop(event: DragEvent) {
               {{ t('editor.selectionCount', { count: selectedNodeIds.length }) }}
             </UBadge>
             <UButton
+              v-if="hasSubworkflowNodes"
               icon="i-lucide-package-plus"
               :label="t('editor.addToSubworkflow')"
               @click="emit('extract', selectedNodeIds)"

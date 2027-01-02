@@ -147,6 +147,8 @@ export interface RecordCmsWorkflowRunPayload {
   stagedRevisionIds: number[]
   success: boolean
   exitCode: number | null
+  workflowRevisionId?: number | null
+  durationMs?: number | null
   workflowPath: string
   resultsPath: string
   outputDir: string
@@ -247,6 +249,8 @@ export async function recordCmsWorkflowRun(
     timestamp: new Date().toISOString(),
     status: payload.success ? 'completed' : 'failed',
     exitCode: payload.exitCode,
+    workflowRevisionId: payload.workflowRevisionId ?? null,
+    durationMs: payload.durationMs ?? null,
     inputRevisionIds,
     outputRevisionIds,
   })

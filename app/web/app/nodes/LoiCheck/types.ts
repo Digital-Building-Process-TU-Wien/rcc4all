@@ -19,6 +19,9 @@ export const CONDITION_OPTIONS: Array<{ value: ComparisonCondition, label: strin
   { value: 'outside', label: 'outside' },
   { value: 'is_true', label: 'is true' },
   { value: 'is_false', label: 'is false' },
+  { value: 'is_filled', label: 'is filled' },
+  { value: 'is_empty', label: 'is empty' },
+  { value: 'is_present', label: 'is present' },
 ]
 
 export function isValidCondition(value: string | undefined): boolean {

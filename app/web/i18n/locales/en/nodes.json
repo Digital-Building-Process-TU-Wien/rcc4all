@@ -178,7 +178,9 @@
       "includedAll": "All",
       "includedFailed": "Failed",
       "includedPassed": "Passed",
-      "outputMode": "Output Mode"
+      "outputMode": "Output Mode",
+      "topicHelp": "A BCF topic is one issue that can be opened in BCF-capable applications such as Revit, Solibri or BIMcollab.",
+      "applyProjectDefaults": "Use project values"
     },
     "ifc": {
       "loadingIndex": "Loading IFC 4.3 selection list...",
@@ -201,6 +203,9 @@
       "max": "Max",
       "decimalTooltip": "Decimal values: the separator follows your browser locale (e.g. 0.25 or 0,25).",
       "condition": {
+        "is_filled": "is filled",
+        "is_empty": "is empty",
+        "is_present": "is present",
         "equals": "equals (=)",
         "not_equals": "not equals (≠)",
         "lt": "less than (<)",
@@ -208,12 +213,16 @@
         "gt": "greater than (>)",
         "ge": "greater or equal (≥)",
         "contains": "contains",
-        "one_of": "one of (∈)",
+        "one_of": "one of",
         "between": "between",
         "outside": "outside",
         "is_true": "is true",
         "is_false": "is false"
-      }
+      },
+      "presetPlaceholder": "Add quick preset…",
+      "presetRequired": "Required field",
+      "presetMin": "Minimum value",
+      "presetAllowed": "Allowed values"
     },
     "getProperty": {
       "entityHeader": "Entity",

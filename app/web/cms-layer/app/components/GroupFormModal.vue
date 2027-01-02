@@ -84,7 +84,7 @@ async function submit() {
     emit('saved', saved)
   }
   catch (cause) {
-    errorMessage.value = getCmsErrorMessage(cause, t('groups.saveFailed'))
+    errorMessage.value = localizedCmsError(cause, t('groups.saveFailed'), t)
   }
   finally {
     submitting.value = false

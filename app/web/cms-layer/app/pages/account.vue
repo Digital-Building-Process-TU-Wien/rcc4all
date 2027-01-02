@@ -61,7 +61,7 @@ async function saveProfile() {
     })
   }
   catch (cause) {
-    profileError.value = getCmsErrorMessage(cause, t('account.profileSaveFailed'))
+    profileError.value = localizedCmsError(cause, t('account.profileSaveFailed'), t)
   }
   finally {
     savingProfile.value = false
@@ -98,7 +98,7 @@ async function changePassword() {
     })
   }
   catch (cause) {
-    passwordError.value = getCmsErrorMessage(cause, t('account.passwordSaveFailed'))
+    passwordError.value = localizedCmsError(cause, t('account.passwordSaveFailed'), t)
   }
   finally {
     savingPassword.value = false
@@ -114,7 +114,7 @@ async function changePassword() {
         <p class="text-sm text-muted">
           {{ t('account.signInRequired') }}
         </p>
-        <UButton to="/login" color="primary">
+        <UButton :to="{ path: '/login', query: { redirect: '/account' } }" color="primary">
           {{ t('nav.login') }}
         </UButton>
       </div>
@@ -145,6 +145,47 @@ async function changePassword() {
             {{ roleLabel(role) }}
           </UBadge>
         </div>
+      </div>
+    </UCard>
+
+    <UCard>
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="mr-2 text-xs font-semibold uppercase tracking-widest text-muted">
+          {{ t('account.shortcuts') }}
+        </p>
+        <UButton
+          to="/workspaces"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-folders"
+          :label="t('nav.workspaces')"
+        />
+        <UButton
+          to="/templates"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-layout-template"
+          :label="t('nav.templates')"
+        />
+        <UButton
+          to="/node-demo"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-workflow"
+          :label="t('nav.nodeEditor')"
+        />
+        <UButton
+          v-if="cms.canManageUsers.value"
+          to="/users"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-users"
+          :label="t('nav.users')"
+        />
       </div>
     </UCard>
 

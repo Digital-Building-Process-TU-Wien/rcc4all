@@ -18,7 +18,12 @@ const results = ref<any>(null)
 const workflowData = computed(() => store.getWorkflowData())
 
 function goBack() {
-  router.push('/node-demo')
+  const query: Record<string, string> = {}
+  if (store.cmsProject)
+    query.project = String(store.cmsProject.id)
+  if (store.activeWorkflowRevisionId)
+    query.workflow = String(store.activeWorkflowRevisionId)
+  router.push({ path: '/node-demo', query })
 }
 
 function handleExecutionComplete(result: CompleteResult) {

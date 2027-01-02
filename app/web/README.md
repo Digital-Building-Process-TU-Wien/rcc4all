@@ -63,7 +63,8 @@ All CMS pages, components, Nitro REST APIs, Drizzle SQLite schema, auth, file st
 1. **Install and start the web frontend** (in `app/web`):
    ```bash
    npm ci
-   npm run dev
+   npm run dev      # local .dev-files mode
+   npm run dev:cms  # with the optional CMS layer enabled
    ```
    The dev server runs on `http://localhost:3001` (workflow editor at `/node-demo`).
 

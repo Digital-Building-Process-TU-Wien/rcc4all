@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import type { SchemaNodeType } from '~/schemas'
 import { useScopedNode } from '~/composables/useScopedNode'
+import { useFlowStore } from '~/stores/flow'
+import {
+  isPlaceholderBcfAuthor,
+  isPlaceholderBcfFilename,
+  isPlaceholderBcfProject,
+  resolveBcfContextDefaults,
+} from '~/utils/bcf-defaults'
 
 type BcfOutputNode = SchemaNodeType<'bcf_output'>
 
@@ -11,23 +18,57 @@ interface Props {
 const props = defineProps<Props>()
 
 const node = useScopedNode<BcfOutputNode>(props.node.id)
+const store = useFlowStore()
+const cms = useCms()
 const { t } = useI18n()
 
 const AUTO_TITLE = '{class_name} {name} failed {check_parameter}'
 const AUTO_DESCRIPTION = 'Element #{id} failed because {failure_reason}'
 
+function currentContextDefaults() {
+  return resolveBcfContextDefaults({
+    projectTitle: store.cmsProject?.title,
+    userName: cms.user.value?.name,
+    userEmail: cms.user.value?.email,
+    workflowPath: store.activeWorkflowPath,
+  })
+}
+
 if (!node.value.data.settings) {
+  const defaults = currentContextDefaults()
   node.value.data.settings = {
     mode: 'auto',
     title_template: AUTO_TITLE,
     description_template: AUTO_DESCRIPTION,
-    project_name: 'Default Project',
-    author: 'Default Author',
+    project_name: defaults.projectName,
+    author: defaults.author,
     topic_type: '',
     topic_status: '',
-    output_filename: 'check-results.bcf',
+    output_filename: defaults.filename,
     included_elements: 'failed',
   }
+}
+
+const canApplyProjectValues = computed(() => {
+  const settings = node.value.data.settings
+  if (!settings || !store.cmsProject)
+    return false
+  return isPlaceholderBcfProject(settings.project_name)
+    || isPlaceholderBcfAuthor(settings.author)
+    || isPlaceholderBcfFilename(settings.output_filename)
+})
+
+function applyProjectValues() {
+  const settings = node.value.data.settings
+  if (!settings)
+    return
+  const defaults = currentContextDefaults()
+  if (isPlaceholderBcfProject(settings.project_name))
+    settings.project_name = defaults.projectName
+  if (isPlaceholderBcfAuthor(settings.author))
+    settings.author = defaults.author
+  if (isPlaceholderBcfFilename(settings.output_filename))
+    settings.output_filename = defaults.filename
 }
 
 const modes = [
@@ -152,6 +193,20 @@ const topicStatusSuggestions = [
         </datalist>
       </div>
     </div>
+
+    <p class="text-xs text-slate-500">
+      {{ t('node.bcfOutput.topicHelp') }}
+    </p>
+
+    <UButton
+      v-if="canApplyProjectValues"
+      color="neutral"
+      variant="soft"
+      size="xs"
+      icon="i-lucide-wand-sparkles"
+      :label="t('node.bcfOutput.applyProjectDefaults')"
+      @click="applyProjectValues"
+    />
 
     <div class="flex flex-col gap-2">
       <label class="text-[10px] text-slate-500 font-semibold uppercase tracking-tight">

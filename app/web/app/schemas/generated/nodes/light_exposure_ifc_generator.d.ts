@@ -248,6 +248,14 @@ export interface LightExposureIfcGeneratorNodeSchema {
        */
       class_name: string
       /**
+       * Human-readable IFC element name (Name attribute), when available.
+       */
+      element_name?: string
+      /**
+       * Containing building storey name, when available.
+       */
+      storey_name?: string
+      /**
        * True if at least one check on this element failed.
        */
       failed: boolean
@@ -283,6 +291,10 @@ export interface LightExposureIfcGeneratorNodeSchema {
          * Whether the check passed.
          */
         passed: boolean
+        /**
+         * Whether the checked property exists with a non-empty value, exists but is empty, or is missing. None for checks that are not property reads.
+         */
+        value_state?: (('present' | 'empty' | 'missing') | null)
         /**
          * The comparison operator that was applied (empty for checks with none).
          */

@@ -24,7 +24,7 @@ export interface LoiCheckNodeSchema {
       /**
        * Comparison operator applied to the property value. 'between' / 'outside' use the numeric range barriers.
        */
-      condition: ('equals' | 'not_equals' | 'lt' | 'le' | 'gt' | 'ge' | 'contains' | 'one_of' | 'is_true' | 'is_false' | 'between' | 'outside')
+      condition: ('equals' | 'not_equals' | 'lt' | 'le' | 'gt' | 'ge' | 'contains' | 'one_of' | 'is_true' | 'is_false' | 'is_filled' | 'is_empty' | 'is_present' | 'between' | 'outside')
       /**
        * Target value the property is compared against. Ignored for is_true / is_false and range checks.
        */
@@ -89,6 +89,14 @@ export interface LoiCheckNodeSchema {
        */
       class_name: string
       /**
+       * Human-readable IFC element name (Name attribute), when available.
+       */
+      element_name?: string
+      /**
+       * Containing building storey name, when available.
+       */
+      storey_name?: string
+      /**
        * True if at least one check on this element failed.
        */
       failed: boolean
@@ -124,6 +132,10 @@ export interface LoiCheckNodeSchema {
          * Whether the check passed.
          */
         passed: boolean
+        /**
+         * Whether the checked property exists with a non-empty value, exists but is empty, or is missing. None for checks that are not property reads.
+         */
+        value_state?: (('present' | 'empty' | 'missing') | null)
         /**
          * The comparison operator that was applied (empty for checks with none).
          */

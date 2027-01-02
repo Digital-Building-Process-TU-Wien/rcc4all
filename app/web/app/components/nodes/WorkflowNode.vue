@@ -3,17 +3,30 @@ import type { NodeProps } from '@vue-flow/core'
 import type { NodeData } from '~/utils/nodes'
 import { Handle, Position } from '@vue-flow/core'
 import { useNodeSockets } from '~/composables/useNodeSockets'
+import { usePortLabel } from '~/composables/usePortLabel'
 import { useWorkflowWarnings } from '~/composables/useWorkflowWarnings'
+import { getNodeInputs, getNodeOutputs } from '~/schemas'
 import { useFlowStore } from '~/stores/flow'
 
 const props = defineProps<NodeProps<NodeData>>()
 const store = useFlowStore()
 const { t } = useI18n()
+const { getPortLabel } = usePortLabel()
 const { nodeWarningCounts } = useWorkflowWarnings()
 const showConfirm = ref(false)
 
 const warningCount = computed(() => nodeWarningCounts.value[props.id] ?? 0)
 const { inputSocket, outputSocket } = useNodeSockets(() => props.data)
+
+const inputTitle = computed(() => {
+  const inputName = getNodeInputs({ data: props.data })[0] ?? 'input'
+  return getPortLabel(props.data?.nodeName, inputName, t('editor.inputPort'))
+})
+
+const outputTitle = computed(() => {
+  const outputName = getNodeOutputs({ data: props.data })[0] ?? 'output'
+  return getPortLabel(props.data?.nodeName, outputName, t('editor.outputPort'))
+})
 
 function handleDeleteClick() {
   showConfirm.value = true
@@ -39,7 +52,9 @@ function handleCancel() {
       id="input-hitbox"
       type="target"
       :position="Position.Left"
+      :title="inputTitle"
       class="node-hitbox"
+      @click.stop
     />
 
     <component
@@ -50,6 +65,7 @@ function handleCancel() {
       :position="Position.Left"
       :connectable="false"
       :warning="warningCount > 0"
+      :title="inputTitle"
     />
     <div class="group flex items-center justify-between gap-2 px-3 py-2">
       <span class="font-medium truncate">{{ props.data.label }}</span>
@@ -90,6 +106,7 @@ function handleCancel() {
       id="output"
       type="source"
       :position="Position.Right"
+      :title="outputTitle"
     />
   </div>
 </template>

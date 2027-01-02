@@ -13,7 +13,7 @@ Add one rule per row in the table (or use **Import CSV** / **Export CSV**):
 - **Component** (optional): Limit the rule to an IFC class (e.g. `IFCWALL`). Leaving **Any Element** on any row tests all input elements.
 - **Pset** (optional): PropertySet name; leave as **Any PSET** to search all property sets.
 - **Property** (required): Property name to check.
-- **Condition**: String (`equals`, `not equals`, `contains`, `one of`), numeric (`<`, `≤`, `>`, `≥`, `between`, `outside`), or boolean (`is true`, `is false`).
+- **Condition**: String (`equals`, `not equals`, `contains`, `one of`), numeric (`<`, `≤`, `>`, `≥`, `between`, `outside`), boolean (`is true`, `is false`), or presence (`is filled`, `is empty`, `is present`).
 - **Target value**: Expected value (use a dot for decimals, e.g. `0.25`). For **between** / **outside**, set **Min**, **Max**, and inclusivity.
 
 ## Inputs & Outputs

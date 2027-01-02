@@ -29,6 +29,9 @@ ComparisonCondition = Literal[
     "one_of",
     "is_true",
     "is_false",
+    "is_filled",
+    "is_empty",
+    "is_present",
     "between",
     "outside",
 ]
@@ -210,6 +213,8 @@ async def loi_check(
 
         psets = get_psets(entity)
         class_name = entity.is_a()
+        element_name = str(getattr(entity, "Name", None) or "")
+        storey_name = _storey_name(entity)
 
         checks: list[PropertyCheckResult] = []
         element_failed = False
@@ -222,6 +227,12 @@ async def loi_check(
                 entity, psets, row.property_set, row.property_name
             )
             actual = stringify_value(actual_raw)
+            present = _property_present(psets, row.property_set, row.property_name)
+            value_state: Literal["present", "empty", "missing"] = (
+                "present"
+                if actual is not None and actual.strip()
+                else ("empty" if present else "missing")
+            )
 
             if row.condition in ("between", "outside"):
                 range_min = row.range_min.strip()
@@ -248,7 +259,9 @@ async def loi_check(
                 expected_min = ""
                 expected_max = ""
             else:
-                passed = _check_passes(row.condition, actual, row.expected_value)
+                passed = _check_passes(
+                    row.condition, actual, row.expected_value, present=present
+                )
                 condition = row.condition
                 expected = row.expected_value
                 expected_min = ""
@@ -262,8 +275,9 @@ async def loi_check(
                     expected_value=expected,
                     actual_value=actual if actual is not None else "",
                     unit="",
-                    missing=actual is None,
+                    missing=not present,
                     passed=passed,
+                    value_state=value_state,
                     expected_value_condition=condition,
                     expected_value_min=expected_min,
                     expected_value_max=expected_max,
@@ -278,6 +292,8 @@ async def loi_check(
             ComparisonElement(
                 express_ids=[element.reference],
                 class_name=class_name,
+                element_name=element_name,
+                storey_name=storey_name,
                 failed=element_failed,
                 checks=checks,
             )
@@ -302,10 +318,51 @@ async def loi_check(
     )
 
 
+def _property_present(
+    psets: dict[str, dict[str, object]],
+    property_set: str,
+    property_name: str,
+) -> bool:
+    if property_set:
+        pset = psets.get(property_set)
+        return pset is not None and property_name in pset
+    property_name_lower = property_name.lower()
+    for pset in psets.values():
+        if any(name.lower() == property_name_lower for name in pset):
+            return True
+    return False
+
+
+def _storey_name(entity: object) -> str:
+    current = entity
+    for _ in range(4):
+        relations = getattr(current, "ContainedInStructure", None) or []
+        if not relations:
+            return ""
+        container = relations[0].RelatingStructure
+        if container.is_a("IfcBuildingStorey"):
+            return str(getattr(container, "Name", None) or "")
+        current = container
+    return ""
+
+
 def _check_passes(
-    condition: ComparisonCondition, actual: str | None, expected: str
+    condition: ComparisonCondition,
+    actual: str | None,
+    expected: str,
+    *,
+    present: bool | None = None,
 ) -> bool:
     """Evaluate a single comparison against an (already stringified) property value."""
+    if present is None:
+        present = actual is not None
+
+    if condition == "is_present":
+        return present
+    if condition == "is_filled":
+        return present and actual is not None and bool(actual.strip())
+    if condition == "is_empty":
+        return not present or actual is None or not actual.strip()
     if condition in ("is_true", "is_false"):
         return _check_truth(condition, actual)
 

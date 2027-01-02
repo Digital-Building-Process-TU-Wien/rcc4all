@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { resolveSafeRedirect } from '~~/cms-layer/shared/utils/cms-navigation'
+
 definePageMeta({
   middleware: ['cms-enabled'],
 })
 
 const cms = useCms()
+const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 
@@ -12,8 +15,12 @@ const password = ref('')
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 
+const redirectTarget = computed(() =>
+  resolveSafeRedirect(route.query.redirect, '/workspaces'),
+)
+
 if (cms.user.value) {
-  await navigateTo('/groups')
+  await navigateTo(redirectTarget.value, { replace: true })
 }
 
 async function handleLogin() {
@@ -25,10 +32,10 @@ async function handleLogin() {
 
   try {
     await cms.login(email.value, password.value)
-    await router.push('/groups')
+    await router.push(redirectTarget.value)
   }
   catch (cause) {
-    errorMessage.value = getCmsErrorMessage(cause, t('auth.loginFailed'))
+    errorMessage.value = localizedCmsError(cause, t('auth.loginFailed'), t)
   }
   finally {
     isSubmitting.value = false
@@ -97,6 +104,10 @@ async function handleLogin() {
           >
             {{ t('auth.login') }}
           </UButton>
+
+          <p v-if="redirectTarget !== '/workspaces'" class="text-center text-xs text-muted">
+            {{ t('auth.redirectHint') }}
+          </p>
         </form>
       </UCard>
     </div>

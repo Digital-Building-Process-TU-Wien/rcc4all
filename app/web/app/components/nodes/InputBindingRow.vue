@@ -12,7 +12,7 @@ import {
   getRequiredNodeInputs,
   resolveScopeContext,
 } from '~/schemas'
-import { matchCompatibleOutput, splitReference } from '~/utils/workflow-bindings'
+import { matchCompatibleOutput, splitReference, wouldCreateBindingCycle } from '~/utils/workflow-bindings'
 
 interface Props {
   nodeId: string
@@ -49,10 +49,26 @@ const NONE_VALUE = '__none__'
 // Keeps a user-selected source visible while they choose between ambiguous
 // outputs (or see why no outputs are compatible) without writing a guess.
 const pendingSource = ref<string | undefined>(undefined)
+const cycleError = ref('')
 
 watch(() => [props.nodeId, props.inputName], () => {
   pendingSource.value = undefined
+  cycleError.value = ''
 })
+
+const compatibleSourceOptions = computed(() => {
+  const current = getBindingSource()
+  return bindingOptions.value.filter(option =>
+    option.id === current
+    || option.outputs.some(output =>
+      arePortsCompatible(node.value, props.inputName, option.node, output, scopeContext.value),
+    ),
+  )
+})
+
+const hasNoSourceOptions = computed(() =>
+  compatibleSourceOptions.value.length === 0 && !pendingSource.value,
+)
 
 const currentBindings = computed<Record<string, string>>(() => node.value.data!.input_bindings || {})
 
@@ -88,7 +104,7 @@ function getSourceSelectValue(): string {
 function getSourceOptions(): { label: string, value: string }[] {
   return [
     { label: t('bindings.none'), value: NONE_VALUE },
-    ...bindingOptions.value.map(opt => ({ label: opt.label, value: opt.id })),
+    ...compatibleSourceOptions.value.map(opt => ({ label: opt.label, value: opt.id })),
   ]
 }
 
@@ -115,9 +131,26 @@ function clearPendingSource() {
 
 function clearBinding() {
   clearPendingSource()
+  cycleError.value = ''
   const bindings = { ...currentBindings.value }
   delete bindings[props.inputName]
   node.value.data!.input_bindings = bindings
+}
+
+function allNodeBindings(): Record<string, Record<string, string> | undefined> {
+  const map: Record<string, Record<string, string> | undefined> = {}
+  for (const entry of store.nodes) {
+    const bindings = (entry.data?.input_bindings ?? {}) as Record<string, string>
+    if (entry.id === props.nodeId) {
+      const withoutCurrent = { ...bindings }
+      delete withoutCurrent[props.inputName]
+      map[entry.id] = withoutCurrent
+    }
+    else {
+      map[entry.id] = bindings
+    }
+  }
+  return map
 }
 
 function updateBinding(sourceId?: string, outputField?: string) {
@@ -130,6 +163,7 @@ function updateBinding(sourceId?: string, outputField?: string) {
   let newOutput = outputField ?? (sourceChanged ? undefined : currentOutput)
 
   const bindings = { ...currentBindings.value }
+  cycleError.value = ''
 
   if (newSource && !newOutput) {
     const sourceOption = bindingOptions.value.find(opt => opt.id === newSource)
@@ -151,14 +185,20 @@ function updateBinding(sourceId?: string, outputField?: string) {
   }
 
   if (newSource && newOutput) {
+    if (wouldCreateBindingCycle(newSource, props.nodeId, store.edges, allNodeBindings())) {
+      pendingSource.value = newSource
+      cycleError.value = t('bindings.cycleError')
+      return
+    }
     clearPendingSource()
     bindings[props.inputName] = `${newSource}.${newOutput}`
-  }
-  else {
-    clearPendingSource()
-    delete bindings[props.inputName]
+    node.value.data!.input_bindings = bindings
+    store.ensureBindingEdge(newSource, props.nodeId)
+    return
   }
 
+  clearPendingSource()
+  delete bindings[props.inputName]
   node.value.data!.input_bindings = bindings
 }
 
@@ -237,10 +277,14 @@ function getInputWarning(): string | null {
       />
     </div>
 
-    <div v-if="getInputWarning()" class="mt-1 flex items-center gap-1 text-xs text-warning">
+    <div v-if="cycleError || getInputWarning()" class="mt-1 flex items-center gap-1 text-xs text-warning">
       <Icon name="i-lucide-triangle-alert" class="size-3" />
-      <span>{{ getInputWarning() }}</span>
+      <span>{{ cycleError || getInputWarning() }}</span>
     </div>
+
+    <p v-if="hasNoSourceOptions" class="mt-1 text-xs text-muted">
+      {{ store.nodes.length <= 1 ? t('bindings.noSourceNodes') : t('bindings.noCompatibleSources') }}
+    </p>
 
     <p v-if="inputHint" class="mt-1 text-xs text-muted">
       {{ inputHint }}

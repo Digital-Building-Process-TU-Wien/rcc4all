@@ -1,6 +1,9 @@
 import type {
+  AddTemplateToProjectInput,
+  CopyWorkflowRevisionInput,
   CreateGroupInput,
   CreateProjectInput,
+  CreateTemplateInput,
   CreateUserInput,
   LoginInput,
   ReassignGroupChildrenInput,
@@ -17,8 +20,10 @@ import type {
   CmsGroupMembershipRole,
   CmsProjectDto,
   CmsReassignResultDto,
+  CmsRevisionContentDto,
   CmsUserDto,
   CmsWorkflowRunDto,
+  CmsWorkflowTemplateDto,
 } from '../../shared/types/cms'
 
 function buildRequestHeaders(): Record<string, string> | undefined {
@@ -252,27 +257,58 @@ export const cmsApi = {
     )
     return response.docs
   },
-}
 
-interface HttpErrorShape {
-  statusCode?: number
-  statusMessage?: string
-  message?: string
-  data?: {
-    statusMessage?: string
-    message?: string
-  }
-}
+  async getFileRevisionContent(revisionId: number): Promise<CmsRevisionContentDto> {
+    return await $fetch<CmsRevisionContentDto>(
+      `/api/cms/files/revisions/${revisionId}/content`,
+      { headers: buildRequestHeaders() },
+    )
+  },
 
-export function getCmsErrorMessage(error: unknown, fallback: string): string {
-  if (!error || typeof error !== 'object')
-    return fallback
-  const candidate = error as HttpErrorShape
-  return (
-    candidate.data?.statusMessage
-    || candidate.data?.message
-    || candidate.statusMessage
-    || candidate.message
-    || fallback
-  )
+  async listTemplates(): Promise<CmsWorkflowTemplateDto[]> {
+    const response = await $fetch<{ docs: CmsWorkflowTemplateDto[] }>('/api/cms/templates', {
+      headers: buildRequestHeaders(),
+    })
+    return response.docs
+  },
+
+  async createTemplate(input: CreateTemplateInput): Promise<CmsWorkflowTemplateDto> {
+    const response = await $fetch<{ template: CmsWorkflowTemplateDto }>('/api/cms/templates', {
+      method: 'POST',
+      body: input,
+    })
+    return response.template
+  },
+
+  async deleteTemplate(templateId: number): Promise<{ id: number }> {
+    return await $fetch<{ id: number }>(`/api/cms/templates/${templateId}`, {
+      method: 'DELETE',
+    })
+  },
+
+  async addTemplateToProject(
+    templateId: number,
+    input: AddTemplateToProjectInput,
+  ): Promise<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }> {
+    return await $fetch<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto }>(
+      `/api/cms/templates/${templateId}/add-to-project`,
+      {
+        method: 'POST',
+        body: input,
+      },
+    )
+  },
+
+  async copyWorkflowRevisionToProject(
+    projectId: number,
+    input: CopyWorkflowRevisionInput,
+  ): Promise<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto, projectId: number }> {
+    return await $fetch<{ entry: CmsFileEntryDto, revision: CmsFileRevisionDto, projectId: number }>(
+      `/api/cms/projects/${projectId}/workflows/copy`,
+      {
+        method: 'POST',
+        body: input,
+      },
+    )
+  },
 }

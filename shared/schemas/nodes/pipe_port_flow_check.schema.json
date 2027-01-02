@@ -104,6 +104,18 @@
                 "title": "Class name",
                 "type": "string"
               },
+              "element_name": {
+                "default": "",
+                "description": "Human-readable IFC element name (Name attribute), when available.",
+                "title": "Element name",
+                "type": "string"
+              },
+              "storey_name": {
+                "default": "",
+                "description": "Containing building storey name, when available.",
+                "title": "Storey name",
+                "type": "string"
+              },
               "failed": {
                 "description": "True if at least one check on this element failed.",
                 "title": "Failed",
@@ -185,6 +197,24 @@
                       "description": "Whether the check passed.",
                       "title": "Passed",
                       "type": "boolean"
+                    },
+                    "value_state": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "present",
+                            "empty",
+                            "missing"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Whether the checked property exists with a non-empty value, exists but is empty, or is missing. None for checks that are not property reads.",
+                      "title": "Value state"
                     },
                     "expected_value_condition": {
                       "default": "",

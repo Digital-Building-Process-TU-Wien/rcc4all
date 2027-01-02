@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CmsWorkflowTemplateDto } from '~~/cms-layer/shared/types/cms'
 import type { WorkflowPayload } from '#shared/types/workflow-files'
 import { parsePositiveInt } from '~~/cms-layer/shared/utils/cms-refs'
 import {
@@ -16,6 +17,7 @@ import {
 import { useWorkflowSaveForm } from '~/composables/useWorkflowSaveForm'
 import { useWorkflowWarnings } from '~/composables/useWorkflowWarnings'
 import { useFlowStore } from '~/stores/flow'
+import { cloneStarterWorkflow, STARTER_TEMPLATES } from '~/utils/starter-templates'
 
 type WorkflowSourceId = 'local' | 'cms' | 'browser'
 
@@ -27,13 +29,18 @@ interface WorkflowSourceOption {
 
 const emit = defineEmits<{
   loaded: []
+  saved: [payload: { source: WorkflowSourceId, label: string, revisionId: number | null }]
+  saveCancelled: []
 }>()
 
 const store = useFlowStore()
 const { hasNodes } = storeToRefs(store)
+const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const toast = useToast()
 const cmsEnabled = useCmsEnabled()
+const cms = useCms()
 const { loadWorkflow, saveWorkflow } = useWorkflowFiles()
 const { warnings } = useWorkflowWarnings()
 
@@ -123,6 +130,32 @@ const saveOpen = ref(false)
 const saving = ref(false)
 const saveRefreshToken = ref(0)
 const browseOpen = ref(false)
+let saveSucceeded = false
+
+watch(saveOpen, (open) => {
+  if (open)
+    return
+  if (saveSucceeded) {
+    saveSucceeded = false
+    return
+  }
+  emit('saveCancelled')
+})
+
+function syncWorkflowRouteQuery(revisionId: number | null) {
+  const current = route.query.workflow
+  if (revisionId !== null && current === String(revisionId) && !('new' in route.query))
+    return
+  if (revisionId === null && current === undefined && !('new' in route.query))
+    return
+  const nextQuery = { ...route.query }
+  if (revisionId !== null)
+    nextQuery.workflow = String(revisionId)
+  else
+    delete nextQuery.workflow
+  delete nextQuery.new
+  void router.replace({ query: nextQuery })
+}
 const browseDir = ref(DEFAULT_WORKFLOW_DIR)
 
 const hasMainModel = computed(() =>
@@ -149,6 +182,24 @@ function activeLocalDirectory(source: WorkflowSourceId): string {
   return DEFAULT_WORKFLOW_DIR
 }
 
+const personalTemplates = ref<CmsWorkflowTemplateDto[]>([])
+const templatesLoading = ref(false)
+
+async function loadPersonalTemplates() {
+  if (!cmsEnabled || !cms.user.value)
+    return
+  templatesLoading.value = true
+  try {
+    personalTemplates.value = await cms.listTemplates()
+  }
+  catch {
+    personalTemplates.value = []
+  }
+  finally {
+    templatesLoading.value = false
+  }
+}
+
 function openLoad() {
   activeLoadSource.value = resolveDefaultSource()
   selectedPath.value = ''
@@ -158,6 +209,38 @@ function openLoad() {
   loadDir.value = activeLocalDirectory(resolvedLoadSource.value)
   loadRefreshToken.value += 1
   loadOpen.value = true
+  void loadPersonalTemplates()
+}
+
+function applyWorkflowTemplate(workflow: unknown, label: string | null) {
+  store.hydrate(workflow)
+  store.setActiveWorkflowPath(label)
+  store.setActiveWorkflowSource(null)
+  store.setActiveWorkflowRevisionId(null)
+  syncWorkflowRouteQuery(null)
+  store.markWorkflowSaved()
+  loadOpen.value = false
+  selectedPath.value = ''
+  importedWorkflow.value = null
+  emit('loaded')
+}
+
+function applyStarterTemplate(template: (typeof STARTER_TEMPLATES)[number]) {
+  applyWorkflowTemplate(cloneStarterWorkflow(template), null)
+  toast.add({
+    title: t('templates.loadedToast'),
+    description: t(template.nameKey),
+    color: 'success',
+  })
+}
+
+function applyPersonalTemplate(template: CmsWorkflowTemplateDto) {
+  applyWorkflowTemplate(template.workflow, null)
+  toast.add({
+    title: t('templates.loadedToast'),
+    description: template.name,
+    color: 'success',
+  })
 }
 
 function selectLoadSource(sourceId: WorkflowSourceId) {
@@ -254,6 +337,8 @@ async function confirmLoad() {
     store.hydrate(importedWorkflow.value)
     store.setActiveWorkflowPath(importedFileName.value || null)
     store.setActiveWorkflowSource('browser')
+    store.setActiveWorkflowRevisionId(null)
+    syncWorkflowRouteQuery(null)
     loadOpen.value = false
     emit('loaded')
     toast.add({
@@ -272,6 +357,7 @@ async function confirmLoad() {
   try {
     let label: string
     let workflow: unknown
+    let loadedRevisionId: number | null = null
 
     if (source === 'cms') {
       const revisionId = parsePositiveInt(selectedPath.value)
@@ -280,6 +366,7 @@ async function confirmLoad() {
       const loaded = await loadCmsWorkflowFile(store.cmsProject?.id ?? null, revisionId)
       label = loaded.label
       workflow = loaded.workflow
+      loadedRevisionId = revisionId
     }
     else {
       const loaded = await loadWorkflow(selectedPath.value)
@@ -290,6 +377,8 @@ async function confirmLoad() {
     store.hydrate(workflow)
     store.setActiveWorkflowPath(label)
     store.setActiveWorkflowSource(source)
+    store.setActiveWorkflowRevisionId(loadedRevisionId)
+    syncWorkflowRouteQuery(loadedRevisionId)
     loadOpen.value = false
     emit('loaded')
     toast.add({
@@ -333,8 +422,12 @@ async function confirmSave() {
     downloadWorkflowJson(filename)
     store.setActiveWorkflowPath(filename)
     store.setActiveWorkflowSource('browser')
+    store.setActiveWorkflowRevisionId(null)
+    syncWorkflowRouteQuery(null)
     store.markWorkflowSaved()
+    saveSucceeded = true
     saveOpen.value = false
+    emit('saved', { source, label: filename, revisionId: null })
     toast.add({
       title: t('workflowFiles.downloaded'),
       description: filename,
@@ -353,6 +446,7 @@ async function confirmSave() {
   try {
     let label: string
     let revisionNumber: number | undefined
+    let revisionId: number | null = null
 
     if (source === 'cms') {
       if (!store.cmsProject)
@@ -364,6 +458,7 @@ async function confirmSave() {
       )
       label = saved.label
       revisionNumber = saved.revisionNumber
+      revisionId = saved.revisionId
     }
     else {
       const saved = await saveWorkflow({
@@ -376,8 +471,12 @@ async function confirmSave() {
 
     store.setActiveWorkflowPath(label)
     store.setActiveWorkflowSource(source)
+    store.setActiveWorkflowRevisionId(revisionId)
+    syncWorkflowRouteQuery(revisionId)
     store.markWorkflowSaved()
+    saveSucceeded = true
     saveOpen.value = false
+    emit('saved', { source, label, revisionId })
     toast.add({
       title: t('workflowFiles.saved'),
       description: revisionNumber ? `${label} (Rev ${revisionNumber})` : label,
@@ -397,6 +496,11 @@ async function confirmSave() {
     saving.value = false
   }
 }
+
+defineExpose({
+  openLoad,
+  openSave,
+})
 </script>
 
 <template>
@@ -410,9 +514,18 @@ async function confirmSave() {
       <span class="max-w-36 truncate font-medium text-default">{{ activeWorkflowDisplayName }}</span>
       <span
         v-if="store.isWorkflowDirty"
-        class="size-2 shrink-0 rounded-full bg-warning"
-        :aria-label="t('workflowFiles.unsavedChanges')"
-      />
+        class="flex shrink-0 items-center gap-1 text-xs font-medium text-warning"
+      >
+        <span class="size-2 rounded-full bg-warning" aria-hidden="true" />
+        {{ t('workflowFiles.unsavedChanges') }}
+      </span>
+    </div>
+    <div
+      v-else-if="store.isWorkflowDirty"
+      class="hidden items-center gap-1.5 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning xl:flex"
+    >
+      <span class="size-2 rounded-full bg-warning" aria-hidden="true" />
+      {{ t('workflowFiles.unsavedChanges') }}
     </div>
     <UButton
       color="neutral"
@@ -459,6 +572,68 @@ async function confirmSave() {
           variant="subtle"
           :title="t('workflowFiles.replaceWarning')"
         />
+
+        <div class="space-y-2 rounded-lg border border-default bg-elevated/30 p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-sm font-semibold text-highlighted">
+              {{ t('workflowFiles.templatesTitle') }}
+            </p>
+            <UButton
+              to="/templates"
+              target="_blank"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-external-link"
+              :label="t('workflowFiles.templatesManage')"
+            />
+          </div>
+          <p class="text-xs text-muted">
+            {{ t('workflowFiles.templatesHint') }}
+          </p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <button
+              v-for="starter in STARTER_TEMPLATES"
+              :key="starter.id"
+              type="button"
+              class="rounded-lg border border-default bg-default p-2 text-left transition-colors hover:border-primary hover:bg-primary/5"
+              @click="applyStarterTemplate(starter)"
+            >
+              <span class="flex items-center gap-1.5">
+                <UIcon name="i-lucide-layout-template" class="size-3.5 shrink-0 text-primary" />
+                <span class="truncate text-xs font-medium text-highlighted">{{ t(starter.nameKey) }}</span>
+              </span>
+              <span class="mt-1 line-clamp-2 block text-xs text-muted">{{ t(starter.descriptionKey) }}</span>
+            </button>
+          </div>
+          <template v-if="cms.user.value">
+            <div class="flex items-center gap-2 pt-1">
+              <p class="text-xs font-semibold uppercase tracking-wide text-muted">
+                {{ t('templates.myTemplates') }}
+              </p>
+              <span v-if="templatesLoading" class="text-xs text-muted">
+                {{ t('workflowFiles.loading') }}
+              </span>
+            </div>
+            <div v-if="personalTemplates.length" class="grid gap-2 sm:grid-cols-2">
+              <button
+                v-for="personal in personalTemplates"
+                :key="personal.id"
+                type="button"
+                class="rounded-lg border border-default bg-default p-2 text-left transition-colors hover:border-primary hover:bg-primary/5"
+                @click="applyPersonalTemplate(personal)"
+              >
+                <span class="flex items-center gap-1.5">
+                  <UIcon name="i-lucide-user" class="size-3.5 shrink-0 text-muted" />
+                  <span class="truncate text-xs font-medium text-highlighted">{{ personal.name }}</span>
+                </span>
+                <span v-if="personal.description" class="mt-1 line-clamp-2 block text-xs text-muted">
+                  {{ personal.description }}
+                </span>
+              </button>
+            </div>
+          </template>
+        </div>
 
         <div v-if="resolvedLoadSource === 'browser'" class="space-y-3">
           <input
@@ -641,11 +816,13 @@ async function confirmSave() {
       />
       <UButton
         color="primary"
-        :label="resolvedSaveSource === 'browser'
-          ? t('workflowFiles.download')
-          : (overwrite
-            ? (isCmsSave ? t('workflowFiles.saveNewRevision') : t('workflowFiles.overwrite'))
-            : t('workflowFiles.save'))"
+        :label="saving
+          ? t('workflowFiles.saving')
+          : (resolvedSaveSource === 'browser'
+            ? t('workflowFiles.download')
+            : (overwrite
+              ? (isCmsSave ? t('workflowFiles.saveNewRevision') : t('workflowFiles.overwrite'))
+              : t('workflowFiles.save')))"
         :loading="saving"
         :disabled="!!nameError"
         @click="confirmSave"

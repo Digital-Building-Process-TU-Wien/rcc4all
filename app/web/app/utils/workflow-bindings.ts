@@ -32,6 +32,55 @@ export interface AutoBindOptions {
   context?: PortResolutionContext
 }
 
+/**
+ * Check whether adding a binding/edge `sourceId -> targetId` would create a
+ * cycle, considering both drawn edges and existing input bindings.
+ */
+export function wouldCreateBindingCycle(
+  sourceId: string,
+  targetId: string,
+  edges: Array<{ source: string, target: string }>,
+  bindingsByNode: Record<string, Record<string, string> | undefined>,
+): boolean {
+  if (sourceId === targetId)
+    return true
+
+  const adjacency = new Map<string, Set<string>>()
+  function addLink(from: string, to: string) {
+    if (!from || !to || from === to)
+      return
+    const next = adjacency.get(from) ?? new Set<string>()
+    next.add(to)
+    adjacency.set(from, next)
+  }
+
+  for (const edge of edges)
+    addLink(edge.source, edge.target)
+
+  for (const [nodeId, bindings] of Object.entries(bindingsByNode)) {
+    for (const reference of Object.values(bindings ?? {})) {
+      const parsed = splitReference(reference)
+      if (parsed)
+        addLink(parsed[0], nodeId)
+    }
+  }
+
+  const stack = [targetId]
+  const visited = new Set<string>()
+  while (stack.length > 0) {
+    const current = stack.pop()!
+    if (current === sourceId)
+      return true
+    if (visited.has(current))
+      continue
+    visited.add(current)
+    for (const next of adjacency.get(current) ?? [])
+      stack.push(next)
+  }
+
+  return false
+}
+
 export function splitReference(reference: string): [string, string] | null {
   const index = reference.indexOf('.')
   if (index <= 0 || index === reference.length - 1)

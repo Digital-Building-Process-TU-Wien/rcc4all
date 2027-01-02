@@ -13,7 +13,7 @@ Fügen Sie pro Zeile eine Regel hinzu (oder nutzen Sie **CSV importieren** / **C
 - **Komponente** (optional): Begrenzt die Regel auf eine IFC-Klasse (z. B. `IFCWALL`). Ist mindestens eine Zeile auf **Beliebiges Element** gesetzt, werden alle Eingabeelemente geprüft.
 - **Pset** (optional): Name des PropertySets; **Beliebige PSET** durchsucht alle PropertySets.
 - **Eigenschaft** (erforderlich): Name der zu prüfenden Eigenschaft.
-- **Bedingung**: Text (**gleich**, **ungleich**, **enthält**, **einer von**), numerisch (**<**, **≤**, **>**, **≥**, **zwischen**, **außerhalb**) oder boolesch (**ist wahr**, **ist falsch**).
+- **Bedingung**: Text (**gleich**, **ungleich**, **enthält**, **einer von**), numerisch (**<**, **≤**, **>**, **≥**, **zwischen**, **außerhalb**), boolesch (**ist wahr**, **ist falsch**) oder Vorhandensein (**ist gefüllt**, **ist leer**, **ist vorhanden**).
 - **Zielwert**: Erwarteter Wert (Dezimalzahlen mit Punkt, z. B. `0.25`). Bei **zwischen** / **außerhalb** legen Sie **Min**, **Max** und Inklusivität fest.
 
 ## Eingänge & Ausgaben

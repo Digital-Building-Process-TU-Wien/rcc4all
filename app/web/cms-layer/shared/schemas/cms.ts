@@ -82,6 +82,25 @@ export const uploadWorkflowJsonSchema = z.object({
   meta: z.record(z.string(), z.unknown()).nullable().optional(),
 })
 
+export const createTemplateSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(1000).nullable().optional(),
+  workflow: z.record(z.string(), z.unknown()).optional(),
+  sourceRevisionId: z.number().int().positive().optional(),
+}).refine(value => value.workflow !== undefined || value.sourceRevisionId !== undefined, {
+  message: 'Provide a workflow or a source revision',
+})
+
+export const addTemplateToProjectSchema = z.object({
+  projectId: z.number().int().positive(),
+  entryKey: z.string().trim().min(1).max(200).optional(),
+})
+
+export const copyWorkflowRevisionSchema = z.object({
+  sourceRevisionId: z.number().int().positive(),
+  entryKey: z.string().trim().min(1).max(200).optional(),
+})
+
 export type LoginInput = z.input<typeof loginSchema>
 export type UpdateAccountInput = z.input<typeof updateAccountSchema>
 export type CreateUserInput = z.input<typeof createUserSchema>
@@ -91,3 +110,6 @@ export type UpdateGroupInput = z.input<typeof updateGroupSchema>
 export type ReassignGroupChildrenInput = z.input<typeof reassignGroupChildrenSchema>
 export type CreateProjectInput = z.input<typeof createProjectSchema>
 export type UpdateProjectInput = z.input<typeof updateProjectSchema>
+export type CreateTemplateInput = z.input<typeof createTemplateSchema>
+export type AddTemplateToProjectInput = z.input<typeof addTemplateToProjectSchema>
+export type CopyWorkflowRevisionInput = z.input<typeof copyWorkflowRevisionSchema>

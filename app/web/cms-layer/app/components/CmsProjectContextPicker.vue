@@ -69,12 +69,17 @@ async function loadProjects() {
     ])
     projects.value = fetchedProjects
     groups.value = fetchedGroups
-    if (newProjectGroupId.value === undefined && creatableGroups.value[0]) {
+    // Only preselect when there is no ambiguity; otherwise force an explicit choice.
+    if (
+      newProjectGroupId.value === undefined
+      && creatableGroups.value.length === 1
+      && creatableGroups.value[0]
+    ) {
       newProjectGroupId.value = creatableGroups.value[0].id
     }
   }
   catch (cause) {
-    loadError.value = getCmsErrorMessage(cause, t('projects.loadFailed'))
+    loadError.value = localizedCmsError(cause, t('projects.loadFailed'), t)
     projects.value = []
   }
   finally {
@@ -128,7 +133,7 @@ async function submitQuickCreateProject() {
     selectProject(created)
   }
   catch (cause) {
-    createProjectError.value = getCmsErrorMessage(cause, t('groups.projectCreateFailed'))
+    createProjectError.value = localizedCmsError(cause, t('groups.projectCreateFailed'), t)
   }
   finally {
     creatingProject.value = false
@@ -214,11 +219,13 @@ function detachProject() {
                 @keydown.enter="submitQuickCreateProject"
               />
             </UFormField>
-            <UFormField :label="t('projects.groupLabel')">
+            <UFormField :label="t('projects.groupLabel')" :help="groupOptions.length > 1 ? t('projects.groupSelectHint') : undefined">
               <USelect
                 v-model="newProjectGroupId"
                 :items="groupOptions"
                 value-key="value"
+                label-key="label"
+                :placeholder="t('projects.selectGroupPlaceholder')"
                 class="w-full"
               />
             </UFormField>
@@ -285,7 +292,7 @@ function detachProject() {
 
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <UButton
-              to="/projects"
+              to="/workspaces"
               color="neutral"
               variant="link"
               size="xs"
@@ -294,7 +301,7 @@ function detachProject() {
             />
             <UButton
               v-if="activeProjectId !== null"
-              :to="`/projects/${activeProjectId}`"
+              :to="`/projects/${activeProjectId}/files`"
               color="neutral"
               variant="link"
               size="xs"

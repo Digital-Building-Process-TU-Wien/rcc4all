@@ -82,7 +82,35 @@ export async function listUsers(
       )
     : rows
 
-  return filtered.map(toUserDto)
+  const membershipsByUserId = new Map<number, { groupId: number, groupTitle: string, role: 'admin' | 'member' }[]>()
+  // Membership listing is always attached for the full user directory view.
+  const userIds = filtered.map(user => user.id)
+  if (userIds.length > 0) {
+    const membershipRows = await db
+      .select({
+        userId: groupMemberships.userId,
+        groupId: groupMemberships.groupId,
+        role: groupMemberships.role,
+        groupTitle: groups.title,
+      })
+      .from(groupMemberships)
+      .innerJoin(groups, eq(groupMemberships.groupId, groups.id))
+      .where(inArray(groupMemberships.userId, userIds))
+
+    for (const row of membershipRows) {
+      const list = membershipsByUserId.get(row.userId) ?? []
+      list.push({ groupId: row.groupId, groupTitle: row.groupTitle, role: row.role })
+      membershipsByUserId.set(row.userId, list)
+    }
+    for (const list of membershipsByUserId.values()) {
+      list.sort((left, right) => left.groupTitle.localeCompare(right.groupTitle))
+    }
+  }
+
+  return filtered.map(user => ({
+    ...toUserDto(user),
+    memberships: membershipsByUserId.get(user.id) ?? [],
+  }))
 }
 
 export async function createUser(

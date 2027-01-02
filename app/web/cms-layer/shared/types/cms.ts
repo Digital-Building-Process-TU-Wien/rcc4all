@@ -6,6 +6,7 @@ import type {
   CmsUserRecord,
   CmsWorkflowRunRecord,
 } from '../../server/db/schema'
+import type { CmsGroupMembershipRole } from '../schemas/cms'
 
 export type {
   CmsFileType,
@@ -14,7 +15,15 @@ export type {
   CmsWorkflowRunStatus,
 } from '../schemas/cms'
 
-export type CmsUserDto = Omit<CmsUserRecord, 'passwordHash'>
+export interface CmsUserMembershipDto {
+  groupId: number
+  groupTitle: string
+  role: CmsGroupMembershipRole
+}
+
+export interface CmsUserDto extends Omit<CmsUserRecord, 'passwordHash'> {
+  memberships?: CmsUserMembershipDto[]
+}
 
 export interface CmsInheritedAdminDto {
   user: CmsUserDto
@@ -47,6 +56,27 @@ export interface CmsFileEntryDto extends CmsFileEntryRecord {
 export interface CmsWorkflowRunDto extends CmsWorkflowRunRecord {
   inputRevisionIds: number[]
   outputRevisionIds: number[]
+}
+
+export interface CmsWorkflowTemplateDto {
+  id: number
+  ownerId: number
+  name: string
+  description: string | null
+  sourceProjectId: number | null
+  sourceRevisionId: number | null
+  workflow: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CmsRevisionContentDto {
+  revision: CmsFileRevisionDto
+  kind: 'text' | 'image' | 'unsupported' | 'too-large'
+  content?: string
+  dataUrl?: string
+  mimeType: string
+  filesize: number
 }
 
 export interface CmsReassignResultDto {
