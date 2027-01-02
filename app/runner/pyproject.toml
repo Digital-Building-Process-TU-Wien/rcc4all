@@ -56,7 +56,10 @@ include = ["src"]
 exclude = ["**/__pycache__", ".venv", "dist", "**/node_modules", "**/.*"]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"
-reportMissingTypeStubs = "warning"
-reportUnknownMemberType = "warning"
-reportUnknownArgumentType = "warning"
-reportUnknownVariableType = "warning"
+# Core BIM/geometry dependencies (ifcopenshell, trimesh, pymeshfix, fcl,
+# ifctester) and pytest.approx have missing or incomplete annotations;
+# silence unknown-propagation noise while keeping all other strict rules as errors.
+reportMissingTypeStubs = "none"
+reportUnknownMemberType = "none"
+reportUnknownArgumentType = "none"
+reportUnknownVariableType = "none"
