@@ -17,6 +17,7 @@ Module map:
 from __future__ import annotations
 
 from rcc4all_runner.workflow.executor import (
+    ModelCache,
     dump_results,
     execute_workflow,
     execute_workflow_async,
@@ -35,6 +36,7 @@ from rcc4all_runner.workflow.model import (
 from rcc4all_runner.workflow.subworkflow import expand_workflow
 
 __all__ = [
+    "ModelCache",
     "ModelFile",
     "NodePosition",
     "SubworkflowDefinition",

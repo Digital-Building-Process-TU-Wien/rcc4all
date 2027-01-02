@@ -1,0 +1,62 @@
+{
+  "files": [
+    {
+      "path": "../../test.ifc",
+      "slug": "main",
+      "hash": ""
+    }
+  ],
+  "nodes": [
+    {
+      "id": "filter",
+      "type": "ifc_element_filter",
+      "settings": {
+        "filter_rows": []
+      }
+    },
+    {
+      "id": "projection",
+      "type": "geometry_projection",
+      "input_bindings": {
+        "geometries": "filter.express_ids"
+      }
+    },
+    {
+      "id": "measure",
+      "type": "measurement",
+      "settings": {
+        "measurement_type": "surface_area"
+      },
+      "input_bindings": {
+        "list_a": "projection.projected_geometries"
+      }
+    },
+    {
+      "id": "check",
+      "type": "comparison",
+      "settings": {
+        "condition": "gt",
+        "target_value": 1.0
+      },
+      "input_bindings": {
+        "values": "measure.measurements",
+        "unit": "measure.unit",
+        "check_parameter": "measure.type"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "source": "filter",
+      "target": "projection"
+    },
+    {
+      "source": "projection",
+      "target": "measure"
+    },
+    {
+      "source": "measure",
+      "target": "check"
+    }
+  ]
+}

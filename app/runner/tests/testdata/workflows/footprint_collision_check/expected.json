@@ -1,0 +1,459 @@
+{
+  "model": {
+    "label": "Test model",
+    "type": "file_input",
+    "result": {
+      "model_slug": "main"
+    }
+  },
+  "filter": {
+    "label": "Walls and slabs",
+    "type": "ifc_element_filter",
+    "result": {
+      "express_ids": [
+        "main:expr:498",
+        "main:expr:2524",
+        "main:expr:265",
+        "main:expr:4616"
+      ],
+      "guids": [
+        "main:guid:0eEps2md92zfQ0W6s9tLR_",
+        "main:guid:0Oe3fObdr0q8l85EKdHyqb",
+        "main:guid:0ZgRtrijT7AOaPbfvl3YYg",
+        "main:guid:1HMYH3HR18BhmqnurvRcz2"
+      ]
+    }
+  },
+  "projection": {
+    "label": "Footprints",
+    "type": "geometry_projection",
+    "result": {
+      "projected_geometries": {
+        "main:expr:498": "gen:proj_main_expr_498",
+        "main:expr:2524": "gen:proj_main_expr_2524",
+        "main:expr:265": "gen:proj_main_expr_265",
+        "main:expr:4616": "gen:proj_main_expr_4616"
+      },
+      "errors": []
+    }
+  },
+  "collision": {
+    "label": "Footprint collisions",
+    "type": "collision",
+    "result": {
+      "collisions": {
+        "gen:proj_main_expr_498": [
+          "gen:proj_main_expr_2524",
+          "gen:proj_main_expr_265",
+          "gen:proj_main_expr_4616"
+        ],
+        "gen:proj_main_expr_2524": [
+          "gen:proj_main_expr_498",
+          "gen:proj_main_expr_265",
+          "gen:proj_main_expr_4616"
+        ],
+        "gen:proj_main_expr_265": [
+          "gen:proj_main_expr_498",
+          "gen:proj_main_expr_2524",
+          "gen:proj_main_expr_4616"
+        ],
+        "gen:proj_main_expr_4616": [
+          "gen:proj_main_expr_498",
+          "gen:proj_main_expr_2524",
+          "gen:proj_main_expr_265"
+        ]
+      },
+      "errors": [],
+      "intersection_meshes": {
+        "gen:proj_main_expr_498__gen:proj_main_expr_2524": "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_2524",
+        "gen:proj_main_expr_498__gen:proj_main_expr_265": "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_265",
+        "gen:proj_main_expr_498__gen:proj_main_expr_4616": "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_4616",
+        "gen:proj_main_expr_2524__gen:proj_main_expr_498": "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_498",
+        "gen:proj_main_expr_2524__gen:proj_main_expr_265": "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_265",
+        "gen:proj_main_expr_2524__gen:proj_main_expr_4616": "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_4616",
+        "gen:proj_main_expr_265__gen:proj_main_expr_498": "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_498",
+        "gen:proj_main_expr_265__gen:proj_main_expr_2524": "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_2524",
+        "gen:proj_main_expr_265__gen:proj_main_expr_4616": "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_4616",
+        "gen:proj_main_expr_4616__gen:proj_main_expr_498": "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_498",
+        "gen:proj_main_expr_4616__gen:proj_main_expr_2524": "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_2524",
+        "gen:proj_main_expr_4616__gen:proj_main_expr_265": "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_265"
+      }
+    }
+  },
+  "overlap_area": {
+    "label": "Overlap area",
+    "type": "measurement",
+    "result": {
+      "type": "surface_area",
+      "unit": "area_unit",
+      "measurements": [
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_2524",
+          "value": 0.1629544963032155,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_265",
+          "value": 1.8654836565477444,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_4616",
+          "value": 0.775325004567343,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_498",
+          "value": 0.16295449630321554,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_265",
+          "value": 1.674136990606573,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_4616",
+          "value": 0.7078588659585932,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_498",
+          "value": 1.8654836565477444,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_2524",
+          "value": 1.674136990606573,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_4616",
+          "value": 24.130552649766177,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_498",
+          "value": 0.7753250045673428,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_2524",
+          "value": 0.7078588659585932,
+          "error": null
+        },
+        {
+          "reference": "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_265",
+          "value": 24.130552649766177,
+          "error": null
+        }
+      ]
+    }
+  },
+  "overlap_check": {
+    "label": "Overlap <= 0.5 m2",
+    "type": "comparison",
+    "result": {
+      "summary_element_count": 12,
+      "summary_passed_count": 2,
+      "summary_failed_count": 10,
+      "summary_check_count": 12,
+      "passed_express_ids": [
+        "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_2524",
+        "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_498"
+      ],
+      "failed_express_ids": [
+        "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_265",
+        "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_4616",
+        "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_265",
+        "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_4616",
+        "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_498",
+        "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_2524",
+        "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_4616",
+        "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_498",
+        "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_2524",
+        "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_265"
+      ],
+      "elements": [
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_2524"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "0.1629544963032155",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_265"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "1.8654836565477444",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_4616"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "0.775325004567343",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_498"
+          ],
+          "class_name": "",
+          "failed": false,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "0.16295449630321554",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": true,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_265"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "1.674136990606573",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_4616"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "0.7078588659585932",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_498"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "1.8654836565477444",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_2524"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "1.674136990606573",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_4616"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "24.130552649766177",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_498"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "0.7753250045673428",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_2524"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "0.7078588659585932",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        },
+        {
+          "express_ids": [
+            "inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_265"
+          ],
+          "class_name": "",
+          "failed": true,
+          "checks": [
+            {
+              "key": "surface_area",
+              "check_parameter": "surface_area",
+              "expected_value": "0.5",
+              "actual_value": "24.130552649766177",
+              "unit": "area_unit",
+              "missing": false,
+              "passed": false,
+              "expected_value_condition": "le",
+              "expected_value_min": "",
+              "expected_value_max": ""
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "bcf_issues": {
+    "label": "BCF issue report",
+    "type": "bcf_output",
+    "result": {
+      "output_path": "C:\\Users\\TU\\AppData\\Local\\Temp\\tmpj7dby8px\\footprint-collision.bcf",
+      "topic_count": 0,
+      "viewpoint_count": 0,
+      "processed_result_count": 0,
+      "element_count": 12,
+      "failure_count": 10,
+      "skipped": 10,
+      "warnings": [
+        "Element 'inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_265' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_498_gen:proj_main_expr_4616' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_265' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_2524_gen:proj_main_expr_4616' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_498' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_2524' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_265_gen:proj_main_expr_4616' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_498' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_2524' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped.",
+        "Element 'inter:intersection_gen:proj_main_expr_4616_gen:proj_main_expr_265' could not be expanded to IFC members (generated/helper geometry has no BCF viewpoint) and was skipped."
+      ],
+      "topics": []
+    }
+  }
+}

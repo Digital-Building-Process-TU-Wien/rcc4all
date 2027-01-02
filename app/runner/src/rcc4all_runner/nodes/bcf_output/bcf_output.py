@@ -26,6 +26,7 @@ from rcc4all_runner.nodes.bcf_output.render import (
     build_namespace,
     resolve_template,
 )
+from rcc4all_runner.util.paths import output_file_path
 from rcc4all_runner.util.references import parse_element_ref
 
 DEFAULT_TOPIC_TYPE = "Model Check"
@@ -371,7 +372,7 @@ async def bcf_output(
     filename = settings.output_filename.replace(
         "{timestamp}", datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     )
-    output_path = output_dir / filename
+    output_path = output_file_path(output_dir, filename, default="bcf_output.bcf")
 
     writer.save(output_path)
     return BcfOutputResult(

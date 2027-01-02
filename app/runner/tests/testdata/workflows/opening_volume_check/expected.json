@@ -1,0 +1,245 @@
+{
+  "model": {
+    "label": "Light exposure model",
+    "type": "file_input",
+    "result": {
+      "model_slug": "main"
+    }
+  },
+  "walls": {
+    "label": "All walls",
+    "type": "ifc_element_filter",
+    "result": {
+      "express_ids": [
+        "main:expr:1150",
+        "main:expr:1337",
+        "main:expr:1346",
+        "main:expr:1418",
+        "main:expr:3633",
+        "main:expr:3635",
+        "main:expr:3638",
+        "main:expr:3640",
+        "main:expr:3644",
+        "main:expr:3642",
+        "main:expr:3645",
+        "main:expr:3648",
+        "main:expr:3650",
+        "main:expr:3637"
+      ],
+      "guids": [
+        "main:guid:0tAfWbpqH0DeAZNf4Qo1Jp",
+        "main:guid:0mY9ZnqxX4fuR6GvNXIxS6",
+        "main:guid:36qGXqDGH4jxEmTJZc6gG7",
+        "main:guid:1kZfU_GcLA_v5H9q10sXGb",
+        "main:guid:1gDevaiYf6_9NrXPZhOm2K",
+        "main:guid:2KnPUEWZH1PgXbRifhA2qI",
+        "main:guid:0XO05P02jBWeT3gpQCXm55",
+        "main:guid:13qyY86ETFdBRKh9QGZT68",
+        "main:guid:1QSj6fhbz28ejXtsb6YGOr",
+        "main:guid:1x0yGUuKjB8hvHqpdfNS62",
+        "main:guid:0xQ8EWEyjFJPaUic01w8KY",
+        "main:guid:1N5yNeNNn8UeuYxtUE1dQQ",
+        "main:guid:0mOYUJGQr0$O5dKiIXKNDE",
+        "main:guid:29PCyEnZjAPQxGZKhqRqk8"
+      ]
+    }
+  },
+  "openings": {
+    "label": "Wall opening surfaces",
+    "type": "opening_surface",
+    "result": {
+      "opening_count": 8,
+      "surface_count": 8,
+      "geometry_keys": [
+        "gen:opening_surface_main_1432_openings",
+        "gen:opening_surface_main_1442_openings",
+        "gen:opening_surface_main_1853_openings",
+        "gen:opening_surface_main_1871_openings",
+        "gen:opening_surface_main_2247_openings",
+        "gen:opening_surface_main_2555_openings",
+        "gen:opening_surface_main_2041_openings",
+        "gen:opening_surface_main_2069_openings"
+      ],
+      "openings": [
+        {
+          "express_id": "main:expr:1432",
+          "guid": "0LhBByORs7FaNpfh4HXbv0",
+          "host_express_id": "main:expr:1418",
+          "geometry_key": "gen:opening_surface_main_1432_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 2.250030040740967,
+          "width": 1.5,
+          "height": 1.5000200271606445,
+          "depth": 0.4699999690055847,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        },
+        {
+          "express_id": "main:expr:1442",
+          "guid": "2gPY29SmHQDJSf7YgfQkIO",
+          "host_express_id": "main:expr:1418",
+          "geometry_key": "gen:opening_surface_main_1442_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 2.250030040740967,
+          "width": 1.5,
+          "height": 1.5000200271606445,
+          "depth": 0.4699999690055847,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        },
+        {
+          "express_id": "main:expr:1853",
+          "guid": "0AQ10kERw4s9jp5ERDG9ca",
+          "host_express_id": "main:expr:3635",
+          "geometry_key": "gen:opening_surface_main_1853_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 2.5509784390851564,
+          "width": 1.6299972534179688,
+          "height": 1.5650200843811035,
+          "depth": 0.4700002670288086,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        },
+        {
+          "express_id": "main:expr:1871",
+          "guid": "2y_PJb8U2BhZeVWg6sMetV",
+          "host_express_id": "main:expr:3635",
+          "geometry_key": "gen:opening_surface_main_1871_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 2.5509784390851564,
+          "width": 1.6299972534179688,
+          "height": 1.5650200843811035,
+          "depth": 0.4700002670288086,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        },
+        {
+          "express_id": "main:expr:2247",
+          "guid": "2mKuqgR6IWjsxujjtVHWXu",
+          "host_express_id": "main:expr:3638",
+          "geometry_key": "gen:opening_surface_main_2247_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 2.550982543513669,
+          "width": 1.6299998760223389,
+          "height": 1.5650200843811035,
+          "depth": 0.470001220703125,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        },
+        {
+          "express_id": "main:expr:2555",
+          "guid": "2FQ1cSmxnDTxdLSNA$Jppv",
+          "host_express_id": "main:expr:3650",
+          "geometry_key": "gen:opening_surface_main_2555_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 0.09000007867814475,
+          "width": 0.3000001907348633,
+          "height": 0.30000007152557373,
+          "depth": 0.470001220703125,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        },
+        {
+          "express_id": "main:expr:2041",
+          "guid": "3$Gd$ayxvVtwRBUFf_Lrty",
+          "host_express_id": "main:expr:3637",
+          "geometry_key": "gen:opening_surface_main_2041_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 2.5509784390851564,
+          "width": 1.6299972534179688,
+          "height": 1.5650200843811035,
+          "depth": 0.4699999690055847,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        },
+        {
+          "express_id": "main:expr:2069",
+          "guid": "0PlqKVjdszqnvppgdSSTvo",
+          "host_express_id": "main:expr:3637",
+          "geometry_key": "gen:opening_surface_main_2069_openings",
+          "result_type": "envelope",
+          "method": "closed_cut_surface",
+          "watertight": true,
+          "area": 2.5509784390851564,
+          "width": 1.6299972534179688,
+          "height": 1.5650200843811035,
+          "depth": 0.4699999690055847,
+          "error": null,
+          "selected_surface": null,
+          "adjacent_space_ref": null
+        }
+      ]
+    }
+  },
+  "opening_volume": {
+    "label": "Opening solid volume",
+    "type": "measurement",
+    "result": {
+      "type": "volume",
+      "unit": "volume_unit",
+      "measurements": [
+        {
+          "reference": "gen:opening_surface_main_1432_openings",
+          "value": 1.0575141000000012,
+          "error": null
+        },
+        {
+          "reference": "gen:opening_surface_main_1442_openings",
+          "value": 1.0575141000000012,
+          "error": null
+        },
+        {
+          "reference": "gen:opening_surface_main_1853_openings",
+          "value": 1.137266148854735,
+          "error": null
+        },
+        {
+          "reference": "gen:opening_surface_main_1871_openings",
+          "value": 1.1372661488547375,
+          "error": null
+        },
+        {
+          "reference": "gen:opening_surface_main_2247_openings",
+          "value": 1.1372691686302308,
+          "error": null
+        },
+        {
+          "reference": "gen:opening_surface_main_2555_openings",
+          "value": 0.04230014684210559,
+          "error": null
+        },
+        {
+          "reference": "gen:opening_surface_main_2041_openings",
+          "value": 1.1372653706659908,
+          "error": null
+        },
+        {
+          "reference": "gen:opening_surface_main_2069_openings",
+          "value": 1.1372653706660003,
+          "error": null
+        }
+      ]
+    }
+  }
+}
