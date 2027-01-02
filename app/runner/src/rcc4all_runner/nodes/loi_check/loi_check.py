@@ -227,9 +227,7 @@ async def loi_check(
                 entity, psets, row.property_set, row.property_name
             )
             actual = stringify_value(actual_raw)
-            present = _property_present(
-                psets, row.property_set, row.property_name
-            )
+            present = _property_present(psets, row.property_set, row.property_name)
             value_state: Literal["present", "empty", "missing"] = (
                 "present"
                 if actual is not None and actual.strip()

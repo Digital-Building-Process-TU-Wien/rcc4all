@@ -547,13 +547,27 @@ def test_filled_empty_and_present_conditions_with_metadata(
         monkeypatch,
         FakeIfcModel({101: wall}),
         [
-            ComparisonRow(property_set="Pset_A", property_name="Filled", condition="is_filled"),
-            ComparisonRow(property_set="Pset_A", property_name="Empty", condition="is_filled"),
-            ComparisonRow(property_set="Pset_A", property_name="Empty", condition="is_empty"),
-            ComparisonRow(property_set="Pset_A", property_name="Blank", condition="is_empty"),
-            ComparisonRow(property_set="Pset_A", property_name="Missing", condition="is_present"),
-            ComparisonRow(property_set="Pset_A", property_name="Empty", condition="is_present"),
-            ComparisonRow(property_set="Pset_A", property_name="Missing", condition="is_empty"),
+            ComparisonRow(
+                property_set="Pset_A", property_name="Filled", condition="is_filled"
+            ),
+            ComparisonRow(
+                property_set="Pset_A", property_name="Empty", condition="is_filled"
+            ),
+            ComparisonRow(
+                property_set="Pset_A", property_name="Empty", condition="is_empty"
+            ),
+            ComparisonRow(
+                property_set="Pset_A", property_name="Blank", condition="is_empty"
+            ),
+            ComparisonRow(
+                property_set="Pset_A", property_name="Missing", condition="is_present"
+            ),
+            ComparisonRow(
+                property_set="Pset_A", property_name="Empty", condition="is_present"
+            ),
+            ComparisonRow(
+                property_set="Pset_A", property_name="Missing", condition="is_empty"
+            ),
         ],
         [101],
     )
