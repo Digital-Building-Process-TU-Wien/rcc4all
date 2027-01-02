@@ -39,7 +39,7 @@ jobs:
         run: uv run pyright --level error
 
       - name: Tests (pytest)
-        run: uv run pytest --disable-warnings
+        run: uv run pytest -q --tb=short --disable-warnings
 
   web:
     name: Web (Nuxt)
